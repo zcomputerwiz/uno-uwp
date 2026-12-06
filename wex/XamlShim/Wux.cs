@@ -450,6 +450,21 @@ public unsafe partial class UI_Xaml_Window
             }
             catch (Exception e) { return "?" + e.GetType().Name; }
         }
+        static string StyleChain(Mux.Style? s)
+        {
+            var parts = new List<string>();
+            for (var depth = 0; s != null && depth < 8; s = s.BasedOn, depth++)
+            {
+                var names = s.Setters.OfType<Mux.Setter>().Select(x =>
+                        x.Property == Microsoft.UI.Xaml.Controls.Control.FontSizeProperty ? "FontSize" :
+                        x.Property == Microsoft.UI.Xaml.Controls.Control.FontFamilyProperty ? "FontFamily" :
+                        x.Property == Microsoft.UI.Xaml.Controls.Control.PaddingProperty ? "Padding" :
+                        x.Property == Microsoft.UI.Xaml.Controls.Control.TemplateProperty ? "Template" : null)
+                    .Where(n => n != null);
+                parts.Add($"{s.Setters.Count}{(s.IsSealed ? "s" : "")}[{string.Join(",", names)}]");
+            }
+            return parts.Count == 0 ? "none" : string.Join(">", parts);
+        }
         static string Short(object? v) => v switch
         {
             null => "null",
@@ -481,6 +496,9 @@ public unsafe partial class UI_Xaml_Window
                                 .Select(r => $" {r.Key.Name}={Short(fe.GetValue(r.Value))}")) +
                             (fe is Microsoft.UI.Xaml.Controls.ContentControl cc0 ? $" content {cc0.Content?.GetType().Name ?? "null"}" :
                              fe is Microsoft.UI.Xaml.Controls.ContentPresenter cp0 ? $" content {cp0.Content?.GetType().Name ?? "null"} cppad {cp0.Padding} bt {cp0.BorderThickness} margin {cp0.Margin} cr {cp0.CornerRadius} desired {cp0.DesiredSize} avail {Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetAvailableSize(cp0)} cpva {cp0.VerticalContentAlignment} bounds {cp0.TextLineBounds}" : "") +
+                            /* a button's style chain: setters per level and which of the font/padding/template it sets */
+                            (fe is Microsoft.UI.Xaml.Controls.Button btn
+                                ? $" font {btn.FontSize} {btn.FontFamily?.Source} padding {btn.Padding} chain {StyleChain(btn.Style)}" : "") +
                             /* what sizes a control that came out flat */
                             (fe is Microsoft.UI.Xaml.Controls.Control c && fe.ActualHeight == 0 && fe.Visibility == Mux.Visibility.Visible
                                 ? $" [style {(c.Style != null ? "set" : "none")} template {(c.Template != null ? "set" : "none")} " +

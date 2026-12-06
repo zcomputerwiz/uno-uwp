@@ -758,7 +758,7 @@ public static unsafe partial class XbfLoader
      * the base is looked up in the style's dictionary, the root dictionary, the application's and then the framework's. */
     static void FixBasedOn(XElement dictXml, Mux.ResourceDictionary dict, Mux.ResourceDictionary root, string what)
     {
-        int byReader = 0, filled = 0, resourceRefs = 0;
+        int byReader = 0, filled = 0, corrected = 0, resourceRefs = 0;
         var missing = new List<string>();
         void Fix(XElement xml, Mux.ResourceDictionary d)
         {
@@ -784,13 +784,21 @@ public static unsafe partial class XbfLoader
                 {
                     var style = StyleOf(e, d);
                     if (style == null) continue;
-                    if (style.BasedOn != null) { byReader++; continue; }
                     var key = MarkupKey(basedOn);
-                    if (key == null) continue;
+                    if (key == null) { if (style.BasedOn != null) byReader++; continue; }
                     var found = (d.TryGetValue(key, out var v) ? v : null) ?? (root.TryGetValue(key, out v) ? v : null) ??
                                 (Mux.Application.Current?.Resources is { } app && app.TryGetValue(key, out v) ? v : null) ??
                                 Uno.UI.ResourceResolver.ResolveResourceStatic<Mux.Style>(key);
-                    if (found is Mux.Style b && !style.IsSealed) { style.BasedOn = b; filled++; }
+                    /* the reader's BasedOn is kept only when it is the named style: for a key it cannot resolve yet it
+                     * takes the target type's default style instead (the Calculator's SquareIconButtonStyle came out based
+                     * on DefaultButtonStyle, not on SubtleButtonStyle, so its icons lost their font, size and padding) */
+                    if (style.BasedOn != null && (found == null || ReferenceEquals(style.BasedOn, found))) { byReader++; continue; }
+                    if (found is Mux.Style b && !ReferenceEquals(b, style) && !style.IsSealed)
+                    {
+                        if (style.BasedOn != null) corrected++;
+                        else filled++;
+                        style.BasedOn = b;
+                    }
                     else missing.Add(key);
                 }
                 else if (e.Attribute(X + "Key")?.Value is { } objectKey && d.TryGetValue(objectKey, out var resource) && resource != null)
@@ -812,8 +820,8 @@ public static unsafe partial class XbfLoader
         }
         try { Fix(dictXml, dict); }
         catch (Exception ex) { Ccw.Log($"{what} resources: BasedOn not completed: {FirstLine(ex)}"); }
-        if (byReader + filled + resourceRefs + missing.Count > 0)
-            Ccw.Log($"{what} resources: BasedOn set by the reader {byReader}, filled {filled}, object references filled {resourceRefs}" +
+        if (byReader + filled + corrected + resourceRefs + missing.Count > 0)
+            Ccw.Log($"{what} resources: BasedOn set by the reader {byReader}, filled {filled}, corrected {corrected}, object references filled {resourceRefs}" +
                     (missing.Count > 0 ? $", not found {string.Join(" ", missing.Distinct())}" : ""));
     }
 
