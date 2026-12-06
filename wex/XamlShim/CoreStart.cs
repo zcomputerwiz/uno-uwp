@@ -161,8 +161,15 @@ public static unsafe class CoreWindowHost
     [DllImport("user32.dll")] static extern int EnumThreadWindows(uint thread, delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int> proc, IntPtr param);
     [DllImport("user32.dll")] static extern int IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
-    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
-    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value);
+    /* 32-bit user32 has no ...LongPtr exports (the SDK maps them to GetWindowLongW/SetWindowLongW) */
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLong64(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLong64(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong32(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong32(IntPtr hwnd, int index, int value);
+    static IntPtr GetWindowLongPtrW(IntPtr hwnd, int index) =>
+        IntPtr.Size == 8 ? GetWindowLong64(hwnd, index) : (IntPtr)GetWindowLong32(hwnd, index);
+    static IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value) =>
+        IntPtr.Size == 8 ? SetWindowLong64(hwnd, index, value) : (IntPtr)SetWindowLong32(hwnd, index, unchecked((int)(long)value));
     [DllImport("user32.dll")] static extern int GetClientRect(IntPtr hwnd, int* rect);
     [DllImport("user32.dll")] static extern int MoveWindow(IntPtr hwnd, int x, int y, int w, int h, int repaint);
     [DllImport("user32.dll")] static extern int ShowWindow(IntPtr hwnd, int cmd);

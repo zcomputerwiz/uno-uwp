@@ -710,6 +710,12 @@ public unsafe partial class UI_Xaml_Controls_Frame
 
 public unsafe partial class UI_Xaml_Controls_Page
 {
+    /* the base implementations an application's override calls (Page::OnNavigatedTo(e)): they do nothing on Windows.
+     * The arguments are the shim's own NavigationEventArgs (Frame.Navigate), which Uno's Page could not take. */
+    int IUI_Xaml_Controls_IPageOverrides_Abi.OnNavigatedFrom(IntPtr e) => 0;
+    int IUI_Xaml_Controls_IPageOverrides_Abi.OnNavigatedTo(IntPtr e) => 0;
+    int IUI_Xaml_Controls_IPageOverrides_Abi.OnNavigatingFrom(IntPtr e) => 0;
+
     /* the Frame showing this page: the nearest Uno Frame among its ancestors */
     int IUI_Xaml_Controls_IPage_Abi.get_Frame(IntPtr* result)
     {

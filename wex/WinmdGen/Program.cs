@@ -42,6 +42,7 @@ sealed class Generator
      * Microsoft.UI.Xaml.winmd), handles are only meaningful there */
     MetadataReader md;
     readonly Dictionary<string, (MetadataReader R, TypeDefinitionHandle H)> types = new();
+    readonly HashSet<string> unknownValueTypes = new();
     readonly SortedDictionary<string, TypeDefinitionHandle> interfaces = new(StringComparer.Ordinal);
     readonly SortedDictionary<string, TypeDefinitionHandle> delegates = new(StringComparer.Ordinal);
     readonly SortedDictionary<string, TypeDefinitionHandle> structs = new(StringComparer.Ordinal);
@@ -314,7 +315,11 @@ sealed class Generator
             }
             if (name.StartsWith("System.Numerics.")) return new(name) { Kind = "other" };        /* Windows.Foundation.Numerics */
             if (kind != (byte)SignatureTypeKind.ValueType) return new("IntPtr") { Kind = "object" };
-            if (!g.types.TryGetValue(name, out var t)) return new("IntPtr") { Kind = "other" };
+            if (!g.types.TryGetValue(name, out var t))
+            {
+                if (g.unknownValueTypes.Add(name)) Console.Error.WriteLine($"WinmdGen: value type {name} not in the metadata, passed as a pointer");
+                return new("IntPtr") { Kind = "other" };
+            }
             var def = t.R.GetTypeDefinition(t.H);
             if (def.BaseType.IsNil) return new("IntPtr") { Kind = "other" };
             if (FullName(t.R, def.BaseType) == "System.Enum")

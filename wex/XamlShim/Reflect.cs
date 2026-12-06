@@ -167,6 +167,8 @@ public static class Reflect
         if (t.IsEnum) return Enum.ToObject(t, Convert.ToInt64(value, CultureInfo.InvariantCulture));
         if (t.IsValueType && !t.IsPrimitive && value.GetType().IsValueType && !value.GetType().IsPrimitive) return StructConvert.ToUno(value, t);
         if (t == typeof(object)) return value;
+        if (value is not IConvertible)
+            throw new InvalidCastException($"cannot pass a {value.GetType().FullName} ({value}) as {t.FullName}");
         return Convert.ChangeType(value, t, CultureInfo.InvariantCulture);
     }
 

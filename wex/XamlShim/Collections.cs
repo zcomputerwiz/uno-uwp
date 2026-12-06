@@ -56,27 +56,41 @@ public static unsafe class Boxing
             var h = HString.Create(s);
             Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateString(Statics(), h, &result));
             HString.Delete(h);
-            return result;
+            return AsReference(result, "string");
         }
-        case bool b: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateBoolean(Statics(), (byte)(b ? 1 : 0), &result)); return result;
-        case double v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDouble(Statics(), v, &result)); return result;
-        case int i: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateInt32(Statics(), i, &result)); return result;
-        case char v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateChar16(Statics(), v, &result)); return result;
-        case byte v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt8(Statics(), v, &result)); return result;
-        case short v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateInt16(Statics(), v, &result)); return result;
-        case ushort v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt16(Statics(), v, &result)); return result;
-        case uint v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt32(Statics(), v, &result)); return result;
-        case long v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateInt64(Statics(), v, &result)); return result;
-        case ulong v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt64(Statics(), v, &result)); return result;
-        case float v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateSingle(Statics(), v, &result)); return result;
-        case Guid v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateGuid(Statics(), v, &result)); return result;
-        case TimeSpan v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateTimeSpan(Statics(), v.Ticks, &result)); return result;
-        case DateTimeOffset v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDateTime(Statics(), v.ToFileTime(), &result)); return result;
+        case bool b: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateBoolean(Statics(), (byte)(b ? 1 : 0), &result)); return AsReference(result, "b1");
+        case double v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDouble(Statics(), v, &result)); return AsReference(result, "f8");
+        case int i: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateInt32(Statics(), i, &result)); return AsReference(result, "i4");
+        case char v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateChar16(Statics(), v, &result)); return AsReference(result, "c2");
+        case byte v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt8(Statics(), v, &result)); return AsReference(result, "u1");
+        case short v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateInt16(Statics(), v, &result)); return AsReference(result, "i2");
+        case ushort v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt16(Statics(), v, &result)); return AsReference(result, "u2");
+        case uint v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt32(Statics(), v, &result)); return AsReference(result, "u4");
+        case long v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateInt64(Statics(), v, &result)); return AsReference(result, "i8");
+        case ulong v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateUInt64(Statics(), v, &result)); return AsReference(result, "u8");
+        case float v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateSingle(Statics(), v, &result)); return AsReference(result, "f4");
+        case Guid v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateGuid(Statics(), v, &result)); return AsReference(result, "g16");
+        case TimeSpan v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateTimeSpan(Statics(), v.Ticks, &result)); return AsReference(result, "struct(Windows.Foundation.TimeSpan;i8)");
+        case DateTimeOffset v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDateTime(Statics(), v.ToFileTime(), &result)); return AsReference(result, "struct(Windows.Foundation.DateTime;i8)");
         /* a list of objects (RadioButtons.Items, an ObservableCollection<object>): IVector<Object> over it, one per list */
         case IList<object> list:
             return Ccw.Get(objectLists.GetValue(list, l => new VectorShim(new AbiList<object>((IList<object>)l), false, "Windows.Foundation.Collections.IVector`1<Object>")));
         default: throw new NotSupportedException("cannot box " + value.GetType().FullName);
         }
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> referenceIids = new();
+
+    /* a PropertyValue as its IReference<T>, the interface a WinRT caller of an IReference<T> result calls get_Value on
+     * (slot 6) without a QueryInterface; still a valid IInspectable for Object results. IPropertyValue's slot 6 is
+     * get_Type, a 4-byte enum: handed out as IReference<bool>, it overwrote the caller's 1-byte bool (x86 cookie
+     * failure, CheckBox.IsChecked always true) */
+    static IntPtr AsReference(IntPtr value, string signature)
+    {
+        var iid = referenceIids.GetOrAdd(signature, s => PInterface.Iid("pinterface({61c17706-2d65-11e0-9ae8-d48564015472};" + s + ")"));
+        if (Ccw.QueryInterface(value, iid, out var reference) < 0) return value;
+        Ccw.ComRelease(value);
+        return reference;
     }
 
     /* the managed value behind an IInspectable: the Uno object of a shim, or the value of an IPropertyValue */
