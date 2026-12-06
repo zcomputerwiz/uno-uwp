@@ -5,7 +5,8 @@
 # release. A tag wex-xamlshim-vX.Y.Z builds that commit and publishes the release; the tag's annotation, if any, opens
 # the release description. A push to wex/xamlshim that touches wex/ only builds (version 0.0.0, an artifact). Run by hand (Actions, "wex XamlShim release") to build a version as an artifact only, or
 # with "publish" to also create the release and its tag at the commit that was built.
-# The build itself is wex/packaging/build-release.ps1, which works the same on a developer's machine.
+# The build itself is wex/packaging/build-release.ps1, which works the same on a developer's machine; ICU 77.1 for
+# win-x86 is built from source there (build-icu.ps1) with the runner image's Visual Studio C++ tools.
 
 name: wex XamlShim release
 
@@ -40,7 +41,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build win-x64
+    name: Build win-x64 and win-x86
     if: github.repository == 'zcomputerwiz/uno-uwp'
     runs-on: windows-2025
     timeout-minutes: 60
@@ -141,4 +142,4 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" --target "$GITHUB_SHA" --title "XamlShim $VERSION" --notes-file notes.md \
-            "xamlshim-$VERSION-win-x64.zip" TERMS.txt LICENSE.txt NOTICE.txt SHA256SUMS
+            "xamlshim-$VERSION-win-x64.zip" "xamlshim-$VERSION-win-x86.zip" TERMS.txt LICENSE.txt NOTICE.txt SHA256SUMS

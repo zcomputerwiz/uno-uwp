@@ -24,6 +24,9 @@ Build (Windows, .NET 10 SDK, Windows SDK 10.0.26100):
     cd XamlShim
     dotnet publish -c Release -f net10.0-desktop -r win-x64 --self-contained -o <component directory>
 
+For 32-bit applications publish `-r win-x86` as well and add ICU 77.1 for x86 (`packaging/build-icu.ps1 -OutDir
+<component directory>`, needs the Visual Studio 2022 C++ tools): uno.icu-win has only win-x64 and win-arm64 libraries.
+
 For now the projects build against the released `Uno.Sdk` (`XamlShim/global.json`); changes to Uno itself, when
 needed, go to `../src` and the projects then build against it.
 
@@ -32,7 +35,7 @@ from github.com/chausner/PriTools, `PriFormat/README.md`), copied unchanged; `Xa
 UWP system styles from microsoft-ui-xaml's `generic.xaml` (MIT, `Themes/WinUI-LICENSE.txt`; adapted, see its header);
 Selawik 1.01 (OFL-1.1, `XamlShim/Assets/Fonts/Selawik-OFL.txt`), the open metric-compatible stand-in for Segoe UI.
 `packaging/` builds a release: `build-release.ps1 -Version X.Y.Z -OutDir DIR` generates, publishes and writes the
-release assets (the component zip, `TERMS.txt`, `LICENSE.txt`, `NOTICE.txt`, `SHA256SUMS`, `notes.md`), with
+release assets (the component zips for win-x64 and win-x86, `TERMS.txt`, `LICENSE.txt`, `NOTICE.txt`, `SHA256SUMS`, `notes.md`), with
 `collect_notices.py` (NOTICE.txt from the build's packages plus `packaging/extra-licenses`) and `zipdir.py`;
 `adapt_generic.py` regenerates `UwpGeneric.xaml` from upstream's `generic.xaml`.
 
@@ -47,5 +50,6 @@ compiled pages from `resources.pri`, navigation, layout at the CoreWindow's size
 `DispatcherTimer`, `Suspending` and `Resuming`, `Exit`; with the UWP system styles and Selawik its button measures as
 on Windows (76x32) and its title within a pixel. Not done: registering the system styles as default styles (Uno
 side; the ContentPresenter one is left out meanwhile), `ActualWidth` with a margin at `Loaded` (Uno reports the
-desired size), object lifetimes beyond "the framework holds what the application created", x86, most members (each
-logs "not implemented" when called).
+desired size), object lifetimes beyond "the framework holds what the application created", most members (each
+logs "not implemented" when called). Since 2026-12-06 the Win32 build of the same probe runs through the win-x86
+component on WoW64 Wine, registered in the 32-bit registry view.
