@@ -635,7 +635,16 @@ public static unsafe partial class XbfLoader
     internal static void MapPackageUris(XElement root)
     {
         foreach (var a in root.DescendantsAndSelf().SelectMany(e => e.Attributes()))
-            if (PackageUri.Map(a.Value) is { } mapped) a.Value = mapped;
+            if ((PackageUri.Map(a.Value) ?? PackageUri.MapList(a.Value)) is { } mapped) a.Value = mapped;
+        /* a font family list keeps its first family; the later font files become the application's fallback fonts */
+        foreach (var e in root.DescendantsAndSelf())
+        {
+            if (e.Attribute("FontFamily") is { } family && family.Value.Contains(',') && !family.Value.TrimStart().StartsWith('{'))
+                family.Value = FamilyListFonts.FirstFamily(family.Value);
+            if (e.Name.LocalName == "Setter" && e.Attribute("Property")?.Value is "FontFamily" or "TextElement.FontFamily" &&
+                e.Attribute("Value") is { } value && value.Value.Contains(',') && !value.Value.TrimStart().StartsWith('{'))
+                value.Value = FamilyListFonts.FirstFamily(value.Value);
+        }
         foreach (var t in root.DescendantNodes().OfType<XText>())
             if (PackageUri.Map(t.Value.Trim()) is { } mapped) t.Value = mapped;
     }

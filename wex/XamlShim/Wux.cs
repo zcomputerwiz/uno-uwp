@@ -238,6 +238,7 @@ public unsafe partial class UI_Xaml_Application_Factory
                 XamlShim.UnoHostApp.Launched = () => Launch(callback);
                 var host = global::Uno.UI.Hosting.UnoPlatformHostBuilder.Create()
                     .App(() => new XamlShim.UnoHostApp())
+                    .FontProvider(FamilyListFonts.Create())
                     .UseWin32(ChooseRenderer)
                     .Build();
                 host.Run();

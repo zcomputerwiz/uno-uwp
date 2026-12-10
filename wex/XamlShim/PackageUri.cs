@@ -31,7 +31,36 @@ public static class PackageUri
         });
     }
 
+    /* the package's root: the nearest folder at or above the executable's with the package manifest (Snipping Tool runs
+     * from SnippingTool\ and its Assets are the package's) */
+    static readonly string? packageRoot = FindPackageRoot(root);
+
+    static string? FindPackageRoot(string start)
+    {
+        for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "AppxManifest.xml"))) return dir.FullName;
+        return null;
+    }
+
+    /* each ms-appx:/// entry of a comma-separated list (a font family list: "Segoe UI Variable, ms-appx:///Assets/Icons.ttf#Icons")
+     * mapped, or null when none is */
+    public static string? MapList(string? value)
+    {
+        if (value == null || value.IndexOf(',') < 0 || value.IndexOf(Scheme, StringComparison.OrdinalIgnoreCase) < 0) return null;
+        var entries = value.Split(',');
+        var any = false;
+        for (var i = 0; i < entries.Length; i++)
+            if (Map(entries[i].Trim()) is { } m) { entries[i] = (i > 0 ? " " : "") + m; any = true; }
+        return any ? string.Join(",", entries) : null;
+    }
+
     static string? Find(string relative)
+    {
+        if (FindUnder(root, relative) is { } found) return found;
+        return packageRoot != null && !string.Equals(packageRoot, root, StringComparison.OrdinalIgnoreCase) ? FindUnder(packageRoot, relative) : null;
+    }
+
+    static string? FindUnder(string root, string relative)
     {
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         if (File.Exists(path)) return path;

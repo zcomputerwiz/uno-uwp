@@ -105,6 +105,7 @@ static unsafe class Islands
             XamlShim.UnoHostApp.Launched = Launched;
             var host = UnoPlatformHostBuilder.Create()
                 .App(() => new XamlShim.UnoHostApp())
+                .FontProvider(FamilyListFonts.Create())
                 .UseWin32(UI_Xaml_Application_Factory.ChooseRenderer)
                 .Build();
             host.Run();
