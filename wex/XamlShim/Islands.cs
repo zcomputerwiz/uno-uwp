@@ -325,6 +325,31 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         return 0;
     }
 
+    /* the focus events (TakeFocusRequested: focus leaves the island; GotFocus: it enters from the host) keep their
+     * handlers but are not raised before step 3 moves focus between the island and its host */
+    readonly System.Collections.Concurrent.ConcurrentDictionary<long, IntPtr> focusHandlers = new();
+    static int focusNoted;
+
+    int AddFocusHandler(string name, IntPtr handler, long* token)
+    {
+        if (Interlocked.Exchange(ref focusNoted, 1) == 0) Ccw.Log($"DesktopWindowXamlSource.{name}: handlers kept, focus events not raised yet");
+        Ccw.ComAddRef(handler);
+        *token = Shim.Token();
+        focusHandlers[*token] = handler;
+        return 0;
+    }
+
+    int RemoveFocusHandler(long token)
+    {
+        if (focusHandlers.TryRemove(token, out var handler)) Ccw.ComRelease(handler);
+        return 0;
+    }
+
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.add_TakeFocusRequested(IntPtr handler, long* result) => AddFocusHandler("TakeFocusRequested", handler, result);
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.remove_TakeFocusRequested(long token) => RemoveFocusHandler(token);
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.add_GotFocus(IntPtr handler, long* result) => AddFocusHandler("GotFocus", handler, result);
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.remove_GotFocus(long token) => RemoveFocusHandler(token);
+
     int IFoundation_IClosable_Abi.Close()
     {
         if (closed) return 0;

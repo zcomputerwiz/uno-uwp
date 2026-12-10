@@ -32,8 +32,39 @@ public class InkCanvas : Grid
 {
     public InkCanvas() => InkFixme.Once(this);
 
-    /* Windows.UI.Input.Inking.InkPresenter: none yet */
-    public object? InkPresenter => null;
+    [global::System.Runtime.InteropServices.DllImport("windows.ui.input.inking.dll")]
+    static extern unsafe int WineInkCreatePresenter(IntPtr* presenter);
+
+    IntPtr presenter;
+
+    ~InkCanvas()
+    {
+        if (presenter != IntPtr.Zero) global::System.Runtime.InteropServices.Marshal.Release(presenter);
+    }
+
+    /* Windows.UI.Input.Inking.InkPresenter, the same one each time: Wine's, which keeps its settings and has no ink
+     * input. A reference to it is IntPtr.Zero if Wine has none. */
+    public unsafe IntPtr NativeInkPresenter
+    {
+        get
+        {
+            if (presenter == IntPtr.Zero)
+            {
+                IntPtr created = IntPtr.Zero;
+                try
+                {
+                    if (WineInkCreatePresenter(&created) < 0) created = IntPtr.Zero;
+                }
+                catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    XamlShim.Abi.Ccw.Log($"FIXME: no InkPresenter for InkCanvas ({ex.GetType().Name})");
+                }
+                if (created != IntPtr.Zero && Interlocked.CompareExchange(ref presenter, created, IntPtr.Zero) != IntPtr.Zero)
+                    global::System.Runtime.InteropServices.Marshal.Release(created);
+            }
+            return presenter;
+        }
+    }
 }
 
 /* the toolbar: its buttons in a row */

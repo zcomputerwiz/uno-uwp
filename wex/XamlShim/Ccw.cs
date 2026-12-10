@@ -127,6 +127,15 @@ internal sealed unsafe class CcwState
         }
     }
 
+    /* the object's weak reference (IWeakReference): its own block, which answers only for itself */
+    public IntPtr WeakReference => Blocks.GetOrAdd(Ccw.IID_IWeakReference, _ =>
+    {
+        var p = (IntPtr*)NativeMemory.Alloc(16);
+        p[0] = Ccw.WeakReferenceVtbl;
+        p[1] = GCHandle.ToIntPtr(Handle);
+        return (IntPtr)p;
+    });
+
     public IntPtr Block(Guid iid, IntPtr vtbl) => Blocks.GetOrAdd(iid, _ =>
     {
         var p = (IntPtr*)NativeMemory.Alloc(16);
@@ -152,6 +161,8 @@ internal sealed unsafe class CcwState
             *result = Inspectable;
         else if (iid == Ccw.IID_IUnknown || iid == Ccw.IID_IAgileObject || iid == Ccw.IID_IShimObject)
             *result = iid == Ccw.IID_IUnknown && Inner != IntPtr.Zero ? Inner : Identity;
+        else if (iid == Ccw.IID_IWeakReferenceSource)
+            *result = Block(iid, Ccw.WeakReferenceSourceVtbl);
         else
         {
             foreach (var (i, vtbl, _) in Table)
@@ -177,6 +188,8 @@ public static unsafe class Ccw
     public static readonly Guid IID_IInspectable = new("AF86E2E0-B12D-4C6A-9C5A-D7AA65101E90");
     public static readonly Guid IID_IAgileObject = new("94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90");
     public static readonly Guid IID_IActivationFactory = new("00000035-0000-0000-C000-000000000046");
+    public static readonly Guid IID_IWeakReference = new("00000037-0000-0000-C000-000000000046");
+    public static readonly Guid IID_IWeakReferenceSource = new("00000038-0000-0000-C000-000000000046");
     /* private: answered only by our objects, so an outer object forwards it to its inner shim */
     public static readonly Guid IID_IShimObject = new("6d1f8a0e-3a52-4c55-9b0e-57696e655845");
 
@@ -223,6 +236,53 @@ public static unsafe class Ccw
     public static readonly IntPtr InspectableVtbl = MakeVtbl(0);
     public static readonly IntPtr ActivationFactoryVtbl = MakeVtbl(1);
     static readonly IntPtr innerVtbl = MakeInner();
+    public static readonly IntPtr WeakReferenceSourceVtbl = MakeWeakReferenceSource();
+    public static readonly IntPtr WeakReferenceVtbl = MakeWeakReference();
+
+    /* IWeakReferenceSource (IUnknown, GetWeakReference): QueryInterface and the references are the object's */
+    static IntPtr MakeWeakReferenceSource()
+    {
+        var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(Ccw), sizeof(IntPtr) * 4);
+        FillInspectable(v);
+        v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetWeakReference;
+        return (IntPtr)v;
+    }
+
+    /* IWeakReference (IUnknown, Resolve): its own identity. Shim objects are never freed in the experiment, so Resolve
+     * always finds the object; it asks the object (its outer object, when aggregated) for the interface. */
+    static IntPtr MakeWeakReference()
+    {
+        var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(Ccw), sizeof(IntPtr) * 4);
+        v[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&WeakQuery;
+        v[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&WeakAddRef;
+        v[2] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&WeakAddRef;
+        v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&Resolve;
+        return (IntPtr)v;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    static int GetWeakReference(IntPtr block, IntPtr* result)
+    {
+        *result = State(block).WeakReference;
+        return 0;
+    }
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    static int WeakQuery(IntPtr block, Guid* iid, IntPtr* result)
+    {
+        if (*iid == IID_IUnknown || *iid == IID_IWeakReference || *iid == IID_IAgileObject) { *result = block; return 0; }
+        *result = IntPtr.Zero;
+        return unchecked((int)0x80004002);
+    }
+    /* the weak reference is never freed either: AddRef and Release do nothing */
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    static uint WeakAddRef(IntPtr block) => 1;
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    static int Resolve(IntPtr block, Guid* iid, IntPtr* result)
+    {
+        var s = State(block);
+        if (s.Outer != IntPtr.Zero) return ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(IntPtr**)s.Outer)[0])(s.Outer, iid, result);
+        return s.LocalQuery(*iid, result);
+    }
     public static IntPtr QueryThunk => (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&Query;
 
     static IntPtr MakeVtbl(int extra)

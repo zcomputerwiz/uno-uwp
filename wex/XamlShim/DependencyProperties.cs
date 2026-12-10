@@ -573,9 +573,11 @@ public unsafe partial class UI_Xaml_DependencyObject
      * null without a view */
     int IUI_Xaml_IDependencyObject_Abi.get_Dispatcher(IntPtr* result)
     {
+        /* the CoreWindow's dispatcher: the program's, or in an island the islands thread's hidden one */
         *result = IntPtr.Zero;
-        if (FrameworkView.CoreWindow == IntPtr.Zero) return 0;
-        return UI_Core_ICoreWindow_Call.get_Dispatcher(FrameworkView.CoreWindow, result);
+        var window = FrameworkView.CoreWindow != IntPtr.Zero ? FrameworkView.CoreWindow : Islands.CoreWindow;
+        if (window == IntPtr.Zero) return 0;
+        return UI_Core_ICoreWindow_Call.get_Dispatcher(window, result);
     }
 
     int IUI_Xaml_IDependencyObject_Abi.GetValue(IntPtr dp, IntPtr* result)

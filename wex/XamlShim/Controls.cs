@@ -32,6 +32,21 @@ public unsafe partial class UI_Xaml_Controls_ItemsControl
     }
 }
 
+/* MenuFlyout.Items: a MenuFlyoutItemBaseCollection, IVector<MenuFlyoutItemBase> over Uno's */
+public unsafe partial class UI_Xaml_Controls_MenuFlyout
+{
+    VectorShim? items;
+
+    int IUI_Xaml_Controls_IMenuFlyout_Abi.get_Items(IntPtr* result)
+    {
+        items ??= new VectorShim(new AbiList<UnoControls.MenuFlyoutItemBase>(((UnoControls.MenuFlyout)UnoObject!).Items),
+                                 ("Windows.UI.Xaml.Controls.MenuFlyoutItemBase", Iids.UI_Xaml_Controls_IMenuFlyoutItemBase),
+                                 "Windows.UI.Xaml.Controls.MenuFlyoutItemBaseCollection");
+        *result = Ccw.GetDefault(items);
+        return 0;
+    }
+}
+
 public unsafe partial class UI_Xaml_Controls_TextBox
 {
     int IUI_Xaml_Controls_ITextBox_Abi.get_Text(IntPtr* result)
@@ -115,6 +130,24 @@ public unsafe partial class UI_Xaml_UIElement
     int IUI_Xaml_IUIElement9_Abi.put_Translation(System.Numerics.Vector3 value)
     {
         ((Mux.UIElement)UnoObject!).Translation = value;
+        return 0;
+    }
+}
+
+/* Uno's ProgressRing is both Windows.UI.Xaml's and WinUI 2's; FindShimType serves WinUI 2's, which then answers for
+ * Windows.UI.Xaml's interface too */
+public partial class Microsoft_UI_Xaml_Controls_ProgressRing : IUI_Xaml_Controls_IProgressRing_Abi
+{
+}
+
+/* InkCanvas.InkPresenter: Wine's presenter (a native object), the same one each time */
+public unsafe partial class UI_Xaml_Controls_InkCanvas
+{
+    int IUI_Xaml_Controls_IInkCanvas_Abi.get_InkPresenter(IntPtr* result)
+    {
+        IntPtr presenter = ((UnoControls.InkCanvas)UnoObject!).NativeInkPresenter;
+        if (presenter != IntPtr.Zero) System.Runtime.InteropServices.Marshal.AddRef(presenter);
+        *result = presenter;
         return 0;
     }
 }

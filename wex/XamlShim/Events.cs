@@ -87,7 +87,7 @@ public static class Events
         }
         catch (Exception e)
         {
-            Ccw.Log($"event raise failed: {e}");
+            Ccw.Log($"event raise failed ({owner.RuntimeClassName} {(owner.UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}.{name}, args {args?.GetType().Name ?? "null"}): {e}");
         }
         finally
         {

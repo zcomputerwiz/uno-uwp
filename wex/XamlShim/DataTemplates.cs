@@ -65,6 +65,16 @@ public unsafe partial class UI_Xaml_Markup_XamlBindingHelper_Factory
         return 0;
     }
 
+    /* x:Bind's conversion of a value to a property's type (a string to a Thickness or a brush, a boxed number): Uno's */
+    int IUI_Xaml_Markup_IXamlBindingHelperStatics_Abi.ConvertValue(TypeName type, IntPtr value, IntPtr* result)
+    {
+        var target = NativeTypes.For(type);
+        var converted = Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(target, Boxing.Unbox(value)!);
+        Ccw.Trace($"ConvertValue {HString.Read(type.Name)} ({target.Name}): {converted?.GetType().Name ?? "null"}");
+        *result = Boxing.Box(converted);
+        return 0;
+    }
+
     int IUI_Xaml_Markup_IXamlBindingHelperStatics_Abi.GetDataTemplateComponent(IntPtr element, IntPtr* result)
     {
         *result = IntPtr.Zero;
