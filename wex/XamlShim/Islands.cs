@@ -34,6 +34,23 @@ static unsafe class Islands
     const int RPC_E_WRONG_THREAD = unchecked((int)0x8001010E);
     const int E_FAIL = unchecked((int)0x80004005);
 
+    /* set by Application.Start (CoreWindow programs): the islands start, which changes Uno's loop, is then refused */
+    internal static volatile bool startedByApplicationStart;
+
+    /* Uno.Sdk version the internal member below was checked against (XamlShim/global.json; docs/uwp/XAML_ISLANDS.md) */
+    const string CheckedUnoSdk = "7.0.22";
+
+    static string UnoVersion => typeof(global::Uno.UI.Runtime.Win32.Win32Host).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+    /* Win32Host.ForceAllWindowsClosed, internal: looked up once; null when missing or of another signature */
+    static readonly Lazy<System.Reflection.MethodInfo?> forceAllWindowsClosed = new(() =>
+    {
+        var m = typeof(global::Uno.UI.Runtime.Win32.Win32Host).GetMethod("ForceAllWindowsClosed",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+            null, Type.EmptyTypes, null);
+        return m != null && m.ReturnType == typeof(void) ? m : null;
+    });
+
     /* the Uno host on this thread, once; S_OK when it runs here */
     public static int EnsureStarted()
     {
@@ -46,7 +63,7 @@ static unsafe class Islands
                 Ccw.Log($"islands: thread {self} after thread {thread}: one islands thread only");
                 return RPC_E_WRONG_THREAD;
             }
-            if (XamlShim.UnoHostApp.MainWindow != null)
+            if (startedByApplicationStart || XamlShim.UnoHostApp.MainWindow != null)
             {
                 Ccw.Log("islands: the Uno host already runs for Application.Start");
                 return RPC_E_WRONG_THREAD;
@@ -59,13 +76,18 @@ static unsafe class Islands
         var options = new DispatcherQueueOptions { size = sizeof(DispatcherQueueOptions), threadType = 2 /* DQTYPE_THREAD_CURRENT */, apartmentType = 0 /* DQTAT_COM_NONE */ };
         int dq = CreateDispatcherQueueController(options, out queueController);
         Ccw.Log($"islands: DispatcherQueue for thread {self}: {dq:x8}");
+        if (forceAllWindowsClosed.Value is not { } force)
+        {
+            Ccw.Log($"ERR islands: Uno's internal Win32Host.ForceAllWindowsClosed (static, no arguments, void; checked " +
+                    $"against Uno.Sdk {CheckedUnoSdk}) is missing or changed in this Uno ({UnoVersion}): XAML Islands " +
+                    "cannot run without taking over the thread's message loop");
+            return E_FAIL;
+        }
         try
         {
             /* Win32Host's loop ends once all windows are closed and its queue is empty: marked closed before Run, it
-             * serves the queued start and returns instead of owning the thread (Uno.Sdk 7.0.22, internal) */
-            var force = typeof(global::Uno.UI.Runtime.Win32.Win32Host).GetMethod("ForceAllWindowsClosed",
-                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
-                ?? throw new MissingMethodException("Win32Host.ForceAllWindowsClosed");
+             * serves the queued start and returns instead of owning the thread. Islands path only: Application.Start
+             * (CoreWindow programs) never comes here (startedByApplicationStart). */
             force.Invoke(null, null);
             XamlShim.UnoHostApp.Launched = Launched;
             var host = UnoPlatformHostBuilder.Create()

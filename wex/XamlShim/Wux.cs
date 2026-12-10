@@ -227,6 +227,7 @@ public unsafe partial class UI_Xaml_Application_Factory
     int IUI_Xaml_IApplicationStatics_Abi.Start(IntPtr callback)
     {
         Ccw.Log("Application.Start");
+        Islands.startedByApplicationStart = true;
         Ccw.ComAddRef(callback);
         int status = 0;
         void RunHost()
