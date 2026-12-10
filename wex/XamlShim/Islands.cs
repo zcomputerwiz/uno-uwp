@@ -26,6 +26,11 @@ static unsafe class Islands
     [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
     [DllImport("kernel32.dll")] static extern int GetCurrentThreadId();
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct DispatcherQueueOptions { public int size, threadType, apartmentType; }
+    [DllImport("coremessaging.dll")] static extern int CreateDispatcherQueueController(DispatcherQueueOptions options, out IntPtr controller);
+    static IntPtr queueController;   /* kept for the life of the process, as the thread's XAML is */
+
     const int RPC_E_WRONG_THREAD = unchecked((int)0x8001010E);
     const int E_FAIL = unchecked((int)0x80004005);
 
@@ -49,6 +54,11 @@ static unsafe class Islands
             thread = self;
         }
         var start = Environment.TickCount64;
+        /* as on Windows, the islands thread has a DispatcherQueue afterwards (Snipping Tool takes GetForCurrentThread
+         * without a check); a thread that has one already keeps it (the call fails) */
+        var options = new DispatcherQueueOptions { size = sizeof(DispatcherQueueOptions), threadType = 2 /* DQTYPE_THREAD_CURRENT */, apartmentType = 0 /* DQTAT_COM_NONE */ };
+        int dq = CreateDispatcherQueueController(options, out queueController);
+        Ccw.Log($"islands: DispatcherQueue for thread {self}: {dq:x8}");
         try
         {
             /* Win32Host's loop ends once all windows are closed and its queue is empty: marked closed before Run, it
@@ -300,6 +310,43 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource_Factory
         int hr = Islands.EnsureStarted();   /* Windows needs InitializeForCurrentThread first; a source alone starts XAML too */
         if (hr < 0) return hr;
         return Shim.Compose(new UI_Xaml_Hosting_DesktopWindowXamlSource(), baseInterface, innerInterface, result);
+    }
+}
+
+/* IXamlSourceTransparency (documented, IInspectable: get_ and put_IsBackgroundTransparent), on the thread's Window: an
+ * islands program asks for it (Snipping Tool). The value is kept; the island's backdrop stays opaque
+ * (docs/uwp/XAML_ISLANDS.md). */
+public unsafe partial class UI_Xaml_Window
+{
+    static readonly Guid IID_IXamlSourceTransparency = new("06636c29-5a17-458d-8ea2-2422d997a922");
+    static readonly IntPtr transparencyVtbl = MakeTransparencyVtbl();
+    static bool backgroundTransparent;
+
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [(IID_IXamlSourceTransparency, transparencyVtbl, _ => true)];
+
+    static IntPtr MakeTransparencyVtbl()
+    {
+        var v = (IntPtr*)System.Runtime.CompilerServices.RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(UI_Xaml_Window), sizeof(IntPtr) * 8);
+        Ccw.FillInspectable(v);
+        v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)&GetBackgroundTransparent;
+        v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, byte, int>)&SetBackgroundTransparent;
+        return (IntPtr)v;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static int GetBackgroundTransparent(IntPtr block, byte* value)
+    {
+        *value = backgroundTransparent ? (byte)1 : (byte)0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static int SetBackgroundTransparent(IntPtr block, byte value)
+    {
+        backgroundTransparent = value != 0;
+        Ccw.Log($"IXamlSourceTransparency.IsBackgroundTransparent = {backgroundTransparent} (the island backdrop stays opaque)");
+        return 0;
     }
 }
 
