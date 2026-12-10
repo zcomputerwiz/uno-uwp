@@ -102,6 +102,207 @@ static unsafe class Islands
     }
 }
 
+/* a DesktopWindowXamlSource: a Uno window of its own, made a hidden 0x0 child of the program's window by AttachToWindow
+ * (the island window); the program sizes and shows it. Content is the Uno window's content. Windows' island is a
+ * DComp bridge window of class Windows.UI.Composition.DesktopWindowContentBridge: ours is Uno's window class, which
+ * programs do not look at (docs/uwp/XAML_ISLANDS.md: the backdrop under the island is opaque). */
+public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
+{
+    static readonly Guid IID_IDesktopWindowXamlSourceNative = new("3cbcf1bf-2f76-4e9c-96ab-e84b37972554");
+    static readonly Guid IID_IDesktopWindowXamlSourceNative2 = new("e3dcd8c7-3057-4692-99c3-7b7720afda31");
+    static readonly IntPtr nativeVtbl = MakeNativeVtbl();
+
+    Microsoft.UI.Xaml.Window? window;
+    IntPtr hwnd;
+    bool closed;
+
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [(IID_IDesktopWindowXamlSourceNative, nativeVtbl, _ => true), (IID_IDesktopWindowXamlSourceNative2, nativeVtbl, _ => true)];
+
+    static IntPtr MakeNativeVtbl()
+    {
+        var v = (IntPtr*)System.Runtime.CompilerServices.RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(UI_Xaml_Hosting_DesktopWindowXamlSource), sizeof(IntPtr) * 6);
+        var inspectable = stackalloc IntPtr[6];
+        Ccw.FillInspectable(inspectable);
+        v[0] = inspectable[0];
+        v[1] = inspectable[1];
+        v[2] = inspectable[2];
+        v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)&AttachToWindow;
+        v[4] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetWindowHandle;
+        v[5] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int*, int>)&PreTranslateMessage;
+        return (IntPtr)v;
+    }
+
+    [DllImport("user32.dll")] static extern int IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll")] static extern int SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll")] static extern int ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll")] static extern int EnumThreadWindows(int thread, delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int> f, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, char* name, int count);
+    [DllImport("kernel32.dll")] static extern int GetCurrentThreadId();
+
+    static readonly List<IntPtr> enumerated = new();
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static int CollectUno(IntPtr h, IntPtr param)
+    {
+        char* name = stackalloc char[64];
+        int n = GetClassNameW(h, name, 64);
+        if (new string(name, 0, Math.Max(0, n)).StartsWith("UnoPlatform", StringComparison.Ordinal)) enumerated.Add(h);
+        return 1;
+    }
+
+    static HashSet<IntPtr> UnoWindows()
+    {
+        enumerated.Clear();
+        _ = EnumThreadWindows(GetCurrentThreadId(), &CollectUno, IntPtr.Zero);
+        return [.. enumerated];
+    }
+
+    /* the Uno window, created hidden on first use; its native window is the one that was not there before */
+    Microsoft.UI.Xaml.Window Window()
+    {
+        if (window != null) return window;
+        var before = UnoWindows();
+        window = new Microsoft.UI.Xaml.Window();
+        var created = UnoWindows();
+        created.ExceptWith(before);
+        hwnd = created.FirstOrDefault();
+        Ccw.Log($"DesktopWindowXamlSource: Uno window {hwnd:x} ({created.Count} new)");
+        return window;
+    }
+
+    const int GWL_STYLE = -16;
+    const long WS_CHILD = 0x40000000, WS_POPUP = 0x80000000, WS_CAPTION = 0xC00000, WS_THICKFRAME = 0x40000, WS_SYSMENU = 0x80000,
+               WS_MINIMIZEBOX = 0x20000, WS_MAXIMIZEBOX = 0x10000, WS_VISIBLE = 0x10000000;
+    const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20, SWP_HIDEWINDOW = 0x80;
+    const int E_INVALIDARG = unchecked((int)0x80070057), RO_E_CLOSED = unchecked((int)0x80000013), E_FAIL = unchecked((int)0x80004005);
+
+    int Attach(IntPtr parent)
+    {
+        if (closed) return RO_E_CLOSED;
+        if (IsWindow(parent) == 0) return E_INVALIDARG;
+        var w = Window();
+        if (hwnd == IntPtr.Zero) return E_FAIL;
+        var style = (long)GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style = (style & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_VISIBLE)) | WS_CHILD;
+        _ = SetWindowLongPtrW(hwnd, GWL_STYLE, (IntPtr)style);
+        var previous = SetParent(hwnd, parent);
+        if (!islandProcs.ContainsKey(hwnd))
+            islandProcs[hwnd] = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, IntPtr>)&IslandProc);
+        /* Uno renders once its window is activated: shown as a child, then hidden at 0x0 at the client origin as on
+         * Windows, until the program places it */
+        w.Activate();
+        _ = SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_HIDEWINDOW);
+        Ccw.Log($"DesktopWindowXamlSource.AttachToWindow({parent:x}): island {hwnd:x}, previous parent {previous:x}");
+        return 0;
+    }
+
+    const int GWLP_WNDPROC = -4;
+    const uint WM_WINDOWPOSCHANGING = 0x0046, WM_NCDESTROY = 0x0082, SWP_NOMOVE = 0x2;
+    static readonly Dictionary<IntPtr, IntPtr> islandProcs = new();
+
+    [DllImport("user32.dll")] static extern IntPtr CallWindowProcW(IntPtr proc, IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetWindowRect(IntPtr hwnd, int* rect);
+
+    struct WINDOWPOS { public IntPtr hwnd, after; public int x, y, cx, cy; public uint flags; }
+
+    /* Uno sets its window to its own window rectangle at times (a frame change, a min/max size change): screen
+     * coordinates, which for a child window move it away by its parent's client origin. Such a move to where the
+     * window already is on the screen is no move. */
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static IntPtr IslandProc(IntPtr h, uint msg, IntPtr w, IntPtr l)
+    {
+        if (!islandProcs.TryGetValue(h, out var old)) return IntPtr.Zero;
+        if (msg == WM_WINDOWPOSCHANGING)
+        {
+            var pos = (WINDOWPOS*)l;
+            int* r = stackalloc int[4];
+            if ((pos->flags & SWP_NOMOVE) == 0 && GetWindowRect(h, r) != 0 && pos->x == r[0] && pos->y == r[1])
+                pos->flags |= SWP_NOMOVE;
+        }
+        else if (msg == WM_NCDESTROY)
+        {
+            islandProcs.Remove(h);
+            _ = SetWindowLongPtrW(h, GWLP_WNDPROC, old);
+        }
+        return CallWindowProcW(old, h, msg, w, l);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static int AttachToWindow(IntPtr block, IntPtr parent)
+    {
+        try { return ((UI_Xaml_Hosting_DesktopWindowXamlSource)Ccw.Target(block)).Attach(parent); }
+        catch (Exception e) { return Ccw.Fail("DesktopWindowXamlSource.AttachToWindow", e); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static int GetWindowHandle(IntPtr block, IntPtr* result)
+    {
+        try
+        {
+            var self = (UI_Xaml_Hosting_DesktopWindowXamlSource)Ccw.Target(block);
+            /* NULL until attached, as on Windows */
+            *result = self.window != null && !self.closed && IsWindow(self.hwnd) != 0 && (long)GetWindowLongPtrW(self.hwnd, GWL_STYLE) is var s && (s & WS_CHILD) != 0 ? self.hwnd : IntPtr.Zero;
+            return 0;
+        }
+        catch (Exception e) { return Ccw.Fail("DesktopWindowXamlSource.get_WindowHandle", e); }
+    }
+
+    /* keyboard: step 3 (BNPAD-26); for now the program handles every message itself */
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static int PreTranslateMessage(IntPtr block, IntPtr msg, int* result)
+    {
+        *result = 0;
+        return 0;
+    }
+
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.put_Content(IntPtr value)
+    {
+        var w = Window();
+        w.Content = Shim.UnoOf(value) as Microsoft.UI.Xaml.UIElement;
+        Ccw.Log($"DesktopWindowXamlSource.Content = {w.Content?.GetType().Name ?? "null"}");
+        return 0;
+    }
+
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.get_Content(IntPtr* result)
+    {
+        var content = window?.Content;
+        *result = content != null ? Ccw.Get(Shim.For(content), Iids.UI_Xaml_IUIElement) : IntPtr.Zero;
+        return 0;
+    }
+
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.get_HasFocus(byte* result)
+    {
+        *result = 0;   /* step 3 */
+        return 0;
+    }
+
+    int IFoundation_IClosable_Abi.Close()
+    {
+        if (closed) return 0;
+        closed = true;
+        Ccw.Log($"DesktopWindowXamlSource.Close: island {hwnd:x}");
+        try { window?.Close(); }
+        catch (Exception e) { Ccw.Log($"DesktopWindowXamlSource.Close: {e.Message}"); }
+        return 0;
+    }
+}
+
+public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource_Factory
+{
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSourceFactory_Abi.CreateInstance(IntPtr baseInterface, IntPtr* innerInterface, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        if (innerInterface != null) *innerInterface = IntPtr.Zero;
+        int hr = Islands.EnsureStarted();   /* Windows needs InitializeForCurrentThread first; a source alone starts XAML too */
+        if (hr < 0) return hr;
+        return Shim.Compose(new UI_Xaml_Hosting_DesktopWindowXamlSource(), baseInterface, innerInterface, result);
+    }
+}
+
 public unsafe partial class UI_Xaml_Hosting_WindowsXamlManager
 {
     /* as on Windows, a manager per call; XAML stays up on the thread (closing the last one is not taken down yet) */

@@ -274,3 +274,7 @@ Windows.UI.Xaml.Controls.AutoSuggestBox
 Windows.UI.Xaml.Controls.StyleSelector
 --class
 Windows.UI.Xaml.Hosting.WindowsXamlManager
+--class
+Windows.UI.Xaml.Hosting.DesktopWindowXamlSource
+--class
+Windows.UI.Xaml.XamlRoot
