@@ -497,6 +497,7 @@ static unsafe class DependencyProperties
     /* the properties registered here, by owner type and name (the stand-in of an application control finds its
      * properties here for Uno's XAML reader) */
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<(Type Owner, string Name), Mux.DependencyProperty> Registered = new();
+    static int duplicates;
 
     public static int Register(IntPtr name, TypeName propertyType, TypeName ownerType, IntPtr metadata, bool attached, IntPtr* result)
     {
@@ -508,11 +509,17 @@ static unsafe class DependencyProperties
             return unchecked((int)0x80070057);   /* E_INVALIDARG: metadata of another implementation */
         UI_Xaml_DependencyProperty? shim = null;
         Mux.DependencyProperty dp;
+        /* Registering a name an owner already has gives a new, distinct property on Windows (S_OK each time, plain and
+         * attached; host probe for BNPAD-24: Snipping Tool registers AnimatedGradientBorderBrush.IsLoading twice). Uno
+         * keeps one property per owner and name, so a repeat is registered with Uno under a private name: native code
+         * only holds the object. The first registration stays the one found by name. */
+        var duplicate = Registered.ContainsKey((ot, n));
+        var unoName = duplicate ? $"{n}\u0001{Interlocked.Increment(ref duplicates)}" : n;
         try
         {
             var unoMetadata = md?.ForUno(pt, () => shim);
-            dp = attached ? Mux.DependencyProperty.RegisterAttached(n, pt, ot, unoMetadata)
-                          : Mux.DependencyProperty.Register(n, pt, ot, unoMetadata);
+            dp = attached ? Mux.DependencyProperty.RegisterAttached(unoName, pt, ot, unoMetadata)
+                          : Mux.DependencyProperty.Register(unoName, pt, ot, unoMetadata);
         }
         catch (Exception e)
         {
@@ -521,7 +528,8 @@ static unsafe class DependencyProperties
         }
         shim = new UI_Xaml_DependencyProperty { UnoObject = dp, PropertyType = pt, NativeMetadata = md };
         Ccw.Wrap(dp, () => shim);
-        Registered[(ot, n)] = dp;
+        if (duplicate) Ccw.Trace($"property {HString.Read(ownerType.Name)}.{n} registered again: a new property");
+        else Registered[(ot, n)] = dp;
         Ccw.Trace($"{(attached ? "attached " : "")}property {HString.Read(ownerType.Name)}.{n} ({HString.Read(propertyType.Name)})");
         *result = Ccw.Get(shim, Iids.UI_Xaml_IDependencyProperty);
         return 0;
