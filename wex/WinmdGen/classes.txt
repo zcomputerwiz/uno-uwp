@@ -272,3 +272,5 @@ Windows.UI.Xaml.Controls.PasswordBox
 Windows.UI.Xaml.Controls.AutoSuggestBox
 --class
 Windows.UI.Xaml.Controls.StyleSelector
+--class
+Windows.UI.Xaml.Hosting.WindowsXamlManager

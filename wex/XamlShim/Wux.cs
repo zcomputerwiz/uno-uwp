@@ -212,7 +212,7 @@ public unsafe partial class UI_Xaml_Application_Factory
      * thread. Without a CoreApplication (Run refused: not packaged, wrong apartment), the host runs on a thread of its
      * own as before. */
     /* XAMLSHIM_RENDER=software|opengl|vulkan forces Uno's rendering backend (diagnostics); unset, Uno negotiates */
-    static void ChooseRenderer(global::Uno.UI.Hosting.Win32HostBuilder b)
+    internal static void ChooseRenderer(global::Uno.UI.Hosting.Win32HostBuilder b)
     {
         var forced = Environment.GetEnvironmentVariable("XAMLSHIM_RENDER")?.ToLowerInvariant() switch
         {
