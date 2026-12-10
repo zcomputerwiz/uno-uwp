@@ -278,3 +278,9 @@ Windows.UI.Xaml.Hosting.WindowsXamlManager
 Windows.UI.Xaml.Hosting.DesktopWindowXamlSource
 --class
 Windows.UI.Xaml.XamlRoot
+--class
+Windows.UI.Xaml.Shapes.Shape
+--class
+Windows.UI.Xaml.Shapes.Rectangle
+--class
+Windows.UI.Xaml.Shapes.Ellipse
