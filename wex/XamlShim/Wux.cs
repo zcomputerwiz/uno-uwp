@@ -356,10 +356,13 @@ public unsafe partial class UI_Xaml_Window
         return 0;
     }
 
-    /* the view's CoreWindow and its CoreDispatcher (Wine's twinapi.appcore), as on Windows; null without a view */
+    /* the view's CoreWindow and its CoreDispatcher (Wine's twinapi.appcore), as on Windows; on a XAML Islands thread
+     * the thread's hidden CoreWindow (as on Windows 11); null without either */
+    static IntPtr CurrentCoreWindow => FrameworkView.CoreWindow != IntPtr.Zero ? FrameworkView.CoreWindow : Islands.CoreWindow;
+
     int IUI_Xaml_IWindow_Abi.get_CoreWindow(IntPtr* result)
     {
-        *result = FrameworkView.CoreWindow;
+        *result = CurrentCoreWindow;
         if (*result != IntPtr.Zero) Ccw.ComAddRef(*result);
         return 0;
     }
@@ -367,8 +370,8 @@ public unsafe partial class UI_Xaml_Window
     int IUI_Xaml_IWindow_Abi.get_Dispatcher(IntPtr* result)
     {
         *result = IntPtr.Zero;
-        if (FrameworkView.CoreWindow == IntPtr.Zero) return 0;
-        return UI_Core_ICoreWindow_Call.get_Dispatcher(FrameworkView.CoreWindow, result);
+        if (CurrentCoreWindow == IntPtr.Zero) return 0;
+        return UI_Core_ICoreWindow_Call.get_Dispatcher(CurrentCoreWindow, result);
     }
 
     /* Activated, Closed, SizeChanged and VisibilityChanged: the CoreWindow's events of the same names (their arguments

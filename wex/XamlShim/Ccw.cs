@@ -186,6 +186,24 @@ public static unsafe class Ccw
     public static bool Tracing = Environment.GetEnvironmentVariable("XAMLSHIM_TRACE") == "1";
     /* every call into a generated interface, by name (XAMLSHIM_CALLS=1): which members an application uses */
     public static bool Calls = Environment.GetEnvironmentVariable("XAMLSHIM_CALLS") == "1";
+    /* every managed exception where it is thrown, with its stack (XAMLSHIM_FIRSTCHANCE=1): exceptions the framework
+     * catches itself and an application then trips over */
+    static readonly bool firstChance = WatchFirstChance();
+    [ThreadStatic] static bool inFirstChance;
+
+    static bool WatchFirstChance()
+    {
+        if (Environment.GetEnvironmentVariable("XAMLSHIM_FIRSTCHANCE") != "1") return false;
+        AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
+        {
+            if (inFirstChance) return;
+            inFirstChance = true;
+            try { Log($"first-chance {e.Exception.GetType().Name}: {e.Exception.Message}\n{Environment.StackTrace}"); }
+            catch { }
+            finally { inFirstChance = false; }
+        };
+        return true;
+    }
 
     public static void Log(string line)
     {

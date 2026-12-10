@@ -30,6 +30,9 @@ static unsafe class Islands
     struct DispatcherQueueOptions { public int size, threadType, apartmentType; }
     [DllImport("coremessaging.dll")] static extern int CreateDispatcherQueueController(DispatcherQueueOptions options, out IntPtr controller);
     static IntPtr queueController;   /* kept for the life of the process, as the thread's XAML is */
+    [DllImport("windows.ui.dll")] static extern int WineUICreateIslandCoreWindow(IntPtr* window);
+    /* the islands thread's CoreWindow, kept for the life of the process */
+    internal static IntPtr CoreWindow;
 
     const int RPC_E_WRONG_THREAD = unchecked((int)0x8001010E);
     const int E_FAIL = unchecked((int)0x80004005);
@@ -76,6 +79,16 @@ static unsafe class Islands
         var options = new DispatcherQueueOptions { size = sizeof(DispatcherQueueOptions), threadType = 2 /* DQTYPE_THREAD_CURRENT */, apartmentType = 0 /* DQTAT_COM_NONE */ };
         int dq = CreateDispatcherQueueController(options, out queueController);
         Ccw.Log($"islands: DispatcherQueue for thread {self}: {dq:x8}");
+        /* and a hidden CoreWindow, which is Window.Current's (Snipping Tool's canvas takes
+         * CoreWindow.GetForCurrentThread without a check); Wine's windows.ui makes it */
+        try
+        {
+            IntPtr window;
+            int cw = WineUICreateIslandCoreWindow(&window);
+            if (cw >= 0) CoreWindow = window;
+            Ccw.Log($"islands: CoreWindow for thread {self}: {cw:x8}");
+        }
+        catch (EntryPointNotFoundException) { Ccw.Log("islands: this windows.ui makes no CoreWindow for an islands thread"); }
         if (forceAllWindowsClosed.Value is not { } force)
         {
             Ccw.Log($"ERR islands: Uno's internal Win32Host.ForceAllWindowsClosed (static, no arguments, void; checked " +
