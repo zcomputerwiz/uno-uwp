@@ -219,7 +219,7 @@ public sealed unsafe class VectorShim : ShimObject
         elementIid = element?.Iid;
         elementClass = element?.Class;
         this.className = className;
-        var t = element is { } e ? $"rc({e.Class};{PInterface.Sig(e.Iid)})" : ObjectSig;
+        var t = ElementSigOf(element);
         table = [(PInterface.Iid($"pinterface({IVector};{t})"), VectorVtbl, _ => true),
                  (PInterface.Iid($"pinterface({IIterable};{t})"), IterableVtbl, _ => true),
                  (PInterface.Iid($"pinterface({IObservableVector};{t})"), ObservableVtbl, _ => true), .. extra];
@@ -342,7 +342,11 @@ public sealed unsafe class VectorShim : ShimObject
     /* the element of the list as the application gets it, and the count: what an iterator over it reads */
     internal int Count => list.Count;
     internal IntPtr NativeAt(int index) => ToNative(list[index]);
-    internal string ElementSig => elementIid is { } iid && elementClass != null ? $"rc({elementClass};{PInterface.Sig(iid)})" : ObjectSig;
+    internal string ElementSig => ElementSigOf(elementIid is { } iid && elementClass != null ? (elementClass, iid) : null);
+
+    /* T's signature: a runtime class (rc), an interface (an empty class name: CommandBar's ICommandBarElement) or Object */
+    static string ElementSigOf((string Class, Guid Iid)? element) =>
+        element is not { } e ? ObjectSig : e.Class.Length == 0 ? PInterface.Sig(e.Iid) : $"rc({e.Class};{PInterface.Sig(e.Iid)})";
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int First(IntPtr b, IntPtr* iterator) => Run("IIterable.First", () =>

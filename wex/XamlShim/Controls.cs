@@ -47,6 +47,30 @@ public unsafe partial class UI_Xaml_Controls_MenuFlyout
     }
 }
 
+/* CommandBar.PrimaryCommands and SecondaryCommands: IObservableVector<ICommandBarElement> over Uno's collections */
+public unsafe partial class UI_Xaml_Controls_CommandBar
+{
+    VectorShim? primary, secondary;
+
+    static VectorShim Commands(IList<UnoControls.ICommandBarElement> list) =>
+        new(new AbiList<UnoControls.ICommandBarElement>(list), ("", Iids.UI_Xaml_Controls_ICommandBarElement),
+            "Windows.UI.Xaml.Controls.CommandBarElementCollection");
+
+    int IUI_Xaml_Controls_ICommandBar_Abi.get_PrimaryCommands(IntPtr* result)
+    {
+        primary ??= Commands(((UnoControls.CommandBar)UnoObject!).PrimaryCommands);
+        *result = Ccw.GetDefault(primary);
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_ICommandBar_Abi.get_SecondaryCommands(IntPtr* result)
+    {
+        secondary ??= Commands(((UnoControls.CommandBar)UnoObject!).SecondaryCommands);
+        *result = Ccw.GetDefault(secondary);
+        return 0;
+    }
+}
+
 public unsafe partial class UI_Xaml_Controls_TextBox
 {
     int IUI_Xaml_Controls_ITextBox_Abi.get_Text(IntPtr* result)
