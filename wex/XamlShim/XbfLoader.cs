@@ -314,9 +314,10 @@ public static unsafe partial class XbfLoader
      * dictionaries, keyed resources), each one that fails logged and left out. */
     public static Mux.ResourceDictionary LoadApplicationResources()
     {
-        var xbf = ReadXbf("App.xbf");
-        if (xbf == null) return new Mux.ResourceDictionary();
-        var top = Decompile(xbf).Root!;
+        var top = (ReadXbf("App.xbf") is { } xbf ? Decompile(xbf).Root : null) ?? LooseApplicationXaml();
+        if (top == null) return new Mux.ResourceDictionary();
+        /* merged dictionaries of the package's own files: Uno cannot open ms-appx: sources of a WinRT package */
+        InlineMerged(top, AllXbf().ToList(), 0, "application resources", removeMissing: false);
         if (Ccw.Calls) File.WriteAllText(Path.Combine(Path.GetTempPath(), "xamlshim-App.xaml"), top.ToString());
         /* XbfKit writes Application.Resources as the root's content (no property element); either form is taken */
         var property = top.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal));
@@ -327,6 +328,68 @@ public static unsafe partial class XbfLoader
         return resources;
     }
 
+    /* the compiled file of a dictionary's Source: ms-appx:///Dir/File.xaml, or ms-appx://<name>/Dir/File.xaml (the package
+     * named, as Snipping Tool writes it), is \Files\Dir\File.xbf; null if the package has none */
+    static XElement? CompiledSource(string source, List<(string Name, XDocument Document)> files)
+    {
+        const string scheme = "ms-appx://";
+        if (!source.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) return null;
+        var rest = source[scheme.Length..];
+        var slash = rest.IndexOf('/');
+        if (slash < 0) return null;
+        var path = rest[(slash + 1)..];
+        if (!path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase)) return null;
+        var want = "\\Files\\" + path[..^5].Replace('/', '\\') + ".xbf";
+        foreach (var (name, doc) in files)
+            if (name.EndsWith(want, StringComparison.OrdinalIgnoreCase)) return new XElement(doc.Root!);
+        return null;
+    }
+
+    /* each merged ResourceDictionary Source="ms-appx:..." below e replaced by the compiled file's dictionary (nested ones too,
+     * 8 levels at most); one without a compiled file is left for Uno, or removed */
+    static void InlineMerged(XElement e, List<(string Name, XDocument Document)> files, int depth, string what, bool removeMissing)
+    {
+        foreach (var m in e.DescendantsAndSelf().Where(d => d.Name.LocalName == "ResourceDictionary" && d.Attribute("Source") != null).ToList())
+        {
+            var source = m.Attribute("Source")!.Value;
+            var compiled = depth < 8 ? CompiledSource(source, files) : null;
+            if (compiled == null)
+            {
+                Ccw.Log($"{what}: no compiled file for {source}");
+                if (removeMissing) m.Remove();
+                continue;
+            }
+            InlineMerged(compiled, files, depth + 1, what, removeMissing);
+            m.ReplaceWith(compiled);
+        }
+    }
+
+    /* App.xbf in a folder below the program's directory, as Snipping Tool has it (SnippingTool\SnippingToolUI\App.xbf):
+     * the one whose root is an Application, the nearest if several; null if none */
+    static XElement? LooseApplicationXaml()
+    {
+        var root = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        List<string> candidates;
+        try
+        {
+            candidates = Directory.EnumerateFiles(root, "App.xbf", SearchOption.AllDirectories)
+                                  .OrderBy(p => p.Count(c => c == Path.DirectorySeparatorChar)).ThenBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception e) { Ccw.Log($"App.xbf under {root}: {FirstLine(e)}"); return null; }
+        foreach (var path in candidates)
+        {
+            try
+            {
+                var top = Decompile(File.ReadAllBytes(path)).Root;
+                if (top?.Name.LocalName != "Application") continue;
+                Ccw.Log($"application XAML from {path}");
+                return top;
+            }
+            catch (Exception e) { Ccw.Log($"XBF {path}: {FirstLine(e)}"); }
+        }
+        return null;
+    }
+
     /* The default styles of the package's own controls (a library's Themes\Generic.xaml, compiled to Files\<Library>\Themes\Generic.xbf):
      * Windows finds them by the control's DefaultStyleKey, Uno by the implicit style of the control's type, so they are merged
      * into the application's resources. A dictionary merged by Source (ms-appx:///Library/Control/Control.xaml) is the
@@ -334,25 +397,7 @@ public static unsafe partial class XbfLoader
     static void AddGenericDictionaries(Mux.ResourceDictionary resources)
     {
         var files = AllXbf().ToList();
-        XElement? Compiled(string source)
-        {
-            var path = source.StartsWith("ms-appx:///", StringComparison.OrdinalIgnoreCase) ? source["ms-appx:///".Length..] : null;
-            if (path == null || !path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase)) return null;
-            var want = "\\Files\\" + path[..^5].Replace('/', '\\') + ".xbf";
-            foreach (var (name, doc) in files)
-                if (name.EndsWith(want, StringComparison.OrdinalIgnoreCase)) return new XElement(doc.Root!);
-            return null;
-        }
-        void Inline(XElement e, int depth)
-        {
-            foreach (var m in e.DescendantsAndSelf().Where(d => d.Name.LocalName == "ResourceDictionary" && d.Attribute("Source") != null).ToList())
-            {
-                var compiled = depth < 8 ? Compiled(m.Attribute("Source")!.Value) : null;
-                if (compiled == null) { Ccw.Log($"generic styles: no compiled file for {m.Attribute("Source")!.Value}"); m.Remove(); continue; }
-                Inline(compiled, depth + 1);
-                m.ReplaceWith(compiled);
-            }
-        }
+        void Inline(XElement e, int depth) => InlineMerged(e, files, depth, "generic styles", removeMissing: true);
         foreach (var (name, doc) in files)
         {
             if (!name.EndsWith("\\Themes\\Generic.xbf", StringComparison.OrdinalIgnoreCase)) continue;
@@ -436,6 +481,18 @@ public static unsafe partial class XbfLoader
                 copy = new XElement(dict.Name, namespaces.Select(a => new XAttribute(a)), new XElement(element));
             return (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(copy.ToString());
         }
+        /* a merged dictionary written inline (an inlined compiled file, Snipping Tool's Styles.xbf): whole, else entry by
+         * entry like this one, so one entry Uno cannot read does not take the others with it */
+        Mux.ResourceDictionary LoadMerged(XElement m)
+        {
+            try { return LoadDictionary(m); }
+            catch (Exception) when (m.Name.LocalName == "ResourceDictionary" && m.Attribute("Source") == null && m.HasElements)
+            {
+                var wrap = new XElement(m);
+                foreach (var ns in namespaces) if (wrap.Attribute(ns.Name) == null) wrap.SetAttributeValue(ns.Name, ns.Value);
+                return BuildDictionary(wrap, [wrap], what + " merged");
+            }
+        }
         void Try(string entry, Action load)
         {
             try { load(); Ccw.Log($"{what} resource {entry}: loaded"); }
@@ -446,7 +503,7 @@ public static unsafe partial class XbfLoader
             var local = child.Name.LocalName;
             if (local == "ResourceDictionary.MergedDictionaries")
                 foreach (var m in child.Elements())
-                    Try($"merged {m.Name.LocalName} {m.Attribute("Source")?.Value}", () => result.MergedDictionaries.Add(LoadDictionary(m)));
+                    Try($"merged {m.Name.LocalName} {m.Attribute("Source")?.Value}", () => result.MergedDictionaries.Add(LoadMerged(m)));
             else if (local == "ResourceDictionary.ThemeDictionaries")
                 foreach (var t in child.Elements())
                 {
