@@ -104,7 +104,9 @@ sealed class Generator
             return md.GetString(d.Namespace) + "." + md.GetString(d.Name);
         case HandleKind.TypeReference:
             var r = md.GetTypeReference((TypeReferenceHandle)h);
-            return md.GetString(r.Namespace) + "." + md.GetString(r.Name);
+            var refName = md.GetString(r.Namespace) + "." + md.GetString(r.Name);
+            /* metadata built with .NET projections names Windows.Foundation.IClosable by its projection */
+            return refName == "System.IDisposable" ? "Windows.Foundation.IClosable" : refName;
         case HandleKind.TypeSpecification:
             return "<generic>";
         }
