@@ -232,8 +232,35 @@ public static unsafe partial class XbfLoader
     internal static XDocument Decompile(byte[] xbf)
     {
         using var stream = new MemoryStream(xbf);
-        return XDocument.Parse(XbfKit.XbfDecompiler.Decompile(stream, XbfKit.XbfDialect.WUX,
-                                                              new XbfKit.XbfDecompilationOptions { IncludeConnectionIds = true }));
+        var doc = XDocument.Parse(XbfKit.XbfDecompiler.Decompile(stream, XbfKit.XbfDialect.WUX,
+                                                                 new XbfKit.XbfDecompilationOptions { IncludeConnectionIds = true }));
+        if (doc.Root != null) NullValues(doc.Root);
+        return doc;
+    }
+
+    /* XbfKit writes {x:Null} as an element of the presentation namespace (<CommandBar.Background><NullExtension />
+     * </CommandBar.Background>, <Setter.Value><NullExtension /></Setter.Value>), a type Uno does not know: the property
+     * becomes the attribute Background="{x:Null}" (Owner.Property="{x:Null}" for an attached one) */
+    static void NullValues(XElement root)
+    {
+        foreach (var n in root.Descendants().Where(e => e.Name.LocalName == "NullExtension").ToList())
+        {
+            var property = n.Parent;
+            var owner = property?.Parent;
+            var dot = property?.Name.LocalName.IndexOf('.') ?? -1;
+            if (property == null || owner == null || dot < 0 || property.Elements().Count() != 1)
+            {
+                n.ReplaceWith(new XElement(X + "Null"));
+                continue;
+            }
+            var ownerType = property.Name.LocalName[..dot];
+            var name = property.Name.LocalName[(dot + 1)..];
+            /* an attached property of the presentation namespace is written unqualified, as the XAML is */
+            XName attribute = ownerType == owner.Name.LocalName ? name :
+                property.Name.Namespace == owner.GetDefaultNamespace() ? property.Name.LocalName : property.Name;
+            owner.SetAttributeValue(attribute, "{x:Null}");
+            property.Remove();
+        }
     }
 
     /* Application.Resources of the package's App.xaml (App.xbf), which the framework loads after App is constructed and
@@ -704,7 +731,18 @@ public static unsafe partial class XbfLoader
     internal static void AliasResources(XElement root)
     {
         foreach (var e in root.Descendants().Where(e => e.Name.LocalName == "StaticResource" && e.Attribute("ResourceKey") != null).ToList())
+        {
             e.Name = shimNamespace + nameof(ResourceAlias);
+            /* a markup extension that is the only content of <Grid.Resources> is taken by Uno's reader as the value of
+             * the property (Resources set to the resource, or to null): the entries go into an explicit dictionary */
+            if (e.Parent is { } property && property.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal) &&
+                !property.Elements().Any(c => c.Name.LocalName == "ResourceDictionary"))
+            {
+                var entries = property.Elements().ToList();
+                foreach (var entry in entries) entry.Remove();
+                property.Add(new XElement((XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml/presentation" + "ResourceDictionary", entries));
+            }
+        }
     }
 
     /* runs the lookup with Uno's ambient requested theme set to the theme dictionary's ("Default" is dark): its resource lookups
