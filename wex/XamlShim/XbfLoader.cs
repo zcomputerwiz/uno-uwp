@@ -194,13 +194,39 @@ public static unsafe partial class XbfLoader
         return File.ReadAllBytes(path);
     }
 
-    /* every compiled XAML file of the package's resources.pri (first candidate of each), as decompiled documents */
+    /* every compiled XAML file of the package: those of its resources.pri (first candidate of each), then the loose ones
+     * under the program's directory (Snipping Tool ships its pages as files), named \Files\Dir\Page.xbf alike; as
+     * decompiled documents */
     public static IEnumerable<(string Name, XDocument Document)> AllXbf()
     {
         var root = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var found = new List<(string Name, byte[] Bytes)>();
+        AddFromPri(root, found);
+        var known = new HashSet<string>(found.Select(f => f.Name[(f.Name.IndexOf("\\Files\\", StringComparison.OrdinalIgnoreCase) + 7)..]),
+                                         StringComparer.OrdinalIgnoreCase);
+        IEnumerable<string> loose = [];
+        try { loose = Directory.EnumerateFiles(root, "*.xbf", SearchOption.AllDirectories).ToList(); }
+        catch (Exception e) { Ccw.Log($"loose XBF under {root}: {FirstLine(e)}"); }
+        foreach (var path in loose)
+        {
+            var relative = Path.GetRelativePath(root, path);
+            if (!known.Add(relative)) continue;
+            try { found.Add(("\\Files\\" + relative, File.ReadAllBytes(path))); }
+            catch (Exception e) { Ccw.Log($"XBF {path}: {FirstLine(e)}"); }
+        }
+        foreach (var (name, bytes) in found)
+        {
+            XDocument? doc = null;
+            try { doc = Decompile(bytes); }
+            catch (Exception e) { Ccw.Log($"XBF {name}: {FirstLine(e)}"); }
+            if (doc != null) yield return (name, doc);
+        }
+    }
+
+    static void AddFromPri(string root, List<(string Name, byte[] Bytes)> found)
+    {
         var pri = Path.Combine(root, "resources.pri");
-        if (!File.Exists(pri)) yield break;
-        var found = new List<(string, byte[])>();
+        if (!File.Exists(pri)) return;
         using (var stream = File.OpenRead(pri))
         {
             var file = PriFormat.PriFile.Parse(stream);
@@ -219,13 +245,6 @@ public static unsafe partial class XbfLoader
                     stream.ReadExactly(bytes);
                     found.Add((item.FullName, bytes));
                 }
-        }
-        foreach (var (name, bytes) in found)
-        {
-            XDocument? doc = null;
-            try { doc = Decompile(bytes); }
-            catch (Exception e) { Ccw.Log($"XBF {name}: {FirstLine(e)}"); }
-            if (doc != null) yield return (name, doc);
         }
     }
 
