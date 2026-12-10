@@ -89,3 +89,32 @@ public unsafe partial class UI_Xaml_Controls_CalendarDatePicker
     int IUI_Xaml_Controls_ICalendarDatePicker_Abi.get_MaxDate(long* result) { *result = FromDate(Picker.MaxDate); return 0; }
     int IUI_Xaml_Controls_ICalendarDatePicker_Abi.put_MaxDate(long value) { Picker.MaxDate = ToDate(value); return 0; }
 }
+
+/* ThemeShadow.Receivers: the elements that show the shadow (Uno's weak collection) */
+public unsafe partial class UI_Xaml_Media_ThemeShadow
+{
+    VectorShim? receivers;
+
+    int IUI_Xaml_Media_IThemeShadow_Abi.get_Receivers(IntPtr* result)
+    {
+        receivers ??= new VectorShim(new AbiList<Mux.UIElement>(((Mux.Media.ThemeShadow)UnoObject!).Receivers), true, "Windows.UI.Xaml.UIElementWeakCollection");
+        *result = Ccw.GetDefault(receivers);
+        return 0;
+    }
+}
+
+/* UIElement.Translation (IUIElement9): a Vector3 the generator leaves out */
+public unsafe partial class UI_Xaml_UIElement
+{
+    int IUI_Xaml_IUIElement9_Abi.get_Translation(System.Numerics.Vector3* result)
+    {
+        *result = ((Mux.UIElement)UnoObject!).Translation;
+        return 0;
+    }
+
+    int IUI_Xaml_IUIElement9_Abi.put_Translation(System.Numerics.Vector3 value)
+    {
+        ((Mux.UIElement)UnoObject!).Translation = value;
+        return 0;
+    }
+}

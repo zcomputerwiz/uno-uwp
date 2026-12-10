@@ -345,6 +345,16 @@ public static unsafe class Ccw
         return p;
     }
 
+    /* the outer object of o is gone (the application's constructor failed after composing over it): o answers for
+     * itself again */
+    public static void Detach(ShimObject o)
+    {
+        var s = o.CcwData;
+        if (s == null || s.Outer == IntPtr.Zero) return;
+        Log($"detached {o.RuntimeClassName} from its destroyed outer {s.Outer:x}");
+        s.Outer = IntPtr.Zero;
+    }
+
     /* composable activation: the new object o is the inner of outer (may be null); returns (inner, instance) */
     public static (IntPtr Inner, IntPtr Instance) Compose(ShimObject o, IntPtr outer)
     {

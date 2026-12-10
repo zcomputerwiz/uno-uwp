@@ -234,8 +234,35 @@ public static unsafe partial class XbfLoader
         using var stream = new MemoryStream(xbf);
         var doc = XDocument.Parse(XbfKit.XbfDecompiler.Decompile(stream, XbfKit.XbfDialect.WUX,
                                                                  new XbfKit.XbfDecompilationOptions { IncludeConnectionIds = true }));
-        if (doc.Root != null) NullValues(doc.Root);
+        if (doc.Root != null)
+        {
+            NullValues(doc.Root);
+            StandInControls(doc.Root);
+        }
         return doc;
+    }
+
+    /* XamlShim's own classes for controls Uno does not have (InkControls.cs): Uno's reader looks for a type of the
+     * presentation namespace in its own assemblies only, so their elements (<InkToolbar>, <InkToolbar.Children>) and
+     * the styles' TargetType="InkToolbarEraserButton" name them by their CLR namespace */
+    static readonly XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    static readonly XNamespace standInNamespace = "using:Microsoft.UI.Xaml.Controls";
+    static readonly HashSet<string> standIns = typeof(Microsoft.UI.Xaml.Controls.InkCanvas).Assembly.GetTypes()
+        .Where(t => t.Namespace == "Microsoft.UI.Xaml.Controls" && t.IsPublic && typeof(Mux.UIElement).IsAssignableFrom(t))
+        .Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+
+    static void StandInControls(XElement root)
+    {
+        foreach (var e in root.DescendantsAndSelf())
+        {
+            if (e.Name.Namespace == presentation && standIns.Contains(e.Name.LocalName.Split('.')[0]))
+                e.Name = standInNamespace + e.Name.LocalName;
+            if (e.Attribute("TargetType") is { } target && standIns.Contains(target.Value))
+            {
+                e.SetAttributeValue(XNamespace.Xmlns + "wexstandin", standInNamespace.NamespaceName);
+                target.Value = "wexstandin:" + target.Value;
+            }
+        }
     }
 
     /* XbfKit writes {x:Null} as an element of the presentation namespace (<CommandBar.Background><NullExtension />

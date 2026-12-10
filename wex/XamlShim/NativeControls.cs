@@ -739,7 +739,13 @@ public static unsafe partial class NativeControls
         int hr;
         try { hr = UI_Xaml_Markup_IXamlType_Call.ActivateInstance(xamlType, &instance); }
         finally { pending = previous; Ccw.ComRelease(xamlType); }
-        if (hr < 0) { Ccw.Log($"ActivateInstance {fullName}: {hr:x8}"); return; }
+        if (hr < 0)
+        {
+            Ccw.Log($"ActivateInstance {fullName}: {hr:x8}");
+            /* the native constructor composed over the stand-in, then threw: its object is destroyed */
+            if (Ccw.Wrapped(self) is { } composed) Ccw.Detach(composed);
+            return;
+        }
         lock (Shim.Kept) Shim.Kept.Add(instance);
         natives.AddOrUpdate(self, new NativeRef(instance));
         if (self is not NativeStandInObject && Shim.UnoOf(instance) != self)
