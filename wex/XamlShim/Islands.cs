@@ -161,6 +161,8 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
     Microsoft.UI.Xaml.Window? window;
     IntPtr hwnd;
     bool closed;
+    /* every island, for its window procedure (UI thread only) */
+    static readonly List<UI_Xaml_Hosting_DesktopWindowXamlSource> sources = new();
 
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
         [(IID_IDesktopWindowXamlSourceNative, nativeVtbl, _ => true), (IID_IDesktopWindowXamlSourceNative2, nativeVtbl, _ => true)];
@@ -216,6 +218,7 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         var created = UnoWindows();
         created.ExceptWith(before);
         hwnd = created.FirstOrDefault();
+        sources.Add(this);
         Ccw.Log($"DesktopWindowXamlSource: Uno window {hwnd:x} ({created.Count} new)");
         return window;
     }
@@ -242,7 +245,8 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
          * Windows, until the program places it */
         w.Activate();
         _ = SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_HIDEWINDOW);
-        Ccw.Log($"DesktopWindowXamlSource.AttachToWindow({parent:x}): island {hwnd:x}, previous parent {previous:x}");
+        Ccw.Log($"DesktopWindowXamlSource.AttachToWindow({parent:x}): island {hwnd:x}, previous parent {previous:x}, " +
+                $"window procedure {GetWindowLongPtrW(hwnd, GWLP_WNDPROC):x} (Uno's {(islandProcs.TryGetValue(hwnd, out var uno) ? uno : 0):x})");
         return 0;
     }
 
@@ -268,13 +272,19 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
             int* r = stackalloc int[4];
             if ((pos->flags & SWP_NOMOVE) == 0 && GetWindowRect(h, r) != 0 && pos->x == r[0] && pos->y == r[1])
                 pos->flags |= SWP_NOMOVE;
+            if (Ccw.Calls && (pos->flags & 0x1 /* SWP_NOSIZE */) == 0)
+                Ccw.Log($"island {h:x} placed: {pos->x},{pos->y} {pos->cx}x{pos->cy} flags {pos->flags:x}");
         }
         else if (msg == WM_NCDESTROY)
         {
             islandProcs.Remove(h);
             _ = SetWindowLongPtrW(h, GWLP_WNDPROC, old);
         }
-        return CallWindowProcW(old, h, msg, w, l);
+        var r2 = CallWindowProcW(old, h, msg, w, l);
+        if (msg == 0x0005 /* WM_SIZE */ && Ccw.Calls)
+            Ccw.Log($"island {h:x} WM_SIZE {(long)l & 0xffff}x{((long)l >> 16) & 0xffff}: " +
+                    string.Join(", ", sources.Where(s => s.hwnd == h).Select(s => $"bounds {s.window?.Bounds}, content {(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualWidth}x{(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualHeight}")));
+        return r2;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
@@ -377,6 +387,49 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         return 0;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hwnd);
+
+    /* NavigateFocus: the host moves the keyboard focus into the island: the island window takes the thread's focus,
+     * then the island's first element (First, and the other directions), its last (Last), or for Programmatic and
+     * Restore the element that last had the focus in it, else its first. WasFocusMoved: the island has the focus. */
+    int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.NavigateFocus(IntPtr request, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        if (closed) return RO_E_CLOSED;
+        if (request == IntPtr.Zero) return E_INVALIDARG;
+        var reason = (Shim.UnoOf(request) as Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationRequest)?.Reason
+                     ?? Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationReason.Programmatic;
+        bool moved = false;
+        if (hwnd != IntPtr.Zero && window?.Content is Microsoft.UI.Xaml.UIElement content)
+        {
+            _ = SetFocus(hwnd);
+            var focused = content.XamlRoot != null ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(content.XamlRoot) : null;
+            bool keep = reason is Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationReason.Programmatic or
+                                  Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationReason.Restore &&
+                        focused is Microsoft.UI.Xaml.DependencyObject d && IsInside(d, content);
+            if (!keep)
+            {
+                var target = reason == Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationReason.Last
+                    ? Microsoft.UI.Xaml.Input.FocusManager.FindLastFocusableElement(content)
+                    : Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(content);
+                if (target is Microsoft.UI.Xaml.UIElement element) element.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            }
+            var focus = GetFocus();
+            moved = focus != IntPtr.Zero && (focus == hwnd || IsChild(hwnd, focus) != 0);
+        }
+        Ccw.Log($"DesktopWindowXamlSource.NavigateFocus({reason}): moved {moved}");
+        *result = Ccw.Get(Shim.For(new Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationResult(moved)),
+                          Iids.UI_Xaml_Hosting_IXamlSourceFocusNavigationResult);
+        return 0;
+    }
+
+    static bool IsInside(Microsoft.UI.Xaml.DependencyObject o, Microsoft.UI.Xaml.UIElement root)
+    {
+        for (var p = o; p != null; p = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(p))
+            if (ReferenceEquals(p, root)) return true;
+        return false;
+    }
+
     /* the focus events (TakeFocusRequested: focus leaves the island; GotFocus: it enters from the host) keep their
      * handlers but are not raised: Tab inside the island cycles through its elements as Uno does in a window, which is
      * what a program whose window is only the island sees on Windows too (Snipping Tool's Tab and Shift+Tab order is
@@ -425,6 +478,29 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource_Factory
         int hr = Islands.EnsureStarted();   /* Windows needs InitializeForCurrentThread first; a source alone starts XAML too */
         if (hr < 0) return hr;
         return Shim.Compose(new UI_Xaml_Hosting_DesktopWindowXamlSource(), baseInterface, innerInterface, result);
+    }
+}
+
+/* the members of the focus navigation request with a GUID, which the generator leaves out */
+public unsafe partial class UI_Xaml_Hosting_XamlSourceFocusNavigationRequest
+{
+    int IUI_Xaml_Hosting_IXamlSourceFocusNavigationRequest_Abi.get_CorrelationId(Guid* result)
+    {
+        *result = ((Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationRequest)UnoObject!).CorrelationId;
+        return 0;
+    }
+}
+
+public unsafe partial class UI_Xaml_Hosting_XamlSourceFocusNavigationRequest_Factory
+{
+    int IUI_Xaml_Hosting_IXamlSourceFocusNavigationRequestFactory_Abi.CreateInstanceWithHintRectAndCorrelationId(int reason, Foundation_Rect hintRect,
+                                                                                                                Guid correlationId, IntPtr* result)
+    {
+        var request = new Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationRequest((Microsoft.UI.Xaml.Hosting.XamlSourceFocusNavigationReason)reason,
+                                                                                   new Windows.Foundation.Rect(hintRect.X, hintRect.Y, hintRect.Width, hintRect.Height),
+                                                                                   correlationId);
+        *result = Ccw.Get(Shim.For(request), Iids.UI_Xaml_Hosting_IXamlSourceFocusNavigationRequest);
+        return 0;
     }
 }
 

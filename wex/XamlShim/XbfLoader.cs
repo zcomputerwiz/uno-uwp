@@ -31,6 +31,9 @@ public static unsafe partial class XbfLoader
         var top = Decompile(xbf).Root!;
         if (Ccw.Calls) File.WriteAllText(Path.Combine(Path.GetTempPath(), "xamlshim-" + Path.GetFileNameWithoutExtension(relative) + ".xaml"), top.ToString());
 
+        /* x:Load="False": built, then held back until FindName (DeferredLoad) */
+        var deferred = DeferredLoad.Collect(top);
+
         /* connection IDs: named elements keep their names, others get one */
         var connections = new List<(string Name, int Id)>();
         foreach (var e in top.Descendants())
@@ -75,6 +78,8 @@ public static unsafe partial class XbfLoader
                 if (entries.Count > 0) owner.Resources = BuildDictionary(top, entries, Path.GetFileNameWithoutExtension(relative));
             }
 
+            ApplyRootPropertyElements(top, shim.UnoObject);
+
             var element = new XElement(content[0]);
             foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) element.SetAttributeValue(ns.Name, ns.Value);
             ResolveConditionalNamespaces(element);
@@ -99,6 +104,7 @@ public static unsafe partial class XbfLoader
         case UnoControls.ContentControl control: control.Content = built; break;
         default: Ccw.Log($"cannot set the content of {shim.UnoObject?.GetType().Name}"); return 0;
         }
+        if (deferred.Count > 0) DeferredLoad.Detach(deferred, built, shim.UnoObject, component, connected);
 
         if (connections.Count == 0 && rootConnection == null) return 0;
         XamlConnection.Register(relative, component);
@@ -123,8 +129,10 @@ public static unsafe partial class XbfLoader
             int hr = UI_Xaml_Markup_IComponentConnector_Call.Connect(connector, root, component);
             Ccw.Log($"Connect {root} (root): {hr:x8}");
         }
+        DeferredLoad.SetBindings(deferred, bindings);
         foreach (var (n, id) in connections)
         {
+            if (DeferredLoad.IsDeferred(deferred, id)) continue;
             /* recorded while built, in the visual tree, or a named entry of the root's resources (a storyboard) */
             var found = connected.TryGetValue(id, out var o) ? o : (built as Mux.FrameworkElement)?.FindName(n);
             if (found == null && shim.UnoObject is Mux.FrameworkElement rootElement && rootElement.Resources.TryGetValue(n, out var r)) found = r;
@@ -183,6 +191,37 @@ public static unsafe partial class XbfLoader
                 property.SetValue(target, value);
             }
             catch (Exception e) { Ccw.Log($"root attribute {name}={a.Value}: {FirstLine(e)}"); }
+        }
+    }
+
+    /* the root's property elements of one object (<UserControl.RenderTransform><ScaleTransform x:Name=.../>): the object
+     * is read on its own and set on the root, inside the load's connection scope so that its connection ID is found
+     * (Snipping Tool's crop handles rotate their CornerTransform when loaded). Resources are read separately; attached
+     * properties and collections are left out. */
+    static void ApplyRootPropertyElements(XElement top, object? target)
+    {
+        if (target == null) return;
+        var prefix = top.Name.LocalName + ".";
+        foreach (var p in top.Elements().Where(e => e.Name.LocalName.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            var name = p.Name.LocalName[prefix.Length..];
+            if (name == "Resources") continue;
+            var children = p.Elements().ToList();
+            var property = name.Contains('.') ? null :
+                target.GetType().GetProperty(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            if (property == null || !property.CanWrite || children.Count != 1)
+            {
+                Ccw.Log($"root property element {name} ({children.Count} objects): left out");
+                continue;
+            }
+            try
+            {
+                var value = new XElement(children[0]);
+                foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) value.SetAttributeValue(ns.Name, ns.Value);
+                property.SetValue(target, Mux.Markup.XamlReader.Load(value.ToString()));
+                if (Ccw.Calls) Ccw.Log($"root property element {name}: {property.GetValue(target)?.GetType().Name}");
+            }
+            catch (Exception e) { Ccw.Log($"root property element {name}: {FirstLine(e)}"); }
         }
     }
 

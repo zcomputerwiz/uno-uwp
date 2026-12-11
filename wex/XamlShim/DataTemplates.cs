@@ -118,7 +118,21 @@ public unsafe partial class UI_Xaml_FrameworkElement
 
     int IUI_Xaml_IFrameworkElement_Abi.FindName(IntPtr name, IntPtr* result)
     {
-        var found = Reflect.Call(this, "FindName", new object?[] { HString.Read(name) });
+        var text = HString.Read(name);
+        var found = Reflect.Call(this, "FindName", new object?[] { text });
+        /* an x:Load="False" element is realized now (DeferredLoad) */
+        if (found == null && DeferredLoad.Realize(UnoObject, text) is { } realized)
+        {
+            found = realized;
+            if (Ccw.Calls) Ccw.Log($"FindName {text}: realized (x:Load)");
+        }
+        /* a compiled page's content is read by XamlReader into a name scope of its own (XbfLoader), set as the root's
+         * content: on Windows LoadComponent's names are the root's, so the root finds them */
+        if (found == null && UnoObject is Microsoft.UI.Xaml.Controls.ContentControl { Content: Microsoft.UI.Xaml.FrameworkElement content })
+            found = content.FindName(text);
+        else if (found == null && UnoObject is Microsoft.UI.Xaml.Controls.UserControl { Content: Microsoft.UI.Xaml.FrameworkElement userContent })
+            found = userContent.FindName(text);
+        if (Ccw.Calls) Ccw.Log($"FindName {text} in {(UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {found?.GetType().Name ?? "not found"}");
         if (found is Microsoft.UI.Xaml.UIElement element && UI_Xaml_Markup_XamlMarkupHelper_Factory.Unloaded.TryGetValue(element, out var visibility))
         {
             UI_Xaml_Markup_XamlMarkupHelper_Factory.Unloaded.Remove(element);

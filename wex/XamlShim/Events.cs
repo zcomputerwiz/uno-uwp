@@ -63,6 +63,7 @@ public static class Events
         {
             s = sender == owner.UnoObject ? Ccw.Get(owner) : Boxing.Box(sender);
             a = Boxing.Box(args);
+            if (Ccw.Calls) Ccw.Log($"raising {owner.RuntimeClassName} {(owner.UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}.{name}");
             int hr = Shim.Invoke(handler, s, a);
             if (Ccw.Calls) Ccw.Log($"raised {owner.RuntimeClassName} {(owner.UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}.{name}: {hr:x8}");
             if (hr < 0)

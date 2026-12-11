@@ -277,6 +277,10 @@ Windows.UI.Xaml.Hosting.WindowsXamlManager
 --class
 Windows.UI.Xaml.Hosting.DesktopWindowXamlSource
 --class
+Windows.UI.Xaml.Hosting.XamlSourceFocusNavigationRequest
+--class
+Windows.UI.Xaml.Hosting.XamlSourceFocusNavigationResult
+--class
 Windows.UI.Xaml.XamlRoot
 --class
 Windows.UI.Xaml.Shapes.Shape
@@ -375,4 +379,9 @@ Windows.UI.Xaml.Media.Imaging.BitmapSource
 --class
 Windows.UI.Xaml.Media.Imaging.BitmapImage
 --class
+Windows.UI.Xaml.Media.ImageBrush
+--class
+Windows.UI.Xaml.Media.Imaging.SoftwareBitmapSource
+--class
+Windows.UI.Xaml.Media.Imaging.SurfaceImageSource
 Windows.UI.Xaml.Media.Imaging.SoftwareBitmapSource

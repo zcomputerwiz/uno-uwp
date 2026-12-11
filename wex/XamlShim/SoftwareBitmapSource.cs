@@ -48,16 +48,10 @@ public unsafe partial class UI_Xaml_Media_Imaging_SoftwareBitmapSource
         return 0;
     }
 
-    /* the WriteableBitmap takes its size from an encoded image only (SetSource); a bitmap file of the size, then the
-     * pixels written over the decoded ones */
     void Show(int width, int height, byte[]? pixels)
     {
         var bitmap = Bitmap;
-        if (bitmap.PixelWidth != width || bitmap.PixelHeight != height)
-        {
-            using var stream = new MemoryStream(BitmapFile(width, height), false);
-            bitmap.SetSource(stream.AsRandomAccessStream());
-        }
+        if (bitmap.PixelWidth != width || bitmap.PixelHeight != height) Resize(bitmap, width, height);
         using (var target = bitmap.PixelBuffer.AsStream())
         {
             pixels ??= new byte[width * height * 4];
@@ -66,22 +60,19 @@ public unsafe partial class UI_Xaml_Media_Imaging_SoftwareBitmapSource
         bitmap.Invalidate();
     }
 
-    /* a 32-bit uncompressed BMP of the size, all zero */
-    static byte[] BitmapFile(int width, int height)
+    /* a new size for the WriteableBitmap: its pixel size (internal setters) and a buffer of that size (UpdateBuffer).
+     * SetSource with an encoded image of the size is not used: Uno sizes the buffer before it reads the new size from
+     * the image, and the decoder then writes past the end of the old buffer. */
+    internal static void Resize(Imaging.WriteableBitmap bitmap, int width, int height)
     {
-        const int headers = 14 + 40;
-        int size = headers + width * height * 4;
-        var file = new byte[size];
-        file[0] = (byte)'B'; file[1] = (byte)'M';
-        BitConverter.TryWriteBytes(file.AsSpan(2), size);
-        BitConverter.TryWriteBytes(file.AsSpan(10), headers);
-        BitConverter.TryWriteBytes(file.AsSpan(14), 40);
-        BitConverter.TryWriteBytes(file.AsSpan(18), width);
-        BitConverter.TryWriteBytes(file.AsSpan(22), -height);          /* top-down */
-        BitConverter.TryWriteBytes(file.AsSpan(26), (short)1);
-        BitConverter.TryWriteBytes(file.AsSpan(28), (short)32);
-        BitConverter.TryWriteBytes(file.AsSpan(34), width * height * 4);
-        return file;
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var source = typeof(Imaging.BitmapSource);
+        var update = typeof(Imaging.WriteableBitmap).GetMethod("UpdateBuffer", any);
+        if (source.GetProperty("PixelWidth", any) is not { } w || source.GetProperty("PixelHeight", any) is not { } h || update == null)
+            throw new MissingMemberException("WriteableBitmap: no way to set the pixel size");
+        w.SetValue(bitmap, width);
+        h.SetValue(bitmap, height);
+        update.Invoke(bitmap, null);
     }
 
     /* the pixels of a native ISoftwareBitmap, rows packed (width * 4 bytes) */
@@ -217,8 +208,17 @@ sealed unsafe class CompletedAction : ShimObject
         if (value == IntPtr.Zero) return 0;
         Ccw.ComAddRef(value);
         self.handler = value;
-        try { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int>)(*(IntPtr**)value)[3])(value, block, Completed); }
-        catch (Exception e) { Ccw.Log($"IAsyncAction completed handler: {e}"); }
+        /* the handler resumes the application's coroutine: it runs from the dispatcher, not inside this call, so that the
+         * application's own code (and its C++ exceptions) never runs under a managed frame */
+        var action = Ccw.Get(self, IID_IAsyncAction);
+        void Run()
+        {
+            try { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int>)(*(IntPtr**)value)[3])(value, action, Completed); }
+            catch (Exception e) { Ccw.Log($"IAsyncAction completed handler: {e}"); }
+            finally { Ccw.ComRelease(action); }
+        }
+        if (SynchronizationContext.Current is { } context) context.Post(_ => Run(), null);
+        else Run();
         return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

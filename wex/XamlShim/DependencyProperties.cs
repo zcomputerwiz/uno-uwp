@@ -582,7 +582,10 @@ public unsafe partial class UI_Xaml_DependencyObject
 
     int IUI_Xaml_IDependencyObject_Abi.GetValue(IntPtr dp, IntPtr* result)
     {
-        *result = Values.ToAbi(Do.GetValue(DependencyProperties.Of(dp).Uno));
+        var p = DependencyProperties.Of(dp);
+        var value = Do.GetValue(p.Uno);
+        *result = Values.ToAbi(value);
+        if (Ccw.Calls) Ccw.Log($"GetValue {typeof(Mux.DependencyProperty).GetProperty("Name", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(p.Uno)} ({p.PropertyType.Name}) of {Do.GetType().Name} {(Do as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {value?.GetType().Name ?? "null"} -> {*result:x}");
         return 0;
     }
 
