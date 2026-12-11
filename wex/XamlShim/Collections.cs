@@ -32,6 +32,26 @@ public static unsafe class Boxing
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, VectorShim> objectLists = new();
 
     /* an AddRef'd IInspectable for a managed value: shims for framework objects, PropertyValue for the rest */
+    /* a result of a declared object type (a UIElement, an interface): the pointer is that type's interface, as the caller
+     * uses it without asking (C++/WinRT calls IUIElement members on the XamlRoot.Content it gets; the object's
+     * IInspectable is the default interface of its own class, a Grid's IGrid). An object that does not answer for the
+     * interface is handed out as before, and logged. */
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(Type, Guid), bool> missingInterfaces = new();
+
+    public static IntPtr BoxAs(object? value, Guid iid)
+    {
+        var p = Box(value);
+        if (p == IntPtr.Zero) return p;
+        if (Ccw.QueryInterface(p, iid, out var q) >= 0)
+        {
+            Ccw.ComRelease(p);
+            return q;
+        }
+        if (missingInterfaces.TryAdd((value!.GetType(), iid), true))
+            Ccw.Log($"BoxAs: {value.GetType().Name} does not answer for {iid}; handed out as its IInspectable");
+        return p;
+    }
+
     public static IntPtr Box(object? value)
     {
         IntPtr result = IntPtr.Zero;

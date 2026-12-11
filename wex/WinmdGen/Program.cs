@@ -273,10 +273,37 @@ sealed class Generator
         throw new InvalidOperationException("no GUID");
     }
 
+    /* the interface a pointer of the declared type points to: an interface itself, a runtime class its default
+     * interface; null for Object (IInspectable), generic instances and types without one (static classes) */
+    Guid? AbiInterface(string name) => In(name, () =>
+    {
+        if (!types.TryGetValue(name, out var t)) return (Guid?)null;
+        var def = md.GetTypeDefinition(t.H);
+        if ((def.Attributes & System.Reflection.TypeAttributes.Interface) != 0)
+            return def.GetCustomAttributes().Any(a => AttributeName(md.GetCustomAttribute(a)) == "GuidAttribute") ? InterfaceGuid(t.H) : null;
+        foreach (var ih in def.GetInterfaceImplementations())
+        {
+            var impl = md.GetInterfaceImplementation(ih);
+            var iname = FullName(impl.Interface);
+            if (iname != "<generic>" && HasAttribute(impl.GetCustomAttributes(), "DefaultAttribute")) return AbiInterface(iname);
+        }
+        return null;
+    });
+
     // ---- signatures ----
 
     /* Kind: void, bool, prim, string, object, enum, struct, other (what a default property body can convert) */
-    public sealed record AbiType(string Cs, string? Struct = null, bool IsArray = false, bool ByRef = false, string Kind = "prim");
+    public sealed record AbiType(string Cs, string? Struct = null, bool IsArray = false, bool ByRef = false, string Kind = "prim")
+    {
+        /* an object of a named type: the interface its pointers are (AbiInterface); results are handed out as that
+         * interface, as callers use the pointer as one without asking (C++/WinRT) */
+        public Guid? Interface { get; init; }
+
+        /* the expression that hands out an object value as a result of this type */
+        public string Out(string value) => Interface is { } iid
+            ? $"Boxing.BoxAs({value}, new Guid(\"{iid}\"))"
+            : $"Boxing.Box({value})";
+    }
 
     sealed class SigProvider : ISignatureTypeProvider<AbiType, object?>
     {
@@ -316,7 +343,7 @@ sealed class Generator
             case "System.Type": return new("TypeName") { Kind = "other" };                       /* Windows.UI.Xaml.Interop.TypeName */
             }
             if (name.StartsWith("System.Numerics.")) return new(name) { Kind = "other" };        /* Windows.Foundation.Numerics */
-            if (kind != (byte)SignatureTypeKind.ValueType) return new("IntPtr") { Kind = "object" };
+            if (kind != (byte)SignatureTypeKind.ValueType) return new("IntPtr") { Kind = "object", Interface = g.AbiInterface(name) };
             if (!g.types.TryGetValue(name, out var t))
             {
                 if (g.unknownValueTypes.Add(name)) Console.Error.WriteLine($"WinmdGen: value type {name} not in the metadata, passed as a pointer");
@@ -524,7 +551,7 @@ sealed class Generator
                 "bool" => $"{{ *result = (byte)(Reflect.Get(this, \"{prop}\") is true ? 1 : 0); return 0; }}",
                 "prim" => $"{{ *result = ({t.Cs})System.Convert.ChangeType(Reflect.Get(this, \"{prop}\")!, typeof({t.Cs}), System.Globalization.CultureInfo.InvariantCulture); return 0; }}",
                 "enum" => $"{{ *result = unchecked(({t.Cs})Reflect.GetInteger(this, \"{prop}\")); return 0; }}",
-                "object" => $"{{ *result = Boxing.Box(Reflect.Get(this, \"{prop}\")); return 0; }}",
+                "object" => $"{{ *result = {t.Out($"Reflect.Get(this, \"{prop}\")")}; return 0; }}",
                 "struct" => $"{{ *result = Reflect.GetStruct<{t.Cs}>(this, \"{prop}\"); return 0; }}",
                 _ => null,
             };
@@ -557,7 +584,7 @@ sealed class Generator
                 "bool" => $"{{ *result = (byte)({get} is true ? 1 : 0); return 0; }}",
                 "prim" => $"{{ *result = ({t.Cs})System.Convert.ChangeType({get}!, typeof({t.Cs}), System.Globalization.CultureInfo.InvariantCulture); return 0; }}",
                 "enum" => $"{{ *result = unchecked(({t.Cs})System.Convert.ToInt64({get}, System.Globalization.CultureInfo.InvariantCulture)); return 0; }}",
-                "object" => $"{{ *result = Boxing.Box({get}); return 0; }}",
+                "object" => $"{{ *result = {t.Out(get)}; return 0; }}",
                 "struct" => $"{{ *result = {get} is {{ }} v__ ? ({t.Cs})StructConvert.ToAbi(v__, typeof({t.Cs})) : default; return 0; }}",
                 _ => null,
             };
@@ -612,7 +639,7 @@ sealed class Generator
             "bool" => $"{{ *result = (byte)({call} is true ? 1 : 0); return 0; }}",
             "prim" => $"{{ *result = ({t.Cs})System.Convert.ChangeType({call}!, typeof({t.Cs}), System.Globalization.CultureInfo.InvariantCulture); return 0; }}",
             "enum" => $"{{ *result = unchecked(({t.Cs})System.Convert.ToInt64({call}, System.Globalization.CultureInfo.InvariantCulture)); return 0; }}",
-            "object" => $"{{ *result = Boxing.Box({call}); return 0; }}",
+            "object" => $"{{ *result = {t.Out(call)}; return 0; }}",
             "struct" => $"{{ *result = {call} is {{ }} v__ ? ({t.Cs})StructConvert.ToAbi(v__, typeof({t.Cs})) : default; return 0; }}",
             _ => null,
         };
