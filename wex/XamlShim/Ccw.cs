@@ -102,7 +102,10 @@ internal sealed unsafe class CcwState
     public readonly ShimObject Managed;
     public readonly GCHandle Handle;
     public int Refs;
-    public IntPtr Outer;
+    /* the outer object, in native memory: every block points to it (block[2]), so the native AddRef and Release
+     * (Ccw.NativeRefThunks) can forward to it without entering managed code */
+    public readonly IntPtr* OuterCell = (IntPtr*)NativeMemory.AllocZeroed((nuint)sizeof(IntPtr));
+    public IntPtr Outer { get => *OuterCell; set => *OuterCell = value; }
     public IntPtr Inner;                              /* the non-delegating block, when aggregated */
     public readonly ConcurrentDictionary<Guid, IntPtr> Blocks = new();
     public readonly (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[] Table;
@@ -130,17 +133,19 @@ internal sealed unsafe class CcwState
     /* the object's weak reference (IWeakReference): its own block, which answers only for itself */
     public IntPtr WeakReference => Blocks.GetOrAdd(Ccw.IID_IWeakReference, _ =>
     {
-        var p = (IntPtr*)NativeMemory.Alloc(16);
+        var p = (IntPtr*)NativeMemory.Alloc(24);
         p[0] = Ccw.WeakReferenceVtbl;
         p[1] = GCHandle.ToIntPtr(Handle);
+        p[2] = (IntPtr)OuterCell;
         return (IntPtr)p;
     });
 
     public IntPtr Block(Guid iid, IntPtr vtbl) => Blocks.GetOrAdd(iid, _ =>
     {
-        var p = (IntPtr*)NativeMemory.Alloc(16);
+        var p = (IntPtr*)NativeMemory.Alloc(24);
         p[0] = vtbl;
         p[1] = GCHandle.ToIntPtr(Handle);
+        p[2] = (IntPtr)OuterCell;
         return (IntPtr)p;
     });
 
@@ -233,6 +238,8 @@ public static unsafe class Ccw
 
     // ---- vtables ----
 
+    /* before the vtables, which take them (static fields are set in order) */
+    static readonly (IntPtr AddRef, IntPtr Release, IntPtr One) nativeRefs = NativeRefThunks();
     public static readonly IntPtr InspectableVtbl = MakeVtbl(0);
     public static readonly IntPtr ActivationFactoryVtbl = MakeVtbl(1);
     static readonly IntPtr innerVtbl = MakeInner();
@@ -254,8 +261,8 @@ public static unsafe class Ccw
     {
         var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(Ccw), sizeof(IntPtr) * 4);
         v[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&WeakQuery;
-        v[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&WeakAddRef;
-        v[2] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&WeakAddRef;
+        v[1] = nativeRefs.One != IntPtr.Zero ? nativeRefs.One : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&WeakAddRef;
+        v[2] = nativeRefs.One != IntPtr.Zero ? nativeRefs.One : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&WeakAddRef;
         v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&Resolve;
         return (IntPtr)v;
     }
@@ -298,16 +305,51 @@ public static unsafe class Ccw
         var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(Ccw), sizeof(IntPtr) * 6);
         FillInspectable(v);
         v[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&InnerQuery;
-        v[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&InnerAddRef;
-        v[2] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&InnerRelease;
+        v[1] = nativeRefs.One != IntPtr.Zero ? nativeRefs.One : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&InnerAddRef;
+        v[2] = nativeRefs.One != IntPtr.Zero ? nativeRefs.One : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&InnerRelease;
         return (IntPtr)v;
+    }
+
+    /* AddRef and Release in machine code (x64): objects are never freed in the experiment, so they only forward to the
+     * outer object (through block[2]) or return 1. Native code calls them more than anything else; in machine code
+     * they need no transition into the runtime. Elsewhere (and with XAMLSHIM_MANAGEDREFS=1) the managed versions. */
+    [DllImport("kernel32.dll")] static extern IntPtr VirtualAlloc(IntPtr address, nuint size, uint type, uint protect);
+    [DllImport("kernel32.dll")] static extern int VirtualProtect(IntPtr address, nuint size, uint protect, uint* old);
+    [DllImport("kernel32.dll")] static extern int FlushInstructionCache(IntPtr process, IntPtr address, nuint size);
+
+    static (IntPtr, IntPtr, IntPtr) NativeRefThunks()
+    {
+        if (RuntimeInformation.ProcessArchitecture != Architecture.X64 || Environment.GetEnvironmentVariable("XAMLSHIM_MANAGEDREFS") == "1")
+            return (IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        static byte[] Thunk(byte slot) => [
+            0x48, 0x8B, 0x41, 0x10,         /* mov rax, [rcx+16]    the outer cell */
+            0x48, 0x8B, 0x00,               /* mov rax, [rax]       the outer object */
+            0x48, 0x85, 0xC0,               /* test rax, rax */
+            0x74, 0x09,                     /* jz one */
+            0x48, 0x89, 0xC1,               /* mov rcx, rax */
+            0x48, 0x8B, 0x00,               /* mov rax, [rax]       its vtable */
+            0xFF, 0x60, slot,               /* jmp [rax+slot]       its AddRef or Release */
+            0xB8, 0x01, 0x00, 0x00, 0x00,   /* one: mov eax, 1 */
+            0xC3 ];                         /* ret */
+        var addRef = Thunk(0x08);
+        var release = Thunk(0x10);
+        var page = VirtualAlloc(IntPtr.Zero, 4096, 0x3000 /* MEM_COMMIT | MEM_RESERVE */, 0x04 /* PAGE_READWRITE */);
+        if (page == IntPtr.Zero) return (IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        Marshal.Copy(addRef, 0, page, addRef.Length);
+        Marshal.Copy(release, 0, page + 32, release.Length);
+        byte[] one = [0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3];   /* mov eax, 1; ret: the inner object's and weak references' */
+        Marshal.Copy(one, 0, page + 64, one.Length);
+        uint old;
+        if (VirtualProtect(page, 4096, 0x20 /* PAGE_EXECUTE_READ */, &old) == 0) return (IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        _ = FlushInstructionCache(-1, page, 4096);
+        return (page, page + 32, page + 64);
     }
 
     public static void FillInspectable(IntPtr* v)
     {
         v[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&Query;
-        v[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&AddRef;
-        v[2] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&Release;
+        v[1] = nativeRefs.AddRef != IntPtr.Zero ? nativeRefs.AddRef : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&AddRef;
+        v[2] = nativeRefs.Release != IntPtr.Zero ? nativeRefs.Release : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&Release;
         v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, Guid**, int>)&GetIids;
         v[4] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetRuntimeClassName;
         v[5] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int*, int>)&GetTrustLevel;
@@ -421,9 +463,10 @@ public static unsafe class Ccw
         var s = StateOf(o);
         if (outer == IntPtr.Zero) return (IntPtr.Zero, Get(o));
         s.Outer = outer;                                  /* not AddRef'd: the outer owns the inner */
-        var inner = (IntPtr*)NativeMemory.Alloc(16);
+        var inner = (IntPtr*)NativeMemory.Alloc(24);
         inner[0] = innerVtbl;
         inner[1] = GCHandle.ToIntPtr(s.Handle);
+        inner[2] = (IntPtr)s.OuterCell;
         s.Inner = (IntPtr)inner;
         s.Refs = 1;
         var instance = s.Identity;
