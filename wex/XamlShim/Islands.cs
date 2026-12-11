@@ -184,6 +184,23 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
     [DllImport("user32.dll")] static extern int IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
     [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+    [DllImport("user32.dll")] static extern int GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern int GetClientRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr hwnd, IntPtr rgn);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr rgn, int redraw);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int GetClipBox(IntPtr dc, out RECT rect);
+    [DllImport("gdi32.dll")] static extern int GetRandomRgn(IntPtr dc, IntPtr rgn, int which);
+    [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr rgn, out RECT rect);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] static extern int DeleteObject(IntPtr o);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value);
     [DllImport("user32.dll")] static extern int SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int ShowWindow(IntPtr hwnd, int cmd);
@@ -238,6 +255,9 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         var style = (long)GetWindowLongPtrW(hwnd, GWL_STYLE);
         style = (style & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_VISIBLE)) | WS_CHILD;
         _ = SetWindowLongPtrW(hwnd, GWL_STYLE, (IntPtr)style);
+        /* no frame, no region: a themed frame region the window got as a top-level (its first size, 1024x640) would
+         * keep clipping the island after it grows */
+        _ = SetWindowRgn(hwnd, IntPtr.Zero, 0);
         var previous = SetParent(hwnd, parent);
         if (!islandProcs.ContainsKey(hwnd))
             islandProcs[hwnd] = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, IntPtr>)&IslandProc);
@@ -283,8 +303,45 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         var r2 = CallWindowProcW(old, h, msg, w, l);
         if (msg == 0x0005 /* WM_SIZE */ && Ccw.Calls)
             Ccw.Log($"island {h:x} WM_SIZE {(long)l & 0xffff}x{((long)l >> 16) & 0xffff}: " +
-                    string.Join(", ", sources.Where(s => s.hwnd == h).Select(s => $"bounds {s.window?.Bounds}, content {(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualWidth}x{(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualHeight}")));
+                    string.Join(", ", sources.Where(s => s.hwnd == h).Select(s => $"bounds {s.window?.Bounds}, content {(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualWidth}x{(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualHeight}, {RenderInfo(s.window?.Content)}")));
         return r2;
+    }
+
+    /* diagnostics: an element's composition visual (size, offset, clip) and its children's */
+    static string VisualInfo(Microsoft.UI.Xaml.UIElement e)
+    {
+        try
+        {
+            const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var v = e.GetType().GetProperty("Visual", all)?.GetValue(e) as Microsoft.UI.Composition.Visual;
+            if (v == null) return "no visual";
+            var text = $"visual {v.GetType().Name} {v.Size} offset {v.Offset} clip {v.Clip?.GetType().Name}";
+            if (v is Microsoft.UI.Composition.ContainerVisual c)
+                foreach (var child in c.Children)
+                    text += $" [{child.GetType().Name} {child.Size} offset {child.Offset} clip {child.Clip?.GetType().Name}" +
+                            (child is Microsoft.UI.Composition.SpriteVisual sv && sv.Brush is Microsoft.UI.Composition.CompositionSurfaceBrush sb
+                                ? $" brush stretch {sb.Stretch} surface {sb.Surface?.GetType().Name} {sb.Surface?.GetType().GetProperty("Size", all)?.GetValue(sb.Surface)}" : $" brush {(child as Microsoft.UI.Composition.SpriteVisual)?.Brush?.GetType().Name}") + "]";
+            return text;
+        }
+        catch (Exception x) { return $"visual info failed: {x.GetType().Name} {x.Message}"; }
+    }
+
+    /* what the composition target renders at: the root's bounds and scale it took from XamlRoot.Changed */
+    static string RenderInfo(Microsoft.UI.Xaml.UIElement? content)
+    {
+        try
+        {
+            if (content == null) return "no content";
+            const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var root = content.XamlRoot;
+            while (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(content) is Microsoft.UI.Xaml.UIElement p) content = p;
+            var visual = content.GetType().GetProperty("Visual", all)?.GetValue(content);
+            var ct = visual?.GetType().GetProperty("CompositionTarget", all)?.GetValue(visual);
+            var b = ct?.GetType().GetField("_xamlRootBounds", all)?.GetValue(ct);
+            var sc = ct?.GetType().GetField("_xamlRootRasterizationScale", all)?.GetValue(ct);
+            return $"xamlroot {root?.Size} scale {root?.RasterizationScale}, target {(ct == null ? "none" : $"{b} x{sc}")}";
+        }
+        catch (Exception e) { return $"render info failed: {e.GetType().Name}"; }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
@@ -344,6 +401,9 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
                         (o is Microsoft.UI.Xaml.UIElement u && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(o) is Microsoft.UI.Xaml.UIElement up
                             ? $" at {u.TransformToVisual(up).TransformPoint(default)} abs {u.TransformToVisual(content).TransformPoint(default)} clip {u.Clip?.Rect}" : "") +
                         (o is Microsoft.UI.Xaml.Controls.TextBlock tb ? $" text '{tb.Text}' desired {tb.DesiredSize} foreground {(tb.Foreground as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color}" : "") +
+                        (o is Microsoft.UI.Xaml.Controls.Panel pn && pn.Background is { } pb ? $" background {pb.GetType().Name} {(pb as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color}{(pb as Microsoft.UI.Xaml.Media.ImageBrush)?.ImageSource?.GetType().Name} {VisualInfo(pn)}" : "") +
+                        (o is Microsoft.UI.Xaml.Controls.Border bd && bd.Background is { } bb ? $" background {bb.GetType().Name} {(bb as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color}" : "") +
+                        (o is Microsoft.UI.Xaml.Controls.Image im ? $" stretch {im.Stretch} source {(im.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapSource)?.PixelWidth}x{(im.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapSource)?.PixelHeight} {VisualInfo(im)}" : "") +
                         (o is Microsoft.UI.Xaml.Controls.FontIcon fi ? $" glyph U+{(fi.Glyph.Length > 0 ? ((int)fi.Glyph[0]).ToString("X4", System.Globalization.CultureInfo.InvariantCulture) : "")} font {fi.FontFamily?.Source}" : "") +
                         (o is Microsoft.UI.Xaml.Controls.CommandBar cb ? $" overflow {cb.OverflowButtonVisibility} effective {cb.CommandBarTemplateSettings?.EffectiveOverflowButtonVisibility} secondary {cb.SecondaryCommands.Count} cliprect {cb.TemplateSettings?.ClipRect} compact delta {cb.TemplateSettings?.CompactVerticalDelta} closed {cb.ClosedDisplayMode} open {cb.IsOpen}" : "") +
                         (o is Microsoft.UI.Xaml.UIElement ce && ce.Clip is { } geometry ? $" clip transform {(geometry.Transform as Microsoft.UI.Xaml.Media.TranslateTransform)?.Y}" : ""));
@@ -364,7 +424,44 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
                 int n = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(o);
                 for (int i = 0; i < n; i++) Find(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(o, i), depth + 1);
             }
-            Find(content, 0);
+            /* "*": the island's root itself */
+            if (names.Contains("*"))
+            {
+                Ccw.Log($"dump render: {RenderInfo(content)}");
+                char* kn = stackalloc char[64];
+                foreach (var s in sources.Where(s => s.window?.Content == content))
+                    for (IntPtr w = s.hwnd; w != IntPtr.Zero; w = GetAncestor(w, 1 /* GA_PARENT */))
+                    {
+                        RECT wr, cr;
+                        _ = GetWindowRect(w, out wr);
+                        _ = GetClientRect(w, out cr);
+                        var dc = GetDC(w);
+                        var rgn = CreateRectRgn(0, 0, 0, 0);
+                        RECT clip, vis = default;
+                        _ = GetClipBox(dc, out clip);
+                        if (GetRandomRgn(dc, rgn, 4 /* SYSRGN */) == 1) _ = GetRgnBox(rgn, out vis);
+                        var wrgn = CreateRectRgn(0, 0, 0, 0);
+                        int wk = GetWindowRgn(w, wrgn);
+                        RECT wb = default;
+                        if (wk > 1) _ = GetRgnBox(wrgn, out wb);
+                        Ccw.Log($"dump window {w:x} window region kind {wk} box {wb.left},{wb.top}-{wb.right},{wb.bottom}");
+                        _ = DeleteObject(wrgn);
+                        _ = DeleteObject(rgn);
+                        _ = ReleaseDC(w, dc);
+                        Ccw.Log($"dump window {w:x} dc clip box {clip.left},{clip.top}-{clip.right},{clip.bottom} visible region {vis.left},{vis.top}-{vis.right},{vis.bottom}");
+                        if (w != s.hwnd && GetAncestor(w, 1) != IntPtr.Zero)
+                            for (IntPtr k = GetWindow(w, 5 /* GW_CHILD */); k != IntPtr.Zero; k = GetWindow(k, 2 /* GW_HWNDNEXT */))
+                            {
+                                RECT kr;
+                                int kl = GetClassNameW(k, kn, 64);
+                                _ = GetWindowRect(k, out kr);
+                                Ccw.Log($"dump   child {k:x} '{new string(kn, 0, Math.Max(0, kl))}' rect {kr.left},{kr.top}-{kr.right},{kr.bottom} style {GetWindowLongPtrW(k, -16):x} exstyle {GetWindowLongPtrW(k, -20):x}");
+                            }
+                        Ccw.Log($"dump window {w:x} rect {wr.left},{wr.top}-{wr.right},{wr.bottom} client {cr.right}x{cr.bottom} style {GetWindowLongPtrW(w, -16):x} exstyle {GetWindowLongPtrW(w, -20):x} dpi {GetDpiForWindow(w)} awareness {GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(w))}");
+                    }
+                Dump(content, 0);
+            }
+            else Find(content, 0);
         };
         timer.Start();
     }
