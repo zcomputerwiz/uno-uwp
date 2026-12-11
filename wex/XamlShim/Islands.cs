@@ -366,14 +366,22 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         return 0;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] static extern int IsChild(IntPtr parent, IntPtr child);
+
+    /* the thread's keyboard focus is the island window or inside it */
     int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.get_HasFocus(byte* result)
     {
-        *result = 0;   /* step 3 */
+        var focus = GetFocus();
+        *result = (byte)(!closed && hwnd != IntPtr.Zero && focus != IntPtr.Zero && (focus == hwnd || IsChild(hwnd, focus) != 0) ? 1 : 0);
         return 0;
     }
 
     /* the focus events (TakeFocusRequested: focus leaves the island; GotFocus: it enters from the host) keep their
-     * handlers but are not raised before step 3 moves focus between the island and its host */
+     * handlers but are not raised: Tab inside the island cycles through its elements as Uno does in a window, which is
+     * what a program whose window is only the island sees on Windows too (Snipping Tool's Tab and Shift+Tab order is
+     * the same in the lab as on Windows, UI Automation host probe 2026-12-11). A host with Win32 controls beside an island would need them
+     * (docs/uwp/XAML_ISLANDS.md, step 3). */
     readonly System.Collections.Concurrent.ConcurrentDictionary<long, IntPtr> focusHandlers = new();
     static int focusNoted;
 
