@@ -108,6 +108,19 @@ public unsafe partial class UI_Xaml_Markup_XamlMarkupHelper_Factory
 
 public unsafe partial class UI_Xaml_FrameworkElement
 {
+    int IUI_Xaml_IFrameworkElement_Abi.put_Width(double value)
+    {
+        Reflect.Set(this, "Width", value);
+        if (Ccw.Calls) Ccw.Log($"put_Width {UnoObject?.GetType().Name} {(UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name} = {value}");
+        return 0;
+    }
+    int IUI_Xaml_IFrameworkElement_Abi.put_Height(double value)
+    {
+        Reflect.Set(this, "Height", value);
+        if (Ccw.Calls) Ccw.Log($"put_Height {UnoObject?.GetType().Name} {(UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name} = {value}");
+        return 0;
+    }
+
     int IUI_Xaml_IFrameworkElement_Abi.get_DataContext(IntPtr* result)
     {
         var value = Reflect.Get(this, "DataContext");

@@ -58,6 +58,24 @@ public unsafe partial class UI_Xaml_Media_Imaging_SoftwareBitmapSource
             target.Write(pixels, 0, (int)Math.Min(pixels.Length, target.Length));
         }
         bitmap.Invalidate();
+        if (Ccw.Calls) Ccw.Log($"SoftwareBitmapSource: shows {width}x{height} (bitmap now {bitmap.PixelWidth}x{bitmap.PixelHeight})");
+        if (Environment.GetEnvironmentVariable("XAMLSHIM_SBSDUMP") is { Length: > 0 } path && pixels != null)
+            DumpBmp(path, width, height, pixels);
+    }
+
+    /* diagnostics: the pixels as a 32-bit top-down BMP (the bytes as given, premultiplied BGRA) */
+    static void DumpBmp(string path, int width, int height, byte[] pixels)
+    {
+        try
+        {
+            using var f = new System.IO.BinaryWriter(System.IO.File.Create(path));
+            f.Write((ushort)0x4d42); f.Write(54 + pixels.Length); f.Write(0); f.Write(54);
+            f.Write(40); f.Write(width); f.Write(-height); f.Write((ushort)1); f.Write((ushort)32);
+            f.Write(0); f.Write(pixels.Length); f.Write(2835); f.Write(2835); f.Write(0); f.Write(0);
+            f.Write(pixels);
+            Ccw.Log($"SoftwareBitmapSource: frame written to {path}");
+        }
+        catch (Exception e) { Ccw.Log($"SoftwareBitmapSource: frame not written: {e.Message}"); }
     }
 
     /* a new size for the WriteableBitmap: its pixel size (internal setters) and a buffer of that size (UpdateBuffer).
