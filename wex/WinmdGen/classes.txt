@@ -287,6 +287,8 @@ Windows.UI.Xaml.Shapes.Ellipse
 --class
 Windows.UI.Xaml.Controls.InkCanvas
 --class
+Windows.UI.Xaml.Controls.MediaElement
+--class
 Windows.UI.Xaml.Controls.InkToolbar
 --class
 Windows.UI.Xaml.Controls.InkToolbarToolButton
@@ -372,3 +374,5 @@ Windows.UI.Xaml.Media.ImageSource
 Windows.UI.Xaml.Media.Imaging.BitmapSource
 --class
 Windows.UI.Xaml.Media.Imaging.BitmapImage
+--class
+Windows.UI.Xaml.Media.Imaging.SoftwareBitmapSource
