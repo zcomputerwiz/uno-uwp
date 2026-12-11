@@ -310,7 +310,53 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         var w = Window();
         w.Content = Shim.UnoOf(value) as Microsoft.UI.Xaml.UIElement;
         Ccw.Log($"DesktopWindowXamlSource.Content = {w.Content?.GetType().Name ?? "null"}");
+        ScheduleNamedDump(w.Content);
         return 0;
+    }
+
+    /* XAMLSHIM_DUMP="Name,Name": 10 s after the content is set, the visual subtree (4 levels) of the elements with these
+     * names, template parts included: type, size, visibility, opacity (lab diagnostics) */
+    static void ScheduleNamedDump(Microsoft.UI.Xaml.UIElement? content)
+    {
+        if (content == null || Environment.GetEnvironmentVariable("XAMLSHIM_DUMP") is not { Length: > 0 } list) return;
+        var names = new HashSet<string>(list.Split(',', StringSplitOptions.RemoveEmptyEntries));
+        var timer = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.CreateTimer();
+        if (timer == null) return;
+        timer.Interval = TimeSpan.FromSeconds(10);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            void Dump(Microsoft.UI.Xaml.DependencyObject o, int level)
+            {
+                var f = o as Microsoft.UI.Xaml.FrameworkElement;
+                Ccw.Log($"dump {new string(' ', level * 2)}{o.GetType().Name} '{f?.Name}' {f?.ActualWidth:0}x{f?.ActualHeight:0} vis {(o as Microsoft.UI.Xaml.UIElement)?.Visibility} " +
+                        $"opacity {(o as Microsoft.UI.Xaml.UIElement)?.Opacity}" +
+                        (o is Microsoft.UI.Xaml.UIElement u && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(o) is Microsoft.UI.Xaml.UIElement up
+                            ? $" at {u.TransformToVisual(up).TransformPoint(default)} abs {u.TransformToVisual(content).TransformPoint(default)} clip {u.Clip?.Rect}" : "") +
+                        (o is Microsoft.UI.Xaml.Controls.TextBlock tb ? $" text '{tb.Text}' desired {tb.DesiredSize} foreground {(tb.Foreground as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color}" : "") +
+                        (o is Microsoft.UI.Xaml.Controls.FontIcon fi ? $" glyph U+{(fi.Glyph.Length > 0 ? ((int)fi.Glyph[0]).ToString("X4", System.Globalization.CultureInfo.InvariantCulture) : "")} font {fi.FontFamily?.Source}" : "") +
+                        (o is Microsoft.UI.Xaml.Controls.CommandBar cb ? $" overflow {cb.OverflowButtonVisibility} effective {cb.CommandBarTemplateSettings?.EffectiveOverflowButtonVisibility} secondary {cb.SecondaryCommands.Count} cliprect {cb.TemplateSettings?.ClipRect} compact delta {cb.TemplateSettings?.CompactVerticalDelta} closed {cb.ClosedDisplayMode} open {cb.IsOpen}" : "") +
+                        (o is Microsoft.UI.Xaml.UIElement ce && ce.Clip is { } geometry ? $" clip transform {(geometry.Transform as Microsoft.UI.Xaml.Media.TranslateTransform)?.Y}" : ""));
+                if (level >= 6) return;
+                int n = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(o);
+                for (int i = 0; i < n; i++) Dump(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(o, i), level + 1);
+            }
+            void Find(Microsoft.UI.Xaml.DependencyObject o, int depth)
+            {
+                if (depth > 200) return;
+                if (o is Microsoft.UI.Xaml.FrameworkElement f && names.Contains(f.Name))
+                {
+                    /* the ancestors' sizes and clips: where the element is cut off */
+                    for (var p = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(o); p is Microsoft.UI.Xaml.FrameworkElement a; p = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(p))
+                        Ccw.Log($"dump ancestor {a.GetType().Name} '{a.Name}' {a.ActualWidth:0}x{a.ActualHeight:0} abs {a.TransformToVisual(content).TransformPoint(default)} clip {a.Clip?.Rect} vis {a.Visibility}");
+                    Dump(o, 0);
+                }
+                int n = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(o);
+                for (int i = 0; i < n; i++) Find(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(o, i), depth + 1);
+            }
+            Find(content, 0);
+        };
+        timer.Start();
     }
 
     int IUI_Xaml_Hosting_IDesktopWindowXamlSource_Abi.get_Content(IntPtr* result)

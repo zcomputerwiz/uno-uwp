@@ -78,7 +78,10 @@ public static unsafe partial class XbfLoader
             var element = new XElement(content[0]);
             foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) element.SetAttributeValue(ns.Name, ns.Value);
             ResolveConditionalNamespaces(element);
+            RelativeSourceBindings(element);
+            ClipBinding.Rewrite(element, shimNamespace);
             MapPackageUris(element);
+            UnclampEllipsisIcons(element);
             NativeControls.Prepare(element);
             QualifyTargetTypes(element);
             QualifyAttachedSetters(element);
@@ -439,7 +442,10 @@ public static unsafe partial class XbfLoader
         HoistStyleResources(dict);
         ContentTemplateBindings(dict);
         BindingAttributes(dict);
+        RelativeSourceBindings(dict);
+        ClipBinding.Rewrite(dict, shimNamespace);
         MapPackageUris(dict);
+        UnclampEllipsisIcons(dict);
         NativeControls.Prepare(dict);
         QualifyTargetTypes(dict);
         QualifyAttachedSetters(dict);
@@ -555,6 +561,40 @@ public static unsafe partial class XbfLoader
         }
     }
 
+    /* <Grid.Clip>...<RectangleGeometry.Rect><Binding Path="TemplateSettings.ClipRect"><Binding.RelativeSource><RelativeSource
+     * Mode="TemplatedParent"/></Binding.RelativeSource></Binding></RectangleGeometry.Rect> (XbfKit's form of a binding with
+     * a relative source): Uno's reader leaves the binding's RelativeSource unset, so it reads the data context and the
+     * property keeps its default (Snipping Tool's CommandBar template clips its layout root to an empty rectangle and the
+     * "..." button is not drawn). As an attribute, Rect="{Binding TemplateSettings.ClipRect, RelativeSource={RelativeSource
+     * TemplatedParent}}", the reader sets it. */
+    static void RelativeSourceBindings(XElement root)
+    {
+        foreach (var element in root.Descendants().Where(e => e.Name.LocalName.Contains('.') && e.Parent != null && e.Nodes().Count() == 1 &&
+                                                              e.FirstNode is XElement { Name.LocalName: "Binding", HasElements: true }).ToList())
+        {
+            var dot = element.Name.LocalName.IndexOf('.');
+            var member = element.Name.LocalName[(dot + 1)..];
+            var parent = element.Parent!;
+            var binding = (XElement)element.FirstNode!;
+            if (parent.Name.LocalName != element.Name.LocalName[..dot] || member.Contains('.') || parent.Attribute(member) != null) continue;
+            if (binding.Elements().Count() != 1 || binding.Elements().Single() is not { Name.LocalName: "Binding.RelativeSource" } holder ||
+                holder.Elements().Count() != 1 || holder.Elements().Single() is not { Name.LocalName: "RelativeSource", HasElements: false } relative ||
+                relative.Attributes().Any(a => a.Name.Namespace != XNamespace.None || a.Name.LocalName != "Mode") ||
+                relative.Attribute("Mode")?.Value is not ("TemplatedParent" or "Self"))
+                continue;
+            if (binding.Attributes().Any(a => a.Name.Namespace != XNamespace.None || a.Name.LocalName is not ("Path" or "Mode") ||
+                                              a.Value.IndexOfAny(['{', '}', ',', '=']) >= 0))
+                continue;
+            var parts = new List<string>();
+            if (binding.Attribute("Path")?.Value is { Length: > 0 } path) parts.Add(path);
+            if (binding.Attribute("Mode")?.Value is { Length: > 0 } mode) parts.Add("Mode=" + mode);
+            parts.Add("RelativeSource={RelativeSource " + relative.Attribute("Mode")!.Value + "}");
+            parent.SetAttributeValue(member, "{Binding " + string.Join(", ", parts) + "}");
+            element.Remove();
+            if (Ccw.Tracing) Ccw.Log($"relative source binding: {parent.Name.LocalName}.{member} = {parent.Attribute(member)!.Value}");
+        }
+    }
+
     /* A TemplateBinding as the content of a button or presenter (<ToggleButton><TemplateBinding Property="Header"/></ToggleButton>):
      * Uno's reader takes the markup extension in an attribute, so it becomes Content="{TemplateBinding Header}". */
     static void ContentTemplateBindings(XElement dict)
@@ -647,6 +687,19 @@ public static unsafe partial class XbfLoader
         }
         foreach (var t in root.DescendantNodes().OfType<XText>())
             if (PackageUri.Map(t.Value.Trim()) is { } mapped) t.Value = mapped;
+    }
+
+    /* A CommandBar template's "..." icon is a 20 px glyph in a box AppBarExpandButtonCircleDiameter (3 px) high: WinUI
+     * arranges the glyph's text at its full line height centred on the box and clips it there, which leaves the dots.
+     * Uno arranges the text at the centred offset but with the box's height and cuts the dots to two of their three pixel
+     * rows (Snipping Tool's toolbar). Without the Height the icon takes the line's height, centred at the same place: the
+     * whole dots land where WinUI draws them. */
+    internal static void UnclampEllipsisIcons(XElement root)
+    {
+        foreach (var e in root.DescendantsAndSelf())
+            if (e.Name.LocalName == "FontIcon" && e.Attribute("Height") is { } height &&
+                height.Value.Replace(" ", "", StringComparison.Ordinal) == "{ThemeResourceAppBarExpandButtonCircleDiameter}")
+                height.Remove();
     }
 
     /* conditional XAML namespaces (xmlns:c="...presentation?IsApiContractPresent(Windows.Foundation.UniversalApiContract,7)"):
