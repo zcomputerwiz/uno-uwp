@@ -75,4 +75,21 @@ public partial class UI_Xaml_Setter
         if (setter.IsSealed) MutableSetters.Reapply(setter);
         return 0;
     }
+
+    /* Property and Target of a sealed setter, mutable or not: E_ACCESSDENIED (Uno throws) */
+    public int put_Property(IntPtr value)
+    {
+        var setter = (Mux.Setter)UnoObject!;
+        if (setter.IsSealed) { Ccw.Log("Setter.Property of a sealed setter: E_ACCESSDENIED"); return unchecked((int)0x80070005); }
+        setter.Property = (Mux.DependencyProperty?)Boxing.Unbox(value);
+        return 0;
+    }
+
+    public int put_Target(IntPtr value)
+    {
+        var setter = (Mux.Setter)UnoObject!;
+        if (setter.IsSealed) { Ccw.Log("Setter.Target of a sealed setter: E_ACCESSDENIED"); return unchecked((int)0x80070005); }
+        setter.Target = (Mux.TargetPropertyPath?)Boxing.Unbox(value);
+        return 0;
+    }
 }

@@ -30,6 +30,26 @@ For 32-bit applications publish `-r win-x86` as well and add ICU 77.1 for x86 (`
 For now the projects build against the released `Uno.Sdk` (`XamlShim/global.json`); changes to Uno itself, when
 needed, go to `../src` and the projects then build against it.
 
+Self-test: `XamlShim.exe --selftest FILE` checks shim rules through the native vtables an application calls (on
+Windows and under Wine; one line per check, exit code = failures): the mutable-setter rule below, and that the
+`Windows.UI.Composition` wrappers are not activatable.
+
+Rules the shim adds over Uno:
+
+* **Composition** (`ElementCompositionPreview.cs`, `Composition.cs`): `Windows.UI.Composition` objects are wrappers
+  over Uno's compositor, handed out only by `ElementCompositionPreview` and the objects it returns; their class
+  names are never registered or activated by the shim (they keep activating the system's). A composition object of
+  another compositor passed to a shim method fails with `E_INVALIDARG`; an interface a wrapper's class lacks fails
+  with `E_NOINTERFACE`. Limit: one compositor per application; an application that mixes Uno's visuals with the
+  system's is not supported.
+* **Mutable setters** (`MutableSetters.cs`), as on Windows (microsoft-ui-xaml, MIT: `CSetter::SetValue`,
+  `StyleCustomWriter`): a `Setter` the application connects (`x:ConnectionId`, the target of an `x:Bind`) keeps a
+  writable `Value` after its style is sealed, and the new value reaches the elements under that component whose style
+  (or a style it is `BasedOn`) holds it. `Value` of any other sealed setter, and `Property` and `Target` of every
+  sealed setter, fail with `E_ACCESSDENIED`. Limit: Windows also treats a setter with `x:Name` and no
+  `x:ConnectionId` as mutable; the shim does not mark those yet (an application reaches them only through
+  `FindName`).
+
 Third-party: XbfKit 0.4.0 (MIT, github.com/0x5bfa/XbfKit), referenced as a NuGet package; PriFormat (Apache-2.0,
 from github.com/chausner/PriTools, `PriFormat/README.md`), copied unchanged; `XamlShim/Themes/UwpGeneric.xaml`, the
 UWP system styles from microsoft-ui-xaml's `generic.xaml` (MIT, `Themes/WinUI-LICENSE.txt`; adapted, see its header);

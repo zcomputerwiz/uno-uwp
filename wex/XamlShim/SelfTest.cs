@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 WineExplorer contributors
+//
+// "XamlShim.exe --selftest FILE": checks of shim rules that need no application, through the native vtables an
+// application calls. One line per check ("ok" or "FAIL"), then a summary; the exit code is the number of failures.
+
+using Mux = Microsoft.UI.Xaml;
+
+namespace XamlShim.Abi;
+
+static unsafe class SelfTest
+{
+    const int E_ACCESSDENIED = unchecked((int)0x80070005);
+    static readonly List<string> lines = new();
+    static int failures;
+
+    static void Check(bool good, string what)
+    {
+        lines.Add((good ? "ok   " : "FAIL ") + what);
+        if (!good) failures++;
+    }
+
+    public static int Run(string file)
+    {
+        try
+        {
+            /* Uno's objects need its host on this thread: the islands start, which leaves the thread to us */
+            int started = Islands.EnsureStarted();
+            Check(started == 0, $"the Uno host starts on this thread: {started:x8}");
+            MutableSetterRule();
+            CompositionNotActivatable();
+        }
+        catch (Exception e)
+        {
+            Check(false, $"exception: {e}");
+        }
+        lines.Add($"{lines.Count - failures} ok, {failures} failed");
+        File.WriteAllLines(file, lines);
+        return failures;
+    }
+
+    static IntPtr SetterAbi(Mux.Setter setter, Guid iid)
+    {
+        var p = Ccw.Get(Shim.For(setter));
+        int hr = Ccw.QueryInterface(p, iid, out var q);
+        Ccw.ComRelease(p);
+        if (hr < 0) throw new InvalidOperationException($"setter does not answer for {iid}");
+        return q;
+    }
+
+    /* a Setter with x:ConnectionId keeps a writable Value after sealing, and the new value reaches the elements whose
+     * style (or BasedOn style) holds it; other sealed setters, and Property and Target of every sealed setter, refuse */
+    static void MutableSetterRule()
+    {
+        var mutable = new Mux.Setter(Mux.FrameworkElement.WidthProperty, 10.0);
+        var fixedSetter = new Mux.Setter(Mux.FrameworkElement.HeightProperty, 20.0);
+        var baseStyle = new Mux.Style(typeof(Mux.Controls.Border));
+        baseStyle.Setters.Add(mutable);
+        baseStyle.Setters.Add(fixedSetter);
+        var direct = new Mux.Controls.Border { Style = baseStyle };
+        var derived = new Mux.Controls.Border { Style = new Mux.Style(typeof(Mux.Controls.Border)) { BasedOn = baseStyle } };
+        var other = new Mux.Controls.Border();
+        var host = new Mux.Controls.Grid();
+        host.Children.Add(direct);
+        host.Children.Add(derived);
+        host.Children.Add(other);
+        derived.Style.Seal();
+        Check(mutable.IsSealed && fixedSetter.IsSealed, "the setters are sealed with their style");
+        Check(direct.Width == 10 && derived.Width == 10, "the style applies before the change");
+
+        MutableSetters.Add(mutable, host);   /* what XbfLoader does for a connected setter */
+
+        var setter = SetterAbi(mutable, Iids.UI_Xaml_ISetter);
+        var value = Boxing.Box(30.0);
+        int hr = UI_Xaml_ISetter_Call.put_Value(setter, value);
+        Check(hr == 0, $"put_Value on a sealed mutable setter: {hr:x8}");
+        Check(direct.Width == 30, $"the element using the style gets the new value ({direct.Width})");
+        Check(derived.Width == 30, $"the element using a style based on it gets the new value ({derived.Width})");
+        Check(double.IsNaN(other.Width), "an element without the style is untouched");
+        hr = UI_Xaml_ISetter_Call.put_Property(setter, IntPtr.Zero);
+        Check(hr == E_ACCESSDENIED && mutable.Property == Mux.FrameworkElement.WidthProperty,
+              $"put_Property on a sealed mutable setter: {hr:x8}");
+        var setter2 = SetterAbi(mutable, Iids.UI_Xaml_ISetter2);
+        hr = UI_Xaml_ISetter2_Call.put_Target(setter2, IntPtr.Zero);
+        Check(hr == E_ACCESSDENIED, $"put_Target on a sealed mutable setter: {hr:x8}");
+        Ccw.ComRelease(setter2);
+        Ccw.ComRelease(setter);
+
+        var fixedAbi = SetterAbi(fixedSetter, Iids.UI_Xaml_ISetter);
+        hr = UI_Xaml_ISetter_Call.put_Value(fixedAbi, value);
+        Check(hr == E_ACCESSDENIED, $"put_Value on a sealed setter that is not mutable: {hr:x8}");
+        Check(fixedSetter.Value is double v && v == 20 && direct.Height == 20, "its value is unchanged");
+        Ccw.ComRelease(fixedAbi);
+        Ccw.ComRelease(value);
+    }
+
+    /* the shim's Windows.UI.Composition wrappers are reached only through ElementCompositionPreview */
+    static void CompositionNotActivatable()
+    {
+        foreach (var name in new[] { "Windows.UI.Composition.Compositor", "Windows.UI.Composition.Visual" })
+        {
+            IntPtr factory;
+            int hr;
+            fixed (char* n = name)
+                hr = ((delegate* unmanaged<char*, IntPtr*, int>)&XamlShim.Activation.GetActivationFactory)(n, &factory);
+            Check(hr < 0 && factory == IntPtr.Zero, $"{name} is not activatable from the shim: {hr:x8}");
+        }
+    }
+}
