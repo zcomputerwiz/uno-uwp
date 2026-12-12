@@ -131,7 +131,64 @@ static unsafe class SelfTest
         var scale = brush.RelativeTransform as Mux.Media.ScaleTransform;
         Check(hr == 0 && scale != null && scale.ScaleX == 0.125 && scale.ScaleY == 0.5,
               $"its brush (Fill) is scaled to the backing: {hr:x8}, {scale?.ScaleX},{scale?.ScaleY}");
+        LargeSurfaceDraws(sis);
         Ccw.ComRelease(sis);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct POINT { public int X, Y; }
+
+    [System.Runtime.InteropServices.DllImport("d3d11.dll")]
+    static extern int D3D11CreateDevice(IntPtr adapter, int driverType, IntPtr software, uint flags, int* levels,
+                                        uint count, uint sdkVersion, IntPtr* device, int* level, IntPtr* context);
+
+    /* BeginDraw on a source larger than its backing (the source is 8 x 2 backings): a rect past the source is
+     * E_INVALIDARG, one wholly outside the backing E_NOTIMPL (never drawn nowhere), one across the backing's edge
+     * draws its inside part */
+    static void LargeSurfaceDraws(IntPtr sis)
+    {
+        const int E_INVALIDARG = unchecked((int)0x80070057), E_NOTIMPL = unchecked((int)0x80004001);
+        int b = UI_Xaml_Media_Imaging_SurfaceImageSource.Backing;
+        IntPtr device, native;
+        int hr = D3D11CreateDevice(IntPtr.Zero, 5 /* WARP */, IntPtr.Zero, 0x20 /* BGRA */, null, 0, 7, &device, null, null);
+        Check(hr == 0, $"a WARP device for the draws: {hr:x8}");
+        if (hr < 0) return;
+        hr = Ccw.QueryInterface(sis, new Guid("f2e9edc1-d307-4525-9886-0fafaa44163c"), out native);
+        var v = *(IntPtr**)native;
+        hr = hr < 0 ? hr : ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)v[3])(native, device);
+        Check(hr == 0, $"SetDevice: {hr:x8}");
+        bool got;
+        hr = Draw(native, 8 * b - 16, 0, 8 * b + 16, 16, false, out got);
+        Check(hr == E_INVALIDARG && !got, $"BeginDraw past the source: {hr:x8}");
+        hr = Draw(native, b, 0, b + 16, 16, false, out got);
+        Check(hr == E_NOTIMPL && !got, $"BeginDraw inside the source, outside the backing: {hr:x8}");
+        hr = Draw(native, 0, b + 16, 16, b + 32, false, out got);
+        Check(hr == E_NOTIMPL && !got, $"BeginDraw below the backing: {hr:x8}");
+        hr = Draw(native, b - 16, 0, b + 16, 16, true, out got);
+        Check(hr == 0 && got, $"BeginDraw and EndDraw across the backing's edge: {hr:x8}");
+        hr = Draw(native, 0, 0, 16, 16, true, out got);
+        Check(hr == 0 && got, $"BeginDraw and EndDraw inside the backing afterwards: {hr:x8}");
+        Ccw.ComRelease(native);
+        Ccw.ComRelease(device);
+    }
+
+    /* ISurfaceImageSourceNative::BeginDraw on rect, then EndDraw when finish; got: a surface was handed out */
+    static int Draw(IntPtr native, int l, int t, int r, int bottom, bool finish, out bool got)
+    {
+        var v = *(IntPtr**)native;
+        IntPtr surface = IntPtr.Zero;
+        POINT offset;
+        int result = ((delegate* unmanaged[Stdcall]<IntPtr, RECT, IntPtr*, POINT*, int>)v[4])(
+            native, new RECT { Left = l, Top = t, Right = r, Bottom = bottom }, &surface, &offset);
+        got = surface != IntPtr.Zero;
+        if (result == 0)
+        {
+            Ccw.ComRelease(surface);
+            if (finish) result = ((delegate* unmanaged[Stdcall]<IntPtr, int>)v[5])(native);
+        }
+        return result;
     }
 
     /* the shim's Windows.UI.Composition wrappers are reached only through ElementCompositionPreview */

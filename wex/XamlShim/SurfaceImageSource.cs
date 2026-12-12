@@ -33,7 +33,7 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
     internal bool Opaque;
 
     /* the bitmap holds the top left of a very large source only (Snipping Tool asks for 2097152 square and draws near
-     * the origin); updates beyond it are accepted and dropped */
+     * the origin); BeginDraw fails with E_NOTIMPL for an update wholly outside it and clips one that crosses its edge */
     internal const int Backing = 4096;
     internal int BackingWidth => Math.Min(Width, Backing);
     internal int BackingHeight => Math.Min(Height, Backing);
@@ -134,6 +134,15 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
             if (drawing != IntPtr.Zero) return E_ILLEGAL_METHOD_CALL;
             if (rect.Left < 0 || rect.Top < 0 || rect.Right > Width || rect.Bottom > Height || rect.Left >= rect.Right || rect.Top >= rect.Bottom)
                 return E_INVALIDARG;
+            /* inside the source but wholly outside the backing: nothing could be shown, so the call fails (not silently
+             * dropped); an update that crosses the backing's edge draws its part inside and logs the rest */
+            if (rect.Left >= BackingWidth || rect.Top >= BackingHeight)
+            {
+                Ccw.Log($"SurfaceImageSource.BeginDraw ({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom}) of {Width}x{Height}: outside the {BackingWidth}x{BackingHeight} backing, not supported");
+                return E_NOTIMPL;
+            }
+            if (rect.Right > BackingWidth || rect.Bottom > BackingHeight)
+                Ccw.Log($"SurfaceImageSource.BeginDraw ({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom}) of {Width}x{Height}: only the part inside the {BackingWidth}x{BackingHeight} backing is shown");
             if (iid != IID_IDXGISurface)
             {
                 Ccw.Log($"SurfaceImageSource.BeginDraw: update object {iid} not supported");
