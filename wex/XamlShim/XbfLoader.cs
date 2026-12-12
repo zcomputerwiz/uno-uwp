@@ -301,9 +301,56 @@ public static unsafe partial class XbfLoader
         if (doc.Root != null)
         {
             NullValues(doc.Root);
+            TextValues(doc.Root);
             StandInControls(doc.Root);
         }
         return doc;
+    }
+
+    /* XbfKit writes a structure or enumeration value of a property element as an object element with text
+     * (<Setter.Value><Thickness>12,0,12,0</Thickness></Setter.Value>, <Visibility>Collapsed</Visibility>), which Uno's
+     * reader refuses ("does not support direct content"): the property becomes the attribute Value="12,0,12,0"
+     * (Owner.Property="..." for an attached one), as the XAML is */
+    static void TextValues(XElement root)
+    {
+        foreach (var v in root.Descendants().Where(e => e.Name.Namespace == presentation && !e.HasElements && !e.HasAttributes &&
+                                                        !e.Name.LocalName.Contains('.') && e.Value.Length > 0).ToList())
+        {
+            var property = v.Parent;
+            var owner = property?.Parent;
+            var dot = property?.Name.LocalName.IndexOf('.') ?? -1;
+            if (property == null || owner == null || dot < 0 || property.Elements().Count() != 1) continue;
+            if (UnoType(v.Name.LocalName) is not { IsValueType: true }) continue;
+            var ownerType = property.Name.LocalName[..dot];
+            var name = property.Name.LocalName[(dot + 1)..];
+            XName attribute = ownerType == owner.Name.LocalName ? name :
+                property.Name.Namespace == owner.GetDefaultNamespace() ? property.Name.LocalName : property.Name;
+            if (owner.Attribute(attribute) != null) continue;
+            owner.SetAttributeValue(attribute, v.Value.Trim());
+            property.Remove();
+        }
+
+        /* in a template, Uno's reader checks the content before building it and refuses the text of a keyed
+         * <Thickness x:Key="AppBarButtonInnerBorderMargin">5,5,5,5</Thickness> in an element's resources (which it would
+         * build): the thickness is written by its sides, Left="5" Top="5" Right="5" Bottom="5" */
+        foreach (var t in root.Descendants(presentation + "Thickness").Where(e => !e.HasElements && e.Attribute(X + "Key") != null &&
+                                                                                 e.Ancestors().Any(a => a.Name.LocalName.EndsWith("Template", StringComparison.Ordinal))).ToList())
+        {
+            var parts = t.Value.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            if (parts.Length is not (1 or 2 or 4) || !parts.All(p => double.TryParse(p, System.Globalization.NumberStyles.Float, c, out _))) continue;
+            string[] sides = parts.Length switch
+            {
+                1 => [parts[0], parts[0], parts[0], parts[0]],
+                2 => [parts[0], parts[1], parts[0], parts[1]],
+                _ => parts,
+            };
+            t.Value = "";
+            t.SetAttributeValue("Left", sides[0]);
+            t.SetAttributeValue("Top", sides[1]);
+            t.SetAttributeValue("Right", sides[2]);
+            t.SetAttributeValue("Bottom", sides[3]);
+        }
     }
 
     /* XamlShim's own classes for controls Uno does not have (InkControls.cs): Uno's reader looks for a type of the
@@ -506,6 +553,8 @@ public static unsafe partial class XbfLoader
         foreach (var declaration in dict.Descendants().SelectMany(d => d.Attributes()).Where(a => a.IsNamespaceDeclaration &&
                                                                                                 a.Name.LocalName != "xmlns").ToList())
             if (dict.Attribute(declaration.Name) == null) dict.SetAttributeValue(declaration.Name, declaration.Value);
+        /* an entry loaded alone gets them too (the stand-in controls' wexstandin prefix is declared on each style) */
+        namespaces = dict.Attributes().Where(a => a.IsNamespaceDeclaration).ToList();
         var deferred = TakeDeferred(dict);
         try
         {
@@ -883,8 +932,10 @@ public static unsafe partial class XbfLoader
                 /* an application type: its Uno base's properties, and those the application registers (not the
                  * stand-in's own forwarding members, made for every setter name) */
                 var full = ns.NamespaceName["using:".Length..] + "." + target[(colon + 1)..];
-                if ((type = NativeControls.StandIn(full)) == null) continue;
-                has = HasProperty(type.BaseType!, a.Value) || NativeControls.FindProperty(full, a.Value) != null;
+                if (ns == standInNamespace && typeof(Microsoft.UI.Xaml.Controls.InkCanvas).Assembly.GetType(full) is { } own)
+                    has = HasProperty(own, a.Value); /* XamlShim's own control (InkToolbarPenButton) */
+                else if ((type = NativeControls.StandIn(full)) == null) continue;
+                else has = HasProperty(type.BaseType!, a.Value) || NativeControls.FindProperty(full, a.Value) != null;
             }
             else continue;
             if (has) continue;

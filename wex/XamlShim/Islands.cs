@@ -286,6 +286,8 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
     static IntPtr IslandProc(IntPtr h, uint msg, IntPtr w, IntPtr l)
     {
         if (!islandProcs.TryGetValue(h, out var old)) return IntPtr.Zero;
+        /* a stroke over an InkCanvas is the ink's before the XAML tree's, as on Windows */
+        if (msg is >= 0x0245 and <= 0x0247 or 0x024C && Microsoft.UI.Xaml.Controls.InkCanvas.IndependentInput(h, msg, w)) return IntPtr.Zero;
         if (msg == WM_WINDOWPOSCHANGING)
         {
             var pos = (WINDOWPOS*)l;
