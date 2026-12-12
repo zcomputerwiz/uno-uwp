@@ -441,6 +441,16 @@ Windows.UI.Xaml.Media.RectangleGeometry
 --class
 Windows.UI.Xaml.Input.PointerRoutedEventArgs
 --class
+Windows.UI.Xaml.Input.ManipulationStartingRoutedEventArgs
+--class
+Windows.UI.Xaml.Input.ManipulationStartedRoutedEventArgs
+--class
+Windows.UI.Xaml.Input.ManipulationDeltaRoutedEventArgs
+--class
+Windows.UI.Xaml.Input.ManipulationCompletedRoutedEventArgs
+--class
+Windows.UI.Xaml.Input.ManipulationInertiaStartingRoutedEventArgs
+--class
 Windows.UI.Xaml.Input.Pointer
 --class
 Windows.UI.Input.PointerPoint
