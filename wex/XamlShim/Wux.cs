@@ -588,8 +588,18 @@ public unsafe partial class UI_Xaml_FrameworkElement
 {
     Mux.FrameworkElement Fe => (Mux.FrameworkElement)UnoObject!;
 
-    int IUI_Xaml_IFrameworkElement_Abi.get_ActualWidth(double* result) { *result = Fe.ActualWidth; return 0; }
-    int IUI_Xaml_IFrameworkElement_Abi.get_ActualHeight(double* result) { *result = Fe.ActualHeight; return 0; }
+    int IUI_Xaml_IFrameworkElement_Abi.get_ActualWidth(double* result)
+    {
+        *result = Fe.ActualWidth;
+        if (Ccw.Calls) Ccw.Log($"get_ActualWidth {Fe.GetType().Name} {Fe.Name} = {*result}");
+        return 0;
+    }
+    int IUI_Xaml_IFrameworkElement_Abi.get_ActualHeight(double* result)
+    {
+        *result = Fe.ActualHeight;
+        if (Ccw.Calls) Ccw.Log($"get_ActualHeight {Fe.GetType().Name} {Fe.Name} = {*result}");
+        return 0;
+    }
 
     int IUI_Xaml_IFrameworkElement_Abi.SetBinding(IntPtr dp, IntPtr binding)
     {

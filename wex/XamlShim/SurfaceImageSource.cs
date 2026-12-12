@@ -221,6 +221,33 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
     }
 }
 
+/* An image brush over a source larger than its backing bitmap (see Backing) would stretch the backing over the whole
+ * source's place: the brush is scaled so the backing covers only its part, the top left of the source. Fill maps the
+ * source onto the brushed area (Snipping Tool's editor: a 2097152 square source on a 2097152 square grid); None with
+ * top left alignment needs no scale; the other stretch and alignment modes are drawn as before (logged). */
+public unsafe partial class UI_Xaml_Media_ImageBrush
+{
+    int IUI_Xaml_Media_IImageBrush_Abi.put_ImageSource(IntPtr value)
+    {
+        var brush = (Microsoft.UI.Xaml.Media.ImageBrush)UnoObject!;
+        var source = Boxing.Unbox(value);
+        brush.ImageSource = (Microsoft.UI.Xaml.Media.ImageSource?)source;
+        var sis = source == null ? null : Ccw.Wrapped(source) as UI_Xaml_Media_Imaging_SurfaceImageSource;
+        if (sis == null || (sis.BackingWidth == sis.Width && sis.BackingHeight == sis.Height)) return 0;
+        double sx = (double)sis.BackingWidth / sis.Width, sy = (double)sis.BackingHeight / sis.Height;
+        var stretch = brush.Stretch;
+        bool topLeft = brush.AlignmentX == Microsoft.UI.Xaml.Media.AlignmentX.Left &&
+                       brush.AlignmentY == Microsoft.UI.Xaml.Media.AlignmentY.Top;
+        if (stretch == Microsoft.UI.Xaml.Media.Stretch.Fill)
+            /* Uno's composition brush applies RelativeTransform (not Transform); a scale about the origin is the same */
+            brush.RelativeTransform = new Microsoft.UI.Xaml.Media.ScaleTransform { ScaleX = sx, ScaleY = sy };
+        else if (!(stretch == Microsoft.UI.Xaml.Media.Stretch.None && topLeft))
+            Ccw.Log($"ImageBrush: a {sis.Width}x{sis.Height} SurfaceImageSource (backing {sis.BackingWidth}x{sis.BackingHeight}) with stretch {stretch}, alignment {brush.AlignmentX} {brush.AlignmentY} is drawn from its backing alone");
+        if (Ccw.Calls) Ccw.Log($"ImageBrush over a {sis.Width}x{sis.Height} SurfaceImageSource: stretch {stretch}, scale {sx},{sy}");
+        return 0;
+    }
+}
+
 public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource_Factory
 {
     const int E_INVALIDARG = unchecked((int)0x80070057);

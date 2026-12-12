@@ -30,6 +30,7 @@ static unsafe class SelfTest
             MutableSetterRule();
             CompositionNotActivatable();
             RoutedEventBoxing();
+            LargeSurfaceBrush();
         }
         catch (Exception e)
         {
@@ -105,6 +106,32 @@ static unsafe class SelfTest
         Check(p != IntPtr.Zero && Boxing.Unbox(p) == Mux.UIElement.PointerPressedEvent,
               $"UIElement.PointerPressedEvent boxes as IRoutedEvent and back {error}");
         if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* an image brush over a SurfaceImageSource larger than its backing bitmap places the backing at the source's top
+     * left (Snipping Tool's editor: a 2097152 square source) instead of stretching it over the whole source */
+    static void LargeSurfaceBrush()
+    {
+        IntPtr sis, inner;
+        var factory = (IUI_Xaml_Media_Imaging_ISurfaceImageSourceFactory_Abi)new UI_Xaml_Media_Imaging_SurfaceImageSource_Factory();
+        int hr = factory.CreateInstanceWithDimensionsAndOpacity(8 * UI_Xaml_Media_Imaging_SurfaceImageSource.Backing,
+                                                                2 * UI_Xaml_Media_Imaging_SurfaceImageSource.Backing, 0,
+                                                                IntPtr.Zero, &inner, &sis);
+        Check(hr == 0 && sis != IntPtr.Zero, $"a large SurfaceImageSource is created: {hr:x8}");
+        if (sis == IntPtr.Zero) return;
+        var brush = new Mux.Media.ImageBrush();
+        var abi = Ccw.Get(Shim.For(brush));
+        hr = Ccw.QueryInterface(abi, Iids.UI_Xaml_Media_IImageBrush, out var brushAbi);
+        Ccw.ComRelease(abi);
+        if (hr >= 0)
+        {
+            hr = UI_Xaml_Media_IImageBrush_Call.put_ImageSource(brushAbi, sis);
+            Ccw.ComRelease(brushAbi);
+        }
+        var scale = brush.RelativeTransform as Mux.Media.ScaleTransform;
+        Check(hr == 0 && scale != null && scale.ScaleX == 0.125 && scale.ScaleY == 0.5,
+              $"its brush (Fill) is scaled to the backing: {hr:x8}, {scale?.ScaleX},{scale?.ScaleY}");
+        Ccw.ComRelease(sis);
     }
 
     /* the shim's Windows.UI.Composition wrappers are reached only through ElementCompositionPreview */
