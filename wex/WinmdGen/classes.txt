@@ -472,3 +472,7 @@ Windows.UI.Xaml.Input.ManipulationInertiaStartingEventHandler
 Windows.UI.Xaml.DragEventHandler
 --delegate
 Windows.UI.Xaml.ExceptionRoutedEventHandler
+--class
+Windows.UI.Xaml.RectHelper
+--class
+Windows.UI.Xaml.Media.PathSegmentCollection
