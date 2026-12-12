@@ -137,6 +137,8 @@ public static unsafe partial class XbfLoader
             var found = connected.TryGetValue(id, out var o) ? o : (built as Mux.FrameworkElement)?.FindName(n);
             if (found == null && shim.UnoObject is Mux.FrameworkElement rootElement && rootElement.Resources.TryGetValue(n, out var r)) found = r;
             if (found == null) { Ccw.Log($"connection {id}: {n} not found"); continue; }
+            /* a connected setter (x:ConnectionId, an x:Bind target) keeps a mutable Value after its style is sealed */
+            if (found is Mux.Setter connectedSetter) MutableSetters.Add(connectedSetter, shim.UnoObject as Mux.FrameworkElement);
             /* an object of the application's own type (a converter) is its native object */
             IntPtr p; string className;
             if (found is NativeStandInObject standIn && NativeControls.NativeOf(standIn) is var nativeObject && nativeObject != IntPtr.Zero)
