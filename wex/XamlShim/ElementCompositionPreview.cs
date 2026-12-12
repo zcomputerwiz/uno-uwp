@@ -31,14 +31,60 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
         return $", {name}";
     }
 
+    [System.Runtime.InteropServices.DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr classId, Guid* iid, IntPtr* factory);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern int GetModuleHandleExW(uint flags, IntPtr address, IntPtr* module);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern uint GetModuleFileNameW(IntPtr module, char* name, uint size);
+
+    /* once: the shim's composition wrappers are not activatable, Windows.UI.Composition.Compositor still activates
+     * the system's (Wine's windows.ui); logged with the module its factory's code is in */
+    static readonly bool activationChecked = CheckCompositorActivation();
+
+    static bool CheckCompositorActivation()
+    {
+        var name = HString.Create("Windows.UI.Composition.Compositor");
+        var iid = new Guid("00000035-0000-0000-c000-000000000046");   /* IActivationFactory */
+        IntPtr factory;
+        int hr = RoGetActivationFactory(name, &iid, &factory);
+        HString.Delete(name);
+        if (hr < 0) { Ccw.Log($"Windows.UI.Composition.Compositor: activation fails ({hr:x8})"); return true; }
+        string module = "?";
+        IntPtr m;
+        if (GetModuleHandleExW(6 /* FROM_ADDRESS | UNCHANGED_REFCOUNT */, (*(IntPtr**)factory)[0], &m) != 0)
+        {
+            char* buf = stackalloc char[260];
+            module = new string(buf, 0, (int)GetModuleFileNameW(m, buf, 260));
+        }
+        Ccw.Log($"Windows.UI.Composition.Compositor activates from {module}{(Ccw.Unwrap(factory) != null ? " (the shim: wrong)" : "")}");
+        Ccw.ComRelease(factory);
+        return true;
+    }
+
     static int Probe(string member, string args)
     {
         Ccw.Log($"ElementCompositionPreview.{member}({args}): not implemented yet (probe)");
         return E_NOTIMPL;
     }
 
+    /* the element's visual in Uno's compositor, as Windows.UI.Composition.IVisual (its Compositor is Uno's too) */
     public int GetElementVisual(IntPtr element, IntPtr* result)
-    { *result = IntPtr.Zero; return Probe("GetElementVisual", Describe(element)); }
+    {
+        *result = IntPtr.Zero;
+        _ = activationChecked;
+        if (Boxing.Unbox(element) is not Microsoft.UI.Xaml.UIElement e)
+            return Probe("GetElementVisual", Describe(element) + " (not an element)");
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(e);
+        if (Shim.TryFor(visual) is not { } shim)
+            return Probe("GetElementVisual", $"{Describe(element)}: no shim class for {visual.GetType().FullName}");
+        var p = Ccw.Get(shim);
+        /* only a pointer that answers for IVisual: never one whose vtable is another interface's */
+        int hr = Ccw.QueryInterface(p, Iids.UI_Composition_IVisual, out var v);
+        Ccw.ComRelease(p);
+        if (hr < 0) return Probe("GetElementVisual", $"{Describe(element)}: {shim.GetType().Name} does not answer for IVisual");
+        if (Ccw.Calls) Ccw.Log($"ElementCompositionPreview.GetElementVisual({Describe(element)}) = {visual.GetType().Name} as {shim.GetType().Name}");
+        *result = v;
+        return 0;
+    }
 
     public int GetElementChildVisual(IntPtr element, IntPtr* result)
     { *result = IntPtr.Zero; return Probe("GetElementChildVisual", Describe(element)); }

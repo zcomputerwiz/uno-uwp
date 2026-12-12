@@ -480,6 +480,8 @@ public static unsafe class Ccw
         if (p == IntPtr.Zero) return null;
         if ((*(IntPtr**)p)[0] == QueryThunk) return State(p).Managed;
         if (QueryInterface(p, IID_IShimObject, out var block) < 0) return null;
+        /* an object that answers every interface (Wine's logging stubs) hands back itself: only the shim's own block */
+        if ((*(IntPtr**)block)[0] != QueryThunk) { ComRelease(block); return null; }
         var o = State(block).Managed;
         ComRelease(block);
         return o;

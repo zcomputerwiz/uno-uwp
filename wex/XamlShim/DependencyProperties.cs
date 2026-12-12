@@ -63,6 +63,7 @@ static class NativeTypes
     static Type? Known(string name)
     {
         string? uno = name.StartsWith("Windows.UI.Xaml.", StringComparison.Ordinal) ? "Microsoft.UI.Xaml." + name["Windows.UI.Xaml.".Length..]
+                    : name.StartsWith("Windows.UI.Composition.", StringComparison.Ordinal) ? "Microsoft.UI.Composition." + name["Windows.UI.Composition.".Length..]
                     : name.StartsWith("Windows.Foundation.", StringComparison.Ordinal) || name.StartsWith("Windows.UI.", StringComparison.Ordinal) ? name
                     : null;
         if (uno == null) return null;

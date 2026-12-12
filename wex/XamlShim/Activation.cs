@@ -18,7 +18,9 @@ public static unsafe class Activation
         {
             var n = new string(name);
             *factory = IntPtr.Zero;
-            if (!FactoryTable.Create.TryGetValue(n, out var make))
+            /* only XAML's classes: the shim's other generated classes (Windows.UI.Composition wrappers over Uno's
+             * compositor) exist only as objects XAML hands out; their names activate Wine's own classes */
+            if (!n.StartsWith("Windows.UI.Xaml.", StringComparison.Ordinal) || !FactoryTable.Create.TryGetValue(n, out var make))
             {
                 Ccw.Log($"no factory for {n}");
                 return unchecked((int)0x80040111);   /* CLASS_E_CLASSNOTAVAILABLE */

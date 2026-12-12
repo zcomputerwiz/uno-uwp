@@ -50,9 +50,20 @@ static class Shim
     static Type? FindShimType(Type? t)
     {
         const string prefix = "Microsoft.UI.Xaml.";
+        const string composition = "Microsoft.UI.Composition.";
         for (; t != null; t = t.BaseType)
         {
             var name = t.FullName ?? "";
+            /* Uno's compositor objects are Windows.UI.Composition's (UI_Composition_X), handed out only through
+             * ElementCompositionPreview: never activatable */
+            if (name.StartsWith(composition, StringComparison.Ordinal) && !t.IsGenericType)
+            {
+                var shim = typeof(Shim).Assembly.GetType("XamlShim.Abi.UI_Composition_" + name[composition.Length..].Replace('.', '_'));
+                if (shim != null && typeof(ShimObject).IsAssignableFrom(shim) && !shim.IsAbstract &&
+                    !typeof(ShimFactory).IsAssignableFrom(shim))
+                    return shim;
+                continue;
+            }
             if (!name.StartsWith(prefix, StringComparison.Ordinal) || t.IsGenericType) continue;
             /* Uno's classes are both Windows.UI.Xaml's and WinUI 2's (Microsoft.UI.Xaml.Controls.NavigationView):
              * the WinUI 2 shim when there is one, the Windows.UI.Xaml one otherwise */

@@ -47,7 +47,15 @@ public static unsafe class Boxing
             Ccw.ComRelease(p);
             return q;
         }
-        if (missingInterfaces.TryAdd((value!.GetType(), iid), true))
+        /* a composition object (Uno's compositor) is never handed out under another interface's vtable: the caller
+         * gets E_NOINTERFACE (InvalidCastException), logged, until the class is generated */
+        if (value!.GetType().FullName?.StartsWith("Microsoft.UI.Composition.", StringComparison.Ordinal) == true)
+        {
+            Ccw.ComRelease(p);
+            Ccw.Log($"BoxAs: composition {value.GetType().Name} does not answer for {iid}: E_NOINTERFACE");
+            throw new InvalidCastException($"{value.GetType().Name} does not implement {iid}");
+        }
+        if (missingInterfaces.TryAdd((value.GetType(), iid), true))
             Ccw.Log($"BoxAs: {value.GetType().Name} does not answer for {iid}; handed out as its IInspectable");
         return p;
     }
@@ -113,11 +121,33 @@ public static unsafe class Boxing
         return reference;
     }
 
+    /* the runtime class of a native object when it is a Windows.UI.Composition class, else null */
+    static readonly Guid IID_IInspectable = new("af86e2e0-b12d-4c6a-9c5a-d7aa65101e90");
+
+    static string? ForeignComposition(IntPtr p)
+    {
+        /* through IInspectable: a pointer given as IUnknown has no GetRuntimeClassName at slot 4 */
+        if (Ccw.QueryInterface(p, IID_IInspectable, out var inspectable) < 0) return null;
+        try
+        {
+            IntPtr h;
+            if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)inspectable)[4])(inspectable, &h) < 0) return null;
+            var name = HString.Read(h);
+            HString.Delete(h);
+            return name.StartsWith("Windows.UI.Composition.", StringComparison.Ordinal) ? name : null;
+        }
+        finally { Ccw.ComRelease(inspectable); }
+    }
+
     /* the managed value behind an IInspectable: the Uno object of a shim, or the value of an IPropertyValue */
     public static object? Unbox(IntPtr p)
     {
         if (p == IntPtr.Zero) return null;
         if (Shim.UnoOf(p) is { } uno) return uno;
+        /* a composition object that is not one of the shim's (Wine's Windows.UI.Composition, another compositor): the
+         * shim's composition is Uno's, it cannot take part; E_INVALIDARG to the caller, never a silent null */
+        if (ForeignComposition(p) is { } foreign)
+            throw new ArgumentException($"foreign composition object {foreign} (the shim's composition objects come only from ElementCompositionPreview)");
         if (Ccw.QueryInterface(p, Iids.Foundation_IPropertyValue, out var pv) < 0)
         {
             /* the application's own objects: a command as .NET's ICommand, anything else kept as it is */
