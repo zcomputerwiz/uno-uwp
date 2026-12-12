@@ -175,7 +175,8 @@ internal sealed unsafe class CcwState
         }
         if (*result == IntPtr.Zero)
         {
-            Ccw.Trace($"QI {Managed.RuntimeClassName} {iid}: no interface");
+            if (Ccw.Calls) Ccw.Log($"QI {Managed.RuntimeClassName} {iid}: no interface");
+            else Ccw.Trace($"QI {Managed.RuntimeClassName} {iid}: no interface");
             return unchecked((int)0x80004002);
         }
         if (Ccw.Calls) Ccw.Log($"QI {Managed.RuntimeClassName} {iid}: ok {*result:x}");

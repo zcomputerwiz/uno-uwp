@@ -64,6 +64,15 @@ static class Shim
                     return shim;
                 continue;
             }
+            /* Uno's Microsoft.UI.Input.PointerPoint (PointerRoutedEventArgs.GetCurrentPoint) is Windows.UI.Input's */
+            if (name.StartsWith("Microsoft.UI.Input.", StringComparison.Ordinal) && !t.IsGenericType)
+            {
+                var shim = typeof(Shim).Assembly.GetType("XamlShim.Abi.UI_Input_" + name["Microsoft.UI.Input.".Length..].Replace('.', '_'));
+                if (shim != null && typeof(ShimObject).IsAssignableFrom(shim) && !shim.IsAbstract &&
+                    !typeof(ShimFactory).IsAssignableFrom(shim))
+                    return shim;
+                continue;
+            }
             if (!name.StartsWith(prefix, StringComparison.Ordinal) || t.IsGenericType) continue;
             /* Uno's classes are both Windows.UI.Xaml's and WinUI 2's (Microsoft.UI.Xaml.Controls.NavigationView):
              * the WinUI 2 shim when there is one, the Windows.UI.Xaml one otherwise */

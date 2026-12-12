@@ -29,6 +29,7 @@ static unsafe class SelfTest
             Check(started == 0, $"the Uno host starts on this thread: {started:x8}");
             MutableSetterRule();
             CompositionNotActivatable();
+            RoutedEventBoxing();
         }
         catch (Exception e)
         {
@@ -92,6 +93,18 @@ static unsafe class SelfTest
         Check(fixedSetter.Value is double v && v == 20 && direct.Height == 20, "its value is unchanged");
         Ccw.ComRelease(fixedAbi);
         Ccw.ComRelease(value);
+    }
+
+    /* UIElement.PointerPressedEvent and the like are handed out as Windows.UI.Xaml.RoutedEvent */
+    static void RoutedEventBoxing()
+    {
+        IntPtr p = IntPtr.Zero;
+        string error = "";
+        try { p = Boxing.BoxAs(Mux.UIElement.PointerPressedEvent, Iids.UI_Xaml_IRoutedEvent); }
+        catch (Exception e) { error = e.Message; }
+        Check(p != IntPtr.Zero && Boxing.Unbox(p) == Mux.UIElement.PointerPressedEvent,
+              $"UIElement.PointerPressedEvent boxes as IRoutedEvent and back {error}");
+        if (p != IntPtr.Zero) Ccw.ComRelease(p);
     }
 
     /* the shim's Windows.UI.Composition wrappers are reached only through ElementCompositionPreview */

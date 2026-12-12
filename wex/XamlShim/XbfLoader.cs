@@ -85,6 +85,7 @@ public static unsafe partial class XbfLoader
             ResolveConditionalNamespaces(element);
             RelativeSourceBindings(element);
             ClipBinding.Rewrite(element, shimNamespace);
+            ShimClass.Rewrite(element, shimNamespace);
             MapPackageUris(element);
             UnclampEllipsisIcons(element);
             NativeControls.Prepare(element);
@@ -492,6 +493,7 @@ public static unsafe partial class XbfLoader
         BindingAttributes(dict);
         RelativeSourceBindings(dict);
         ClipBinding.Rewrite(dict, shimNamespace);
+        ShimClass.Rewrite(dict, shimNamespace);
         MapPackageUris(dict);
         UnclampEllipsisIcons(dict);
         NativeControls.Prepare(dict);
