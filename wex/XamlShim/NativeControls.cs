@@ -303,7 +303,11 @@ public static unsafe partial class NativeControls
             var forwarded = new List<string>();
             foreach (var member in members ?? [])
             {
-                if (unoBase.GetProperty(member, BindingFlags.Instance | BindingFlags.Public | BindingFlags.FlattenHierarchy) != null) continue;
+                /* a member Uno's class has takes Uno's property, unless that one cannot take a value from XAML: a read-only
+                 * value (UIElement.Handle, Uno's native handle) beside the application's own Handle */
+                if (unoBase.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.FlattenHierarchy)
+                        .FirstOrDefault(p => p.Name == member) is { } unoProperty &&
+                    (unoProperty.CanWrite || !unoProperty.PropertyType.IsValueType)) continue;
                 var propertyType = typeof(object);
                 var property = builder.DefineProperty(member, PropertyAttributes.None, propertyType, null);
                 var get = builder.DefineMethod("get_" + member, MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig,

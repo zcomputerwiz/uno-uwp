@@ -343,6 +343,13 @@ public static unsafe partial class XbfLoader
             }
             var ownerType = property.Name.LocalName[..dot];
             var name = property.Name.LocalName[(dot + 1)..];
+            /* Transitions="{x:Null}": Uno's reader adds the null to a new collection and fails; no collection is what null
+             * means (only ItemContainerTransitions has default transitions, which then stay) */
+            if (name.EndsWith("Transitions", StringComparison.Ordinal))
+            {
+                property.Remove();
+                continue;
+            }
             /* an attached property of the presentation namespace is written unqualified, as the XAML is */
             XName attribute = ownerType == owner.Name.LocalName ? name :
                 property.Name.Namespace == owner.GetDefaultNamespace() ? property.Name.LocalName : property.Name;
