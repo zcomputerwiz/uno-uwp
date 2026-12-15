@@ -75,11 +75,30 @@ public static unsafe class BackgroundActivation
     /* activations that came before App existed: delivered by AppReady, on the view's thread */
     static readonly Queue<(IntPtr Args, ManualResetEventSlim Done)> pending = new();
 
+    /* twinapi.appcore's accept (WineExplorer): the caller's open is answered once the activation reaches the
+     * application, which for XAML is once App exists; null on a Wine without it (it then accepts before raising) */
+    static delegate* unmanaged[Stdcall]<IntPtr, int> accept;
+
+    static void DeferAccept()
+    {
+        if (!NativeLibrary.TryLoad("twinapi.appcore.dll", out var module)) return;
+        if (!NativeLibrary.TryGetExport(module, "WexBackgroundActivationDeferAccept", out var defer) ||
+            !NativeLibrary.TryGetExport(module, "WexBackgroundActivationAccept", out var take))
+        {
+            Ccw.Log("twinapi.appcore accepts activations itself (no WexBackgroundActivationDeferAccept)");
+            return;
+        }
+        ((delegate* unmanaged[Stdcall]<void>)defer)();
+        accept = (delegate* unmanaged[Stdcall]<IntPtr, int>)take;
+        Ccw.Log("activations are accepted once App exists");
+    }
+
     /* on the view's thread, in the view's Initialize */
     public static void Hook(IntPtr view, Action run)
     {
         runHost = run;
         viewThread = GetCurrentThreadId();
+        DeferAccept();
         IntPtr window, dispatcher;
         if (ApplicationModel_Core_ICoreApplicationView_Call.get_CoreWindow(view, &window) >= 0 && window != IntPtr.Zero)
         {
@@ -172,18 +191,20 @@ public static unsafe class BackgroundActivation
     {
         launchEnded = true;
         if (UI_Xaml_Application.Current != null) { AppReady(); return; }
+        if (StartedForBackground)
+        {
+            /* a process started for an app service whose App could not be created serves nothing: it ends, as on
+             * Windows (measured: the open fails with AppUnavailable and the process is gone). It ends before the
+             * waiting activations are released, so none is accepted: the broker answers their opens AppUnavailable
+             * when the process is gone. */
+            Ccw.Log("started for an app service without an App: the process ends");
+            ExitProcess(1);
+        }
         while (true)
         {
             (IntPtr Args, ManualResetEventSlim Done) next;
             lock (pending) { if (pending.Count == 0) break; next = pending.Dequeue(); }
             Fail(next.Args, next.Done, "no App was created");
-        }
-        if (StartedForBackground)
-        {
-            /* a process started for an app service whose App could not be created serves nothing: it ends, as on
-             * Windows (measured: the open fails with AppUnavailable and the process is gone) */
-            Ccw.Log("started for an app service without an App: the process ends");
-            ExitProcess(1);
         }
     }
 
@@ -201,6 +222,9 @@ public static unsafe class BackgroundActivation
         try
         {
             var app = UI_Xaml_Application.Current!;
+            /* the activation reaches the application now: the caller's open is answered (as on Windows, before the
+             * handler runs) */
+            if (accept != null) accept(args);
             var overrides = Ccw.Get(app, Iids.UI_Xaml_IApplicationOverrides2);
             int hr = UI_Xaml_IApplicationOverrides2_Call.OnBackgroundActivated(overrides, args);
             Ccw.ComRelease(overrides);
