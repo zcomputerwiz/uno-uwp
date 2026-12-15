@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 WineExplorer contributors
+//
+// Application.OnBackgroundActivated, the way Windows.UI.Xaml does it (measured on Windows 11 with WineExplorer's
+// tests/uwp/appservice/xaml probe): CoreApplication.BackgroundActivated is raised on a thread of its own, and XAML
+// calls the application's OnBackgroundActivated on the view's thread, the thread App was constructed on. A process
+// started for an app service gets no SetWindow, Load, Run or launch: App is constructed on the view's thread before the
+// first OnBackgroundActivated, OnLaunched is never called, Window.Current has no CoreWindow or Dispatcher; later opens
+// served by the same process get OnBackgroundActivated on that thread again.
+//
+// Here: the view's Initialize keeps the view's CoreDispatcher (Wine's twinapi.appcore runs it on the view's thread
+// while the process serves app services) and adds a BackgroundActivated handler. The handler moves the call to the
+// view's thread with RunAsync and waits until OnBackgroundActivated has returned: the task's deferral rules (it ends
+// when the handlers have returned without a deferral) see the application's handler as Windows' do. The first one in
+// a process that was not launched starts the Uno host there (the view's Run never comes); Launch constructs App,
+// skips OnLaunched and delivers it.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace XamlShim.Abi;
+
+/* a native-callable delegate without arguments (DispatchedHandler: IUnknown and Invoke(), slot 3) */
+public sealed unsafe class NativeAction : ShimObject
+{
+    readonly Action invoke;
+    readonly (Guid, IntPtr, Func<object, bool>)[] table;
+    static readonly IntPtr vtbl = MakeVtbl();
+
+    public NativeAction(Guid iid, Action invoke)
+    {
+        this.invoke = invoke;
+        table = [(iid, vtbl, _ => true)];
+    }
+
+    public override string RuntimeClassName => "NativeAction";
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
+
+    static IntPtr MakeVtbl()
+    {
+        var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(NativeAction), sizeof(IntPtr) * 4);
+        var inspectable = stackalloc IntPtr[6];
+        Ccw.FillInspectable(inspectable);
+        v[0] = inspectable[0];
+        v[1] = inspectable[1];
+        v[2] = inspectable[2];
+        v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int>)&Invoke;
+        return (IntPtr)v;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int Invoke(IntPtr block)
+    {
+        try { ((NativeAction)Ccw.Target(block)).invoke(); return 0; }
+        catch (Exception e) { return Ccw.Fail("NativeAction.Invoke", e); }
+    }
+}
+
+public static unsafe class BackgroundActivation
+{
+    [DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr classId, Guid* iid, IntPtr* factory);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+    static readonly Guid IID_IBackgroundActivatedEventArgs = new("ab14bee0-e760-440e-a91c-44796de3a92d");
+    static readonly Guid IID_DispatchedHandler = new("d1f276c4-98d8-4636-bf49-eb79507548e9");
+
+    /* the view's CoreDispatcher (AddRef'd) and thread; the view's Run (the Uno host) */
+    public static IntPtr ViewDispatcher;
+    static uint viewThread;
+    static Action? runHost;
+    static bool hostStarted;
+
+    /* a process started for an app service: no launch (Launch skips OnLaunched) */
+    public static bool StartedForBackground { get; private set; }
+
+    /* activations that came before App existed: delivered by AppReady, on the view's thread */
+    static readonly Queue<(IntPtr Args, ManualResetEventSlim Done)> pending = new();
+
+    /* on the view's thread, in the view's Initialize */
+    public static void Hook(IntPtr view, Action run)
+    {
+        runHost = run;
+        viewThread = GetCurrentThreadId();
+        IntPtr window, dispatcher;
+        if (ApplicationModel_Core_ICoreApplicationView_Call.get_CoreWindow(view, &window) >= 0 && window != IntPtr.Zero)
+        {
+            if (UI_Core_ICoreWindow_Call.get_Dispatcher(window, &dispatcher) >= 0) ViewDispatcher = dispatcher;
+            Ccw.ComRelease(window);
+        }
+
+        var name = HString.Create("Windows.ApplicationModel.Core.CoreApplication");
+        var iid = Iids.ApplicationModel_Core_ICoreApplication2;
+        IntPtr core;
+        int hr = RoGetActivationFactory(name, &iid, &core);
+        HString.Delete(name);
+        if (hr < 0) { Ccw.Log($"BackgroundActivated: no ICoreApplication2 ({hr:x8})"); return; }
+        /* EventHandler<BackgroundActivatedEventArgs> */
+        var handlerIid = PInterface.Iid("pinterface({9de1c535-6ae1-11e0-84e1-18a905bcc53f};rc(Windows.ApplicationModel.Activation.BackgroundActivatedEventArgs;" +
+                                        PInterface.Sig(IID_IBackgroundActivatedEventArgs) + "))");
+        var h = Ccw.Get(new NativeDelegate(handlerIid, (_, args) => Raised(args)), handlerIid);
+        long token;
+        hr = ApplicationModel_Core_ICoreApplication2_Call.add_BackgroundActivated(core, h, &token);
+        Ccw.ComRelease(h);
+        Ccw.ComRelease(core);
+        Ccw.Log($"CoreApplication.BackgroundActivated {handlerIid} {hr:x8}, view dispatcher {(ViewDispatcher != IntPtr.Zero ? "kept" : "none")}");
+    }
+
+    /* CoreApplication.BackgroundActivated, on the thread that raises it: the application's OnBackgroundActivated on
+     * the view's thread, and wait until it has returned */
+    static void Raised(IntPtr args)
+    {
+        if (args == IntPtr.Zero) return;
+        Ccw.ComAddRef(args);
+        /* not disposed when delivered here: an activation queued for AppReady sets it later */
+        var done = new ManualResetEventSlim();
+        if (GetCurrentThreadId() == viewThread || ViewDispatcher == IntPtr.Zero)
+        {
+            Ccw.Log($"BackgroundActivated on {(ViewDispatcher == IntPtr.Zero ? "a process without a view dispatcher" : "the view's thread")}: delivered here");
+            Deliver(args, done);
+            return;
+        }
+        var action = Ccw.Get(new NativeAction(IID_DispatchedHandler, () => Deliver(args, done)), IID_DispatchedHandler);
+        IntPtr operation;
+        int hr = UI_Core_ICoreDispatcher_Call.RunAsync(ViewDispatcher, 0 /* Normal */, action, &operation);
+        Ccw.ComRelease(action);
+        if (hr < 0)
+        {
+            Ccw.Log($"BackgroundActivated: RunAsync failed {hr:x8}");
+            Ccw.ComRelease(args);
+            return;
+        }
+        Ccw.ComRelease(operation);
+        done.Wait();
+        done.Dispose();
+    }
+
+    /* on the view's thread */
+    static void Deliver(IntPtr args, ManualResetEventSlim done)
+    {
+        if (UI_Xaml_Application.Current == null)
+        {
+            lock (pending) pending.Enqueue((args, done));
+            if (hostStarted || runHost == null) return;   /* Launch delivers it once App exists */
+            /* the process was started for an app service: the view's Run never comes, so the Uno host starts here (it
+             * runs on this thread until the process ends; Launch constructs App and delivers what is pending) */
+            hostStarted = true;
+            StartedForBackground = true;
+            Ccw.Log("BackgroundActivated before a launch: the Uno host starts on the view's thread without a launch");
+            runHost();
+            return;
+        }
+        Call(args, done);
+    }
+
+    static void Call(IntPtr args, ManualResetEventSlim done)
+    {
+        try
+        {
+            var app = UI_Xaml_Application.Current!;
+            var overrides = Ccw.Get(app, Iids.UI_Xaml_IApplicationOverrides2);
+            int hr = UI_Xaml_IApplicationOverrides2_Call.OnBackgroundActivated(overrides, args);
+            Ccw.ComRelease(overrides);
+            Ccw.Log($"OnBackgroundActivated {hr:x8}");
+        }
+        catch (Exception e) { Ccw.Log($"OnBackgroundActivated failed: {e}"); }
+        finally
+        {
+            Ccw.ComRelease(args);
+            done.Set();
+        }
+    }
+
+    /* the view's Run has started the Uno host (a launch) */
+    public static void HostRunning() => hostStarted = true;
+
+    /* on the view's thread, once App exists (after OnLaunched, or instead of it in a process started for an app service) */
+    public static void AppReady()
+    {
+        while (true)
+        {
+            (IntPtr Args, ManualResetEventSlim Done) next;
+            lock (pending) { if (pending.Count == 0) return; next = pending.Dequeue(); }
+            Call(next.Args, next.Done);
+        }
+    }
+}

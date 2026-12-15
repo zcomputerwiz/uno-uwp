@@ -121,6 +121,8 @@ public sealed unsafe class FrameworkView : ShimObject, IApplicationModel_Core_IF
         int hr = ApplicationModel_Core_ICoreApplicationView_Call.add_Activated(view, h, &token);
         Ccw.ComRelease(h);
         Ccw.Log($"view Initialize: Activated handler {iid} {hr:x8}");
+        /* Application.OnBackgroundActivated: from CoreApplication.BackgroundActivated, on this thread */
+        BackgroundActivation.Hook(view, run);
         return 0;
     }
 
@@ -148,6 +150,7 @@ public sealed unsafe class FrameworkView : ShimObject, IApplicationModel_Core_IF
     int IApplicationModel_Core_IFrameworkView_Abi.Run()
     {
         Ccw.Log("view Run");
+        BackgroundActivation.HostRunning();
         run();
         return 0;
     }
@@ -724,9 +727,19 @@ public static unsafe class CoreWindowHost
      * which ends that loop; Uno's loop then finds its windows closed and returns. */
     public static void EnterCoreDispatcherLoop()
     {
-        if (FrameworkView.CoreWindow == IntPtr.Zero) return;
-        IntPtr found;
-        if (UI_Core_ICoreWindow_Call.get_Dispatcher(FrameworkView.CoreWindow, &found) < 0) found = IntPtr.Zero;
+        /* a process started for an app service has no CoreWindow of its own (no SetWindow): the view's dispatcher, which
+         * raises Suspending and Resuming and runs the next OnBackgroundActivated */
+        IntPtr found = IntPtr.Zero;
+        if (FrameworkView.CoreWindow != IntPtr.Zero)
+        {
+            if (UI_Core_ICoreWindow_Call.get_Dispatcher(FrameworkView.CoreWindow, &found) < 0) found = IntPtr.Zero;
+        }
+        else if (BackgroundActivation.StartedForBackground && BackgroundActivation.ViewDispatcher != IntPtr.Zero)
+        {
+            found = BackgroundActivation.ViewDispatcher;
+            Ccw.ComAddRef(found);
+        }
+        else return;
         var dispatcher = found;
         if (dispatcher == IntPtr.Zero)
         {

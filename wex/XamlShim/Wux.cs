@@ -319,6 +319,13 @@ public unsafe partial class UI_Xaml_Application_Factory
         if (app == null) { Ccw.Log("no Application was created"); return; }
         try { app.SetResources(XbfLoader.LoadApplicationResources()); }
         catch (Exception e) { Ccw.Log($"application resources failed: {e}"); app.SetResources(new Mux.ResourceDictionary()); }
+        if (BackgroundActivation.StartedForBackground)
+        {
+            /* started for an app service: no OnLaunched (as on Windows), the pending OnBackgroundActivated instead */
+            Ccw.Log("started for an app service: no launch");
+            BackgroundActivation.AppReady();
+            return;
+        }
         IntPtr a;
         if (FrameworkView.LaunchArgs == IntPtr.Zero ||
             Ccw.QueryInterface(FrameworkView.LaunchArgs, Iids.ApplicationModel_Activation_ILaunchActivatedEventArgs, out a) < 0)
@@ -328,6 +335,7 @@ public unsafe partial class UI_Xaml_Application_Factory
         Ccw.Log($"OnLaunched {hr:x8}");
         Ccw.ComRelease(a);
         Ccw.ComRelease(overrides);
+        BackgroundActivation.AppReady();   /* an app service opened while the application was starting */
     }
 
     int IUI_Xaml_IApplicationStatics_Abi.LoadComponent(IntPtr component, IntPtr uri) =>

@@ -35,6 +35,8 @@ Windows.Foundation.IUriRuntimeClass
 --interface
 Windows.ApplicationModel.Core.ICoreApplication
 --interface
+Windows.ApplicationModel.Core.ICoreApplication2
+--interface
 Windows.ApplicationModel.Core.IFrameworkViewSource
 --interface
 Windows.ApplicationModel.Core.IFrameworkView
