@@ -312,9 +312,25 @@ public unsafe partial class UI_Xaml_Application_Factory
      * launch arguments of the CoreApplication view (or a stand-in without one) */
     static void Launch(IntPtr callback)
     {
+        /* every way out settles the app service activations that came while App did not exist: delivered when App
+         * exists (after OnLaunched, or instead of it in a process started for an app service), failed when it does not;
+         * the thread that raised one waits for it, and the app service task with it */
+        try { LaunchApplication(callback); }
+        finally { BackgroundActivation.LaunchEnded(); }
+    }
+
+    static void LaunchApplication(IntPtr callback)
+    {
         CoreWindowHost.EnterCoreDispatcherLoop();   /* queued: runs once this launch has returned */
         int hr = UI_Xaml_ApplicationInitializationCallback_Call.Invoke(callback, IntPtr.Zero);
         Ccw.Log($"initialization callback {hr:x8}");
+        if (hr < 0 && UI_Xaml_Application.Current != null)
+        {
+            /* the callback failed after the composed Application was created (App's constructor threw once the base
+             * object existed): its outer object is gone, so it is no application to call */
+            Ccw.Log("the initialization callback failed: the Application it created is dropped");
+            UI_Xaml_Application.Current = null;
+        }
         var app = UI_Xaml_Application.Current;
         if (app == null) { Ccw.Log("no Application was created"); return; }
         try { app.SetResources(XbfLoader.LoadApplicationResources()); }
@@ -323,7 +339,6 @@ public unsafe partial class UI_Xaml_Application_Factory
         {
             /* started for an app service: no OnLaunched (as on Windows), the pending OnBackgroundActivated instead */
             Ccw.Log("started for an app service: no launch");
-            BackgroundActivation.AppReady();
             return;
         }
         IntPtr a;
@@ -335,7 +350,6 @@ public unsafe partial class UI_Xaml_Application_Factory
         Ccw.Log($"OnLaunched {hr:x8}");
         Ccw.ComRelease(a);
         Ccw.ComRelease(overrides);
-        BackgroundActivation.AppReady();   /* an app service opened while the application was starting */
     }
 
     int IUI_Xaml_IApplicationStatics_Abi.LoadComponent(IntPtr component, IntPtr uri) =>

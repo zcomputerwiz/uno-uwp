@@ -138,17 +138,62 @@ public static unsafe class BackgroundActivation
     {
         if (UI_Xaml_Application.Current == null)
         {
+            if (launchEnded)
+            {
+                /* the launch is over and made no App: nothing will ever take it */
+                Fail(args, done, "the application has no App");
+                return;
+            }
             lock (pending) pending.Enqueue((args, done));
-            if (hostStarted || runHost == null) return;   /* Launch delivers it once App exists */
+            if (hostStarted || runHost == null) return;   /* LaunchEnded settles it */
             /* the process was started for an app service: the view's Run never comes, so the Uno host starts here (it
-             * runs on this thread until the process ends; Launch constructs App and delivers what is pending) */
+             * runs on this thread until the process ends; Launch constructs App, LaunchEnded delivers what is pending).
+             *
+             * Deliberate nesting: this runs inside the view dispatcher's RunAsync callback, so the Uno host's loop (and
+             * the CoreDispatcher loop EnterCoreDispatcherLoop starts in it) pumps the view's dispatcher re-entrantly,
+             * which is what makes later activations, Suspending and Resuming arrive on this thread. It relies on Wine's
+             * CoreDispatcher (twinapi.appcore) allowing ProcessEvents inside one of its own callbacks; a dispatcher that
+             * refused nesting would break app services of XAML applications. */
             hostStarted = true;
             StartedForBackground = true;
             Ccw.Log("BackgroundActivated before a launch: the Uno host starts on the view's thread without a launch");
-            runHost();
+            try { runHost(); }
+            finally { LaunchEnded(); }   /* a host that failed before Launch: settle what waits */
             return;
         }
         Call(args, done);
+    }
+
+    static bool launchEnded;
+
+    /* Launch is over (every way out of it, App made or not), on the view's thread: deliver what is pending if App
+     * exists, fail it otherwise; later activations go straight to App or fail at once */
+    public static void LaunchEnded()
+    {
+        launchEnded = true;
+        if (UI_Xaml_Application.Current != null) { AppReady(); return; }
+        while (true)
+        {
+            (IntPtr Args, ManualResetEventSlim Done) next;
+            lock (pending) { if (pending.Count == 0) break; next = pending.Dequeue(); }
+            Fail(next.Args, next.Done, "no App was created");
+        }
+        if (StartedForBackground)
+        {
+            /* a process started for an app service whose App could not be created serves nothing: it ends, as on
+             * Windows (measured: the open fails with AppUnavailable and the process is gone) */
+            Ccw.Log("started for an app service without an App: the process ends");
+            ExitProcess(1);
+        }
+    }
+
+    [DllImport("kernel32.dll")] static extern void ExitProcess(uint code);
+
+    static void Fail(IntPtr args, ManualResetEventSlim done, string why)
+    {
+        Ccw.Log($"OnBackgroundActivated not called: {why}; the activation ends without a handler");
+        Ccw.ComRelease(args);
+        done.Set();
     }
 
     static void Call(IntPtr args, ManualResetEventSlim done)
