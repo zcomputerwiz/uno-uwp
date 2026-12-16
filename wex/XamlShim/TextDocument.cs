@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 WineExplorer contributors
+//
+// RichEditBox.TextDocument (Windows.UI.Text): Uno's Microsoft.UI.Text document, its ranges, selection and formats. The
+// document is a runtime class; the others are known by their interfaces only, so their shims here carry no class name.
+// MathML goes through ITextDocument4 (the Calculator's equation boxes), which Uno names GetMathML and SetMathML.
+using UnoText = Microsoft.UI.Text;
+
+namespace XamlShim.Abi;
+
+public unsafe partial class UI_Text_RichEditTextDocument
+{
+    UnoText.RichEditTextDocument Document => (UnoText.RichEditTextDocument)UnoObject!;
+
+    int IUI_Text_ITextDocument_Abi.GetText(uint options, IntPtr* value)
+    {
+        Document.GetText((UnoText.TextGetOptions)options, out var text);
+        *value = HString.Create(text ?? "");
+        return 0;
+    }
+
+    int IUI_Text_ITextDocument4_Abi.GetMath(IntPtr* value)
+    {
+        Document.GetMathML(out var math);
+        *value = HString.Create(math ?? "");
+        return 0;
+    }
+
+    int IUI_Text_ITextDocument4_Abi.SetMath(IntPtr value)
+    {
+        var math = HString.Read(value) ?? "";
+        try { Document.SetMathML(math); }
+        /* no MathML empties the document: Uno does that and then reports the text as invalid */
+        catch (ArgumentException) when (math.Length == 0 && Document.GetMathMode() == UnoText.RichEditMathMode.MathOnly) { }
+        return 0;
+    }
+}
+
+public unsafe class TextRangeShim : ShimObject, IUI_Text_ITextRange_Abi
+{
+    public override string RuntimeClassName => "";
+    UnoText.ITextRange Range => (UnoText.ITextRange)UnoObject!;
+
+    int IUI_Text_ITextRange_Abi.get_Character(char* result) { *result = Range.Character; return 0; }
+    int IUI_Text_ITextRange_Abi.put_Character(char value) { Range.Character = value; return 0; }
+    int IUI_Text_ITextRange_Abi.GetText(uint options, IntPtr* value)
+    {
+        Range.GetText((UnoText.TextGetOptions)options, out var text);
+        *value = HString.Create(text ?? "");
+        return 0;
+    }
+}
+
+public sealed class TextSelectionShim : TextRangeShim, IUI_Text_ITextSelection_Abi { }
+
+public sealed class TextCharacterFormatShim : ShimObject, IUI_Text_ITextCharacterFormat_Abi
+{
+    public override string RuntimeClassName => "";
+}
+
+public sealed class TextParagraphFormatShim : ShimObject, IUI_Text_ITextParagraphFormat_Abi
+{
+    public override string RuntimeClassName => "";
+}

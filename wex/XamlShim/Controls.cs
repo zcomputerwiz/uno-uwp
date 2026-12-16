@@ -32,6 +32,75 @@ public unsafe partial class UI_Xaml_Controls_ItemsControl
     }
 }
 
+/* Pivot.SelectedIndex and SelectedItem before the template is applied: Uno's Pivot looks the selection up among its header
+ * panel's children as soon as SelectedIndex is set, and throws from Items' methods (and from OnApplyTemplate) while there is
+ * no panel (the Calculator's docked panel, filled while its window is narrow). The selection is kept here and handed over
+ * once the panel exists. */
+public unsafe partial class UI_Xaml_Controls_Pivot
+{
+    static readonly System.Reflection.FieldInfo? headerPanel =
+        typeof(UnoControls.Pivot).GetField("_staticHeader", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+    int? pendingIndex;
+    bool waiting;
+
+    UnoControls.Pivot Pivot => (UnoControls.Pivot)UnoObject!;
+    bool HasHeaders => headerPanel == null || headerPanel.GetValue(Pivot) != null;
+
+    void Select(int index)
+    {
+        pendingIndex = index;
+        if (waiting) return;
+        waiting = true;
+        Pivot.LayoutUpdated += OnLayoutUpdated;
+    }
+
+    void OnLayoutUpdated(object? sender, object e)
+    {
+        if (!HasHeaders) return;
+        Pivot.LayoutUpdated -= OnLayoutUpdated;
+        waiting = false;
+        if (pendingIndex is not { } index) return;
+        pendingIndex = null;
+        if (index < Pivot.Items.Count) Pivot.SelectedIndex = index;
+    }
+
+    int IUI_Xaml_Controls_IPivot_Abi.get_SelectedIndex(int* result)
+    {
+        *result = pendingIndex ?? Pivot.SelectedIndex;
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_IPivot_Abi.put_SelectedIndex(int value)
+    {
+        if (HasHeaders) { pendingIndex = null; Pivot.SelectedIndex = value; }
+        else Select(value);
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_IPivot_Abi.get_SelectedItem(IntPtr* result)
+    {
+        *result = Boxing.Box(pendingIndex is { } index ? Pivot.Items.ElementAtOrDefault(index) : Pivot.SelectedItem);
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_IPivot_Abi.put_SelectedItem(IntPtr value)
+    {
+        var item = Boxing.Unbox(value);
+        if (HasHeaders) { pendingIndex = null; Pivot.SelectedItem = item; }
+        else if (Pivot.Items.IndexOf(item!) is >= 0 and var index) Select(index);
+        return 0;
+    }
+}
+
+/* DataTemplateSelector's own SelectTemplateCore methods, reached when the application overrides only one of them: none is
+ * chosen */
+public unsafe partial class UI_Xaml_Controls_DataTemplateSelector
+{
+    int IUI_Xaml_Controls_IDataTemplateSelectorOverrides_Abi.SelectTemplateCore(IntPtr item, IntPtr container, IntPtr* result) { *result = IntPtr.Zero; return 0; }
+    int IUI_Xaml_Controls_IDataTemplateSelectorOverrides2_Abi.SelectTemplateForItemCore(IntPtr item, IntPtr* result) { *result = IntPtr.Zero; return 0; }
+}
+
 /* MenuFlyout.Items: a MenuFlyoutItemBaseCollection, IVector<MenuFlyoutItemBase> over Uno's */
 public unsafe partial class UI_Xaml_Controls_MenuFlyout
 {

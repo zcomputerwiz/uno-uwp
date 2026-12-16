@@ -51,6 +51,12 @@ static class Shim
     {
         const string prefix = "Microsoft.UI.Xaml.";
         const string composition = "Microsoft.UI.Composition.";
+        /* the objects of Uno's text document (TextDocument.cs) */
+        if (t == typeof(Microsoft.UI.Text.RichEditTextDocument)) return typeof(UI_Text_RichEditTextDocument);
+        if (typeof(Microsoft.UI.Text.ITextSelection).IsAssignableFrom(t)) return typeof(TextSelectionShim);
+        if (typeof(Microsoft.UI.Text.ITextRange).IsAssignableFrom(t)) return typeof(TextRangeShim);
+        if (typeof(Microsoft.UI.Text.ITextCharacterFormat).IsAssignableFrom(t)) return typeof(TextCharacterFormatShim);
+        if (typeof(Microsoft.UI.Text.ITextParagraphFormat).IsAssignableFrom(t)) return typeof(TextParagraphFormatShim);
         for (; t != null; t = t.BaseType)
         {
             var name = t.FullName ?? "";

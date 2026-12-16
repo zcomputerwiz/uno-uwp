@@ -330,6 +330,16 @@ public static unsafe partial class XbfLoader
             property.Remove();
         }
 
+        /* the same check refuses a keyed enumeration value in a template (<Visibility x:Key="ColorRectangleVisibility">
+         * Collapsed</Visibility>): it is kept as its text, which Uno converts to the property's type where the resource is used */
+        foreach (var v in root.Descendants().Where(e => e.Name.Namespace == presentation && !e.HasElements && e.Attribute(X + "Key") != null &&
+                                                        e.Value.Trim().Length > 0 && UnoType(e.Name.LocalName) is { IsEnum: true } &&
+                                                        e.Ancestors().Any(a => a.Name.LocalName.EndsWith("Template", StringComparison.Ordinal))).ToList())
+        {
+            v.Name = X + "String";
+            v.Value = v.Value.Trim();
+        }
+
         /* in a template, Uno's reader checks the content before building it and refuses the text of a keyed
          * <Thickness x:Key="AppBarButtonInnerBorderMargin">5,5,5,5</Thickness> in an element's resources (which it would
          * build): the thickness is written by its sides, Left="5" Top="5" Right="5" Bottom="5" */
