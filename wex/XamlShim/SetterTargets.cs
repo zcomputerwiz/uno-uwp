@@ -74,9 +74,12 @@ public static class SetterTargets
         }
 
         /* after the build: the setters get the objects themselves */
-        public void Join()
+        /* root: the page itself, whose x:Name is no element of the content (the Calculator's Graphing page sets its own
+         * property: Target="Control.IsSmallState") */
+        public void Join(string? rootName, object? root)
         {
             int joined = 0;
+            if (!string.IsNullOrEmpty(rootName) && root is Mux.DependencyObject page) Objects.TryAdd(rootName, page);
             foreach (var (name, setter) in Setters)
             {
                 if (setter.Target is not { Target: null } path) continue;

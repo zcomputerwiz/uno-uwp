@@ -150,6 +150,9 @@ public unsafe partial class UI_Xaml_FrameworkElement
         {
             UI_Xaml_Markup_XamlMarkupHelper_Factory.Unloaded.Remove(element);
             element.Visibility = (Microsoft.UI.Xaml.Visibility)visibility;
+            /* on Windows this is a new element, enabled: the old one was disabled by its binding as the mode was left
+             * (the Calculator's keypad: IsEnabled and x:Load are both bound to IsStandard) */
+            (element as Microsoft.UI.Xaml.Controls.Control)?.ClearValue(Microsoft.UI.Xaml.Controls.Control.IsEnabledProperty);
             if (Ccw.Calls) Ccw.Log($"FindName: {element.GetType().Name} {(element as Microsoft.UI.Xaml.FrameworkElement)?.Name} loaded again, visibility {visibility}");
         }
         *result = Boxing.Box(found);

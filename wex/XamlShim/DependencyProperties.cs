@@ -597,7 +597,9 @@ public unsafe partial class UI_Xaml_DependencyObject
     int IUI_Xaml_IDependencyObject_Abi.SetValue(IntPtr dp, IntPtr value)
     {
         var p = DependencyProperties.Of(dp);
-        Do.SetValue(p.Uno, Values.ToUno(value, p.PropertyType));
+        var local = Values.ToUno(value, p.PropertyType);
+        LocalValues.Replace(Do, p.Uno);
+        Do.SetValue(p.Uno, local);
         return 0;
     }
 

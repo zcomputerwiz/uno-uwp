@@ -187,6 +187,7 @@ public static class Reflect
         if (Stored(shim, name, out var values)) { values[name] = value; return; }
         var (target, property) = Find(shim, name);
         var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        LocalValues.Replace(target, name);
         property.SetValue(target, StructConvert.ToUno(value, type));
     }
 
@@ -205,6 +206,7 @@ public static class Reflect
                                 : Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
         if (Ccw.Calls && name == "DataContext") Ccw.Log($"set {target.GetType().FullName} {(target as Microsoft.UI.Xaml.FrameworkElement)?.Name}.DataContext = {value?.GetType().FullName ?? "null"}");
         if (name == "DataContext" && value is NativeObject probed) NativeControls.Probe(probed.Pointer, "DataContext");
+        LocalValues.Replace(target, name);
         property.SetValue(target, value);
     }
 }

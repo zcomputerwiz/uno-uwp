@@ -100,7 +100,7 @@ public static unsafe partial class XbfLoader
             using (RootBinding.Begin(shim.UnoObject))
             {
                 built = (Mux.UIElement)Mux.Markup.XamlReader.Load(element.ToString());
-                setters.Join();
+                setters.Join(top.Attribute(X + "Name")?.Value, shim.UnoObject);
             }
         }
         finally { scope.Dispose(); }
