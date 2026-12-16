@@ -101,6 +101,21 @@ public unsafe partial class UI_Xaml_Controls_DataTemplateSelector
     int IUI_Xaml_Controls_IDataTemplateSelectorOverrides2_Abi.SelectTemplateForItemCore(IntPtr item, IntPtr* result) { *result = IntPtr.Zero; return 0; }
 }
 
+/* UIElement.KeyboardAccelerators: IVector<KeyboardAccelerator> over Uno's (the Calculator's graph adds its zoom keys) */
+public unsafe partial class UI_Xaml_UIElement
+{
+    VectorShim? accelerators;
+
+    int IUI_Xaml_IUIElement7_Abi.get_KeyboardAccelerators(IntPtr* result)
+    {
+        accelerators ??= new VectorShim(new AbiList<Mux.Input.KeyboardAccelerator>(((Mux.UIElement)UnoObject!).KeyboardAccelerators),
+                                        ("Windows.UI.Xaml.Input.KeyboardAccelerator", Iids.UI_Xaml_Input_IKeyboardAccelerator),
+                                        "Windows.Foundation.Collections.IVector`1<Windows.UI.Xaml.Input.KeyboardAccelerator>");
+        *result = Ccw.GetDefault(accelerators);
+        return 0;
+    }
+}
+
 /* MenuFlyout.Items: a MenuFlyoutItemBaseCollection, IVector<MenuFlyoutItemBase> over Uno's */
 public unsafe partial class UI_Xaml_Controls_MenuFlyout
 {

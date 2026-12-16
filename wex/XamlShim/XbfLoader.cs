@@ -84,6 +84,7 @@ public static unsafe partial class XbfLoader
             foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) element.SetAttributeValue(ns.Name, ns.Value);
             ResolveConditionalNamespaces(element);
             RelativeSourceBindings(element);
+            TemplateKeyFrames.Rewrite(element, shimNamespace);
             ClipBinding.Rewrite(element, shimNamespace);
             ShimClass.Rewrite(element, shimNamespace);
             MapPackageUris(element);
@@ -554,6 +555,7 @@ public static unsafe partial class XbfLoader
         ContentTemplateBindings(dict);
         BindingAttributes(dict);
         RelativeSourceBindings(dict);
+        TemplateKeyFrames.Rewrite(dict, shimNamespace);
         ClipBinding.Rewrite(dict, shimNamespace);
         ShimClass.Rewrite(dict, shimNamespace);
         MapPackageUris(dict);
