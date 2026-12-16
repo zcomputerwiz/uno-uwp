@@ -38,6 +38,7 @@ static unsafe class SelfTest
             TemplateSetterTargets();
             TemplateThemeResources();
             FocusOperations();
+            AccentColors();
         }
         catch (Exception e)
         {
@@ -46,6 +47,21 @@ static unsafe class SelfTest
         lines.Add($"{lines.Count - failures} ok, {failures} failed");
         File.WriteAllLines(file, lines);
         return failures;
+    }
+
+    /* the palette's colours are the application's accent resources, and a system brush made from one follows */
+    static void AccentColors()
+    {
+        var palette = new byte[32];
+        for (var i = 0; i < palette.Length; i++) palette[i] = (byte)(i * 7 + 1);
+        var d = SystemAccent.Resources(palette);
+        Check(d["SystemAccentColor"] is Windows.UI.Color { A: 255, R: 85, G: 92, B: 99 } &&
+            d["SystemAccentColorLight2"] is Windows.UI.Color { R: 29, G: 36, B: 43 }, "accent colours come from the palette");
+        var own = SystemAccent.Resources();
+        var app = Mux.Application.Current.Resources;
+        Check(SystemAccent.Names.All(n => app.TryGetValue(n, out var v) && Equals(v, own[n])), "the application's resources have the user's accent");
+        var brush = app["SystemControlHighlightAccentBrush"] as Mux.Media.SolidColorBrush;
+        Check(brush != null && Equals(brush.Color, own["SystemAccentColor"]), $"a system accent brush has it: {brush?.Color}");
     }
 
     static IntPtr SetterAbi(Mux.Setter setter, Guid iid)

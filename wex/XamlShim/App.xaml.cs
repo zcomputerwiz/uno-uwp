@@ -9,7 +9,7 @@ public partial class UnoHostApp : Microsoft.UI.Xaml.Application
     public static Action? Launched;
 
     /* UWP's default text font is Segoe UI, which only Windows has; Selawik (Microsoft, OFL-1.1, Assets/Fonts) is its
-     * metric-compatible open fallback */
+     * metric-compatible open fallback; selawk.ttf.manifest names the file of each weight */
     static UnoHostApp()
     {
         global::Uno.UI.FeatureConfiguration.Font.DefaultTextFontFamily = "ms-appx:///Assets/Fonts/selawk.ttf#Selawik";
@@ -18,6 +18,7 @@ public partial class UnoHostApp : Microsoft.UI.Xaml.Application
     public UnoHostApp()
     {
         this.InitializeComponent();
+        Resources.MergedDictionaries.Add(Abi.SystemAccent.Resources());
     }
 
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)

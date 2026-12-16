@@ -1,0 +1,9 @@
+{
+  "fonts": [
+    { "font_style": "normal", "font_weight": 300, "font_stretch": "Normal", "family_name": "ms-appx:///Assets/Fonts/selawkl.ttf" },
+    { "font_style": "normal", "font_weight": 350, "font_stretch": "Normal", "family_name": "ms-appx:///Assets/Fonts/selawksl.ttf" },
+    { "font_style": "normal", "font_weight": 400, "font_stretch": "Normal", "family_name": "ms-appx:///Assets/Fonts/selawk.ttf" },
+    { "font_style": "normal", "font_weight": 600, "font_stretch": "Normal", "family_name": "ms-appx:///Assets/Fonts/selawksb.ttf" },
+    { "font_style": "normal", "font_weight": 700, "font_stretch": "Normal", "family_name": "ms-appx:///Assets/Fonts/selawkb.ttf" }
+  ]
+}
