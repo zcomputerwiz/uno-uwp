@@ -94,8 +94,13 @@ public static unsafe partial class XbfLoader
             AliasResources(element);
             if (top.Attribute(X + "Name")?.Value is { Length: > 0 } rootName) RootBinding.Rewrite(element, rootName, shimNamespace);
             BindingAttributes(element);
+            SetterTargets.Rewrite(element, shimNamespace);
+            using (var setters = SetterTargets.Begin())
             using (RootBinding.Begin(shim.UnoObject))
+            {
                 built = (Mux.UIElement)Mux.Markup.XamlReader.Load(element.ToString());
+                setters.Join();
+            }
         }
         finally { scope.Dispose(); }
 

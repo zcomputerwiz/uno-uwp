@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 WineExplorer contributors
+//
+// <Setter Target="Name.Property"> of a compiled page's visual states. Uno resolves the name with FindName when the state
+// is entered, and FindName finds only elements of the visual tree: a setter of a row or column definition, or of a state
+// trigger, did nothing (the Calculator's Scientific and Programmer rows kept the height 0). On Windows every x:Name of the
+// page is a target. The setters and the objects they name are marked here, recorded as Uno's reader builds them, and
+// joined after the load. Those of a template belong to its own name scope and are left to Uno.
+using System.Xml.Linq;
+using Mux = Microsoft.UI.Xaml;
+
+namespace XamlShim.Abi;
+
+public static class SetterTargets
+{
+    static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+    [ThreadStatic] static Scope? current;
+
+    /* on an object a setter names: its x:Name */
+    public static Mux.DependencyProperty ObjectProperty { get; } = Mux.DependencyProperty.RegisterAttached(
+        "Object", typeof(string), typeof(SetterTargets), new Mux.PropertyMetadata(null, (o, e) =>
+        {
+            if (current != null && e.NewValue is string name) current.Objects.TryAdd(name, o);
+        }));
+
+    public static string? GetObject(Mux.DependencyObject o) => (string?)o.GetValue(ObjectProperty);
+
+    public static void SetObject(Mux.DependencyObject o, string? value) => o.SetValue(ObjectProperty, value);
+
+    /* on a setter: the name in its Target */
+    public static Mux.DependencyProperty TargetProperty { get; } = Mux.DependencyProperty.RegisterAttached(
+        "Target", typeof(string), typeof(SetterTargets), new Mux.PropertyMetadata(null, (o, e) =>
+        {
+            if (current != null && e.NewValue is string name && o is Mux.Setter setter) current.Setters.Add((name, setter));
+        }));
+
+    public static string? GetTarget(Mux.DependencyObject o) => (string?)o.GetValue(TargetProperty);
+
+    public static void SetTarget(Mux.DependencyObject o, string? value) => o.SetValue(TargetProperty, value);
+
+    static bool InTemplate(XElement e) => e.Ancestors().Any(a => a.Name.LocalName is "DataTemplate" or "ControlTemplate" or "ItemsPanelTemplate");
+
+    public static void Rewrite(XElement root, XNamespace shimNamespace)
+    {
+        var names = new HashSet<string>();
+        foreach (var setter in root.Descendants().Where(e => e.Name.LocalName == "Setter" && e.Parent?.Name.LocalName == "VisualState.Setters").ToList())
+        {
+            if (setter.Attribute("Target")?.Value is not { } target || target.StartsWith('{') || InTemplate(setter)) continue;
+            int dot = target.IndexOf('.');
+            if (dot <= 0) continue;
+            var name = target[..dot].Trim();
+            names.Add(name);
+            setter.SetAttributeValue(shimNamespace + "SetterTargets.Target", name);
+        }
+        if (names.Count == 0) return;
+        foreach (var e in root.DescendantsAndSelf().ToList())
+            if (e.Attribute(X + "Name")?.Value is { } n && names.Contains(n) && !InTemplate(e))
+                e.SetAttributeValue(shimNamespace + "SetterTargets.Object", n);
+    }
+
+    public static Scope Begin() => new(current);
+
+    public sealed class Scope : IDisposable
+    {
+        readonly Scope? previous;
+        internal readonly Dictionary<string, Mux.DependencyObject> Objects = new();
+        internal readonly List<(string Name, Mux.Setter Setter)> Setters = new();
+
+        internal Scope(Scope? previous)
+        {
+            this.previous = previous;
+            current = this;
+        }
+
+        /* after the build: the setters get the objects themselves */
+        public void Join()
+        {
+            int joined = 0;
+            foreach (var (name, setter) in Setters)
+            {
+                if (setter.Target is not { Target: null } path) continue;
+                if (Objects.TryGetValue(name, out var o)) { path.Target = o; joined++; }
+                else Ccw.Log($"visual state setter: {name} not found");
+            }
+            if (Ccw.Calls && Setters.Count > 0) Ccw.Log($"visual state setters: {joined} of {Setters.Count} joined to {Objects.Count} objects");
+        }
+
+        public void Dispose() => current = previous;
+    }
+}
