@@ -59,6 +59,23 @@ public static class SetterTargets
                 e.SetAttributeValue(shimNamespace + "SetterTargets.Object", n);
     }
 
+    /* an object whose Tag is the page's property: the setter's value is set on the page while the state is active. The
+     * application registers the property as its class is initialized, maybe after the load, so it is looked up on use. */
+    static Mux.DependencyObject PageProperty(Mux.DependencyObject page, string pageClass, string name)
+    {
+        var relay = new Mux.Controls.Border();
+        relay.RegisterPropertyChangedCallback(Mux.FrameworkElement.TagProperty, (_, _) =>
+        {
+            var dp = DependencyProperties.Registered.FirstOrDefault(r => r.Key.Name == name && NativeTypes.NativeName(r.Key.Owner) is { } owner &&
+                                                                         owner.Split(',')[0].Trim().Split('.').Last() == pageClass).Value;
+            if (dp == null || Shim.For(dp) is not UI_Xaml_DependencyProperty shim) { Ccw.Log($"visual state setter: {pageClass}.{name} not registered"); return; }
+            if (Ccw.Calls) Ccw.Log($"visual state setter: {pageClass}.{name} = {relay.Tag ?? "cleared"}");
+            if (relay.Tag is not { } value) page.ClearValue(dp);
+            else page.SetValue(dp, value is string text ? Mux.Markup.XamlBindingHelper.ConvertValue(shim.PropertyType, text) : value);
+        });
+        return relay;
+    }
+
     public static Scope Begin() => new(current);
 
     public sealed class Scope : IDisposable
@@ -76,14 +93,24 @@ public static class SetterTargets
         /* after the build: the setters get the objects themselves */
         /* root: the page itself, whose x:Name is no element of the content (the Calculator's Graphing page sets its own
          * property: Target="Control.IsSmallState") */
-        public void Join(string? rootName, object? root)
+        public void Join(string? rootName, object? root, string pageClass)
         {
             int joined = 0;
             if (!string.IsNullOrEmpty(rootName) && root is Mux.DependencyObject page) Objects.TryAdd(rootName, page);
             foreach (var (name, setter) in Setters)
             {
                 if (setter.Target is not { Target: null } path) continue;
-                if (Objects.TryGetValue(name, out var o)) { path.Target = o; joined++; }
+                if (Objects.TryGetValue(name, out var o))
+                {
+                    joined++;
+                    /* a property of the application's page class: Uno's object is a plain UserControl or Page without it */
+                    if (ReferenceEquals(o, root) && path.Path?.Path is { } own && !own.StartsWith('(') && RootBinding.PropertyOf(o.GetType(), own) == null)
+                    {
+                        path.Target = PageProperty(o, pageClass, own);
+                        path.Path = new Mux.PropertyPath("Tag");
+                    }
+                    else path.Target = o;
+                }
                 else Ccw.Log($"visual state setter: {name} not found");
             }
             if (Ccw.Calls && Setters.Count > 0) Ccw.Log($"visual state setters: {joined} of {Setters.Count} joined to {Objects.Count} objects");

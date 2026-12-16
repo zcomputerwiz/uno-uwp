@@ -100,7 +100,8 @@ public static unsafe partial class XbfLoader
             using (RootBinding.Begin(shim.UnoObject))
             {
                 built = (Mux.UIElement)Mux.Markup.XamlReader.Load(element.ToString());
-                setters.Join(top.Attribute(X + "Name")?.Value, shim.UnoObject);
+                setters.Join(top.Attribute(X + "Name")?.Value, shim.UnoObject,
+                             (top.Attribute(X + "Class")?.Value ?? Path.GetFileNameWithoutExtension(relative)).Split('.').Last());
             }
         }
         finally { scope.Dispose(); }
@@ -179,6 +180,8 @@ public static unsafe partial class XbfLoader
         /* x:Name of the root (NumberPad's ControlRoot): the content refers to it ({Binding ElementName=ControlRoot}) */
         if (top.Attribute(X + "Name")?.Value is { Length: > 0 } rootName && target is Mux.FrameworkElement named && string.IsNullOrEmpty(named.Name))
             named.Name = rootName;
+        if (top.Attributes().Any(a => a.Name.LocalName == MicaFallback.Attribute && string.Equals(a.Value.Trim(), "True", StringComparison.OrdinalIgnoreCase)))
+            MicaFallback.Apply(target);
         foreach (var a in top.Attributes().Where(a => !a.IsNamespaceDeclaration && a.Name.Namespace == XNamespace.None))
         {
             var name = a.Name.LocalName;
