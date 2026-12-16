@@ -439,6 +439,10 @@ public unsafe partial class UI_Xaml_Style
 public unsafe partial class UI_Xaml_Data_PropertyChangedEventArgs
 {
     public string PropertyName { get; init; } = "";
+
+    /* the generated body asks the Uno object, which this class has not: every name read as empty, which a binding takes
+     * for "all properties" and a handler comparing names ignores */
+    int IUI_Xaml_Data_IPropertyChangedEventArgs_Abi.get_PropertyName(IntPtr* result) { *result = HString.Create(PropertyName); return 0; }
 }
 
 public unsafe partial class UI_Xaml_Data_PropertyChangedEventArgs_Factory
