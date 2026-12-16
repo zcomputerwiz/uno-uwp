@@ -35,6 +35,9 @@ public static partial class TemplateKeyFrames
 
     public static void SetPath(Mux.DependencyObject o, string? value) => o.SetValue(PathProperty, value);
 
+    /* the control whose template is being read */
+    internal static Mux.DependencyObject? Current => current != null && current.TryGetTarget(out var parent) ? parent : null;
+
     static int failures;
 
     static void OnRoot(Mux.DependencyObject o, Mux.DependencyPropertyChangedEventArgs e)
@@ -53,7 +56,7 @@ public static partial class TemplateKeyFrames
     }
 
     [GeneratedRegex(@"^\{\s*Binding\s+(?:Path\s*=\s*)?([A-Za-z_][\w.]*)\s*,\s*RelativeSource\s*=\s*\{\s*RelativeSource\s+(?:Mode\s*=\s*)?TemplatedParent\s*\}\s*\}$")]
-    private static partial Regex TemplatedParentBinding();
+    internal static partial Regex TemplatedParentBinding();
 
     /* after XbfLoader.RelativeSourceBindings, which writes the bindings in this form */
     public static void Rewrite(XElement root, XNamespace shimNamespace)

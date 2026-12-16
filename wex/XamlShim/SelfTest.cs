@@ -36,6 +36,7 @@ static unsafe class SelfTest
             TypedMathematics();
             TypedMathematicsColor();
             TemplateSetterTargets();
+            TemplateThemeResources();
         }
         catch (Exception e)
         {
@@ -344,6 +345,120 @@ static unsafe class SelfTest
         Mux.VisualStateManager.GoToState(control, "Off", false);
         Check(X() == 0 && Y() == 0 && border.Background.Opacity == 1 && knob.Opacity == 1,
               $"and back: {X()} {Y()} {border.Background.Opacity} {knob.Opacity}");
+    }
+
+    /* theme dictionaries inside a template, and brushes there whose colour is bound to the templated parent (the rows of
+     * the Calculator's equation list) */
+    static void TemplateThemeResources()
+    {
+        const string xaml = """
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ContentControl">
+                <Grid>
+                    <Grid.Resources>
+                        <ResourceDictionary>
+                            <ResourceDictionary.ThemeDictionaries>
+                                <ResourceDictionary x:Key="Default">
+                                    <x:String x:Key="WexRowVisibility">Collapsed</x:String>
+                                    <SolidColorBrush x:Key="WexRowPlain" Color="#FF102030"/>
+                                    <SolidColorBrush x:Key="WexRowBound" Color="{Binding BorderBrush.Color, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                    <StaticResource x:Key="WexRowUnused" ResourceKey="TextControlBorderBrush"/>
+                                </ResourceDictionary>
+                                <ResourceDictionary x:Key="Light">
+                                    <x:String x:Key="WexRowVisibility">Collapsed</x:String>
+                                    <SolidColorBrush x:Key="WexRowPlain" Color="#FF102030"/>
+                                    <SolidColorBrush x:Key="WexRowBound" Color="{Binding BorderBrush.Color, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                </ResourceDictionary>
+                                <ResourceDictionary x:Key="HighContrast">
+                                    <x:String x:Key="WexRowVisibility">Visible</x:String>
+                                    <SolidColorBrush x:Key="WexRowPlain" Color="#FF405060"/>
+                                    <SolidColorBrush x:Key="WexRowBound" Color="#FF405060"/>
+                                </ResourceDictionary>
+                            </ResourceDictionary.ThemeDictionaries>
+                        </ResourceDictionary>
+                    </Grid.Resources>
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="States">
+                            <VisualState x:Name="Off"/>
+                            <VisualState x:Name="On">
+                                <VisualState.Setters>
+                                    <Setter Target="SetPlain.Background" Value="{ThemeResource WexRowPlain}"/>
+                                    <Setter Target="SetBound.Background" Value="{ThemeResource WexRowBound}"/>
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <Border Visibility="{ThemeResource WexRowVisibility}"/>
+                    <Border Background="{ThemeResource WexRowPlain}"/>
+                    <Border Background="{ThemeResource WexRowBound}"/>
+                    <Border x:Name="SetPlain">
+                        <Border.Resources>
+                            <ResourceDictionary>
+                                <ResourceDictionary.ThemeDictionaries>
+                                    <ResourceDictionary x:Key="Default"><StaticResource x:Key="WexRowAlias" ResourceKey="WexRowPlain"/></ResourceDictionary>
+                                    <ResourceDictionary x:Key="Light"><StaticResource x:Key="WexRowAlias" ResourceKey="WexRowPlain"/></ResourceDictionary>
+                                </ResourceDictionary.ThemeDictionaries>
+                            </ResourceDictionary>
+                        </Border.Resources>
+                        <Border Background="{ThemeResource WexRowAlias}"/>
+                    </Border>
+                    <Border x:Name="SetBound"/>
+                    <ToggleButton>
+                        <ToggleButton.Resources>
+                            <ResourceDictionary>
+                                <ResourceDictionary.ThemeDictionaries>
+                                    <ResourceDictionary x:Key="Default">
+                                        <SolidColorBrush x:Key="ToggleButtonBackground" Color="{Binding BorderBrush.Color, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                    </ResourceDictionary>
+                                    <ResourceDictionary x:Key="Light">
+                                        <SolidColorBrush x:Key="ToggleButtonBackground" Color="{Binding BorderBrush.Color, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                    </ResourceDictionary>
+                                </ResourceDictionary.ThemeDictionaries>
+                            </ResourceDictionary>
+                        </ToggleButton.Resources>
+                        <ToggleButton.Style>
+                            <Style TargetType="ToggleButton"><Setter Property="Background" Value="{ThemeResource ToggleButtonBackground}"/></Style>
+                        </ToggleButton.Style>
+                    </ToggleButton>
+                </Grid>
+            </ControlTemplate>
+            """;
+        var element = System.Xml.Linq.XElement.Parse(xaml);
+        TemplateBrushes.Rewrite(element, XbfLoader.shimNamespace);
+        XbfLoader.AliasResources(element);
+        var template = (Mux.Controls.ControlTemplate)Mux.Markup.XamlReader.Load(element.ToString());
+        var host = new Mux.Controls.Grid();
+        Mux.Controls.Grid? Build(Windows.UI.Color color, out Mux.Controls.ContentControl control)
+        {
+            control = new Mux.Controls.ContentControl { BorderBrush = new Mux.Media.SolidColorBrush(color), Template = template };
+            host.Children.Add(control);
+            control.ApplyTemplate();
+            control.UpdateLayout();
+            return Mux.Media.VisualTreeHelper.GetChildrenCount(control) > 0 ? Mux.Media.VisualTreeHelper.GetChild(control, 0) as Mux.Controls.Grid : null;
+        }
+        static string Color(Mux.UIElement e) =>
+            ((e is Mux.Controls.Border b ? b.Background : ((Mux.Controls.Control)e).Background) as Mux.Media.SolidColorBrush)?.Color is { } c ? $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}" : "none";
+        var red = Windows.UI.Color.FromArgb(255, 200, 10, 20);
+        var blue = Windows.UI.Color.FromArgb(255, 10, 20, 200);
+        var first = Build(red, out var one);
+        var second = Build(blue, out var two);
+        Check(first != null && second != null, "the row templates are built");
+        if (first == null || second == null) return;
+        Mux.VisualStateManager.GoToState(one, "On", false);
+        Mux.VisualStateManager.GoToState(two, "On", false);
+        Check(first.Children[0].Visibility == Mux.Visibility.Collapsed, $"a template's theme resource: {first.Children[0].Visibility}");
+        Check(Color(first.Children[1]) == "#FF102030", $"a template's theme brush: {Color(first.Children[1])}");
+        Check(Color(first.Children[3]) == "#FF102030", $"a template's theme brush in a setter: {Color(first.Children[3])}");
+        var aliased = ((Mux.Controls.Border)first.Children[3]).Child;
+        Check(Color(aliased) == "#FF102030", $"an alias of a brush of an outer dictionary of the template: {Color(aliased)}");
+        foreach (var (i, what) in new[] { (2, "attribute"), (4, "state setter"), (5, "style setter") })
+        {
+            Check(Color(first.Children[i]) == "#FFC80A14", $"a brush bound to the templated parent, {what}: {Color(first.Children[i])}");
+            Check(Color(second.Children[i]) == "#FF0A14C8", $"and in a second control: {Color(second.Children[i])}");
+        }
+        one.BorderBrush = new Mux.Media.SolidColorBrush(blue);
+        Check(Color(first.Children[2]) == "#FF0A14C8", $"the bound brush follows: {Color(first.Children[2])}");
+        host.Children.Remove(one);
+        host.Children.Remove(two);
     }
 
     static void TypedMathematics()

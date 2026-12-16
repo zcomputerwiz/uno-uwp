@@ -85,6 +85,7 @@ public static unsafe partial class XbfLoader
             ResolveConditionalNamespaces(element);
             RelativeSourceBindings(element);
             TemplateKeyFrames.Rewrite(element, shimNamespace);
+            TemplateBrushes.Rewrite(element, shimNamespace);
             ClipBinding.Rewrite(element, shimNamespace);
             ShimClass.Rewrite(element, shimNamespace);
             MapPackageUris(element);
@@ -559,6 +560,7 @@ public static unsafe partial class XbfLoader
         BindingAttributes(dict);
         RelativeSourceBindings(dict);
         TemplateKeyFrames.Rewrite(dict, shimNamespace);
+        TemplateBrushes.Rewrite(dict, shimNamespace);
         ClipBinding.Rewrite(dict, shimNamespace);
         ShimClass.Rewrite(dict, shimNamespace);
         MapPackageUris(dict);
@@ -577,6 +579,8 @@ public static unsafe partial class XbfLoader
         /* an entry loaded alone gets them too (the stand-in controls' wexstandin prefix is declared on each style) */
         namespaces = dict.Attributes().Where(a => a.IsNamespaceDeclaration).ToList();
         var deferred = TakeDeferred(dict);
+        /* what is left is inside the templates: without it Uno drops the whole dictionary that has an alias */
+        AliasResources(dict);
         try
         {
             var whole = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(dict.ToString());
@@ -1013,12 +1017,38 @@ public static unsafe partial class XbfLoader
 
     /* <StaticResource x:Key ResourceKey/> in the resources of an element inside the content (Uno's reader has no type
      * StaticResource): a ResourceAlias markup extension, whose value is the resource it names */
-    static readonly XNamespace shimNamespace = "using:" + typeof(ResourceAlias).Namespace;
+    internal static readonly XNamespace shimNamespace = "using:" + typeof(ResourceAlias).Namespace;
+
+    /* the resource an alias names, if an element around it has it in its own resources (those of the same theme first):
+     * the application's resources do not have it, so ResourceAlias would not find it */
+    static XElement? AliasTarget(XElement alias)
+    {
+        var key = alias.Attribute("ResourceKey")!.Value;
+        var theme = alias.Ancestors().FirstOrDefault(a => a.Parent?.Name.LocalName == "ResourceDictionary.ThemeDictionaries")?.Attribute(X + "Key")?.Value;
+        bool Names(XElement e) => e != alias && e.Attribute(X + "Key")?.Value == key;
+        foreach (var resources in alias.Ancestors().SelectMany(a => a.Elements()).Where(e => e.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal)))
+        {
+            var dictionary = resources.Elements().FirstOrDefault(e => e.Name.LocalName == "ResourceDictionary") ?? resources;
+            var themed = dictionary.Elements().Where(e => e.Name.LocalName == "ResourceDictionary.ThemeDictionaries").Elements()
+                                   .FirstOrDefault(t => theme != null && t.Attribute(X + "Key")?.Value == theme);
+            if ((themed?.Elements().FirstOrDefault(Names) ?? dictionary.Elements().FirstOrDefault(Names)) is { } found) return found;
+        }
+        return null;
+    }
 
     internal static void AliasResources(XElement root)
     {
         foreach (var e in root.Descendants().Where(e => e.Name.LocalName == "StaticResource" && e.Attribute("ResourceKey") != null).ToList())
         {
+            var target = AliasTarget(e);
+            for (int i = 0; i < 8 && target?.Name.LocalName == "StaticResource" && target.Attribute("ResourceKey") != null; i++) target = AliasTarget(target);
+            if (target != null && target.Name.LocalName is not ("StaticResource" or nameof(ResourceAlias)))
+            {
+                var copy = new XElement(target);
+                copy.SetAttributeValue(X + "Key", e.Attribute(X + "Key")?.Value);
+                e.ReplaceWith(copy);
+                continue;
+            }
             e.Name = shimNamespace + nameof(ResourceAlias);
             /* a markup extension that is the only content of <Grid.Resources> is taken by Uno's reader as the value of
              * the property (Resources set to the resource, or to null): the entries go into an explicit dictionary */
