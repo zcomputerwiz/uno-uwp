@@ -33,6 +33,7 @@ static unsafe class SelfTest
             LargeSurfaceBrush();
             PanelSwapChain();
             TextDocumentObjects();
+            TypedMathematics();
         }
         catch (Exception e)
         {
@@ -174,6 +175,131 @@ static unsafe class SelfTest
         }
         hr = UI_Text_ITextRange_Call.get_ParagraphFormat(range, &paragraph);
         Check(hr == 0 && Ccw.QueryInterface(paragraph, Iids.UI_Text_ITextParagraphFormat, out _) == 0, $"its paragraph format: {hr:x8}");
+    }
+
+    /* typed into a mathematics document, and the MathML Windows 11 gives for it (without the mml: prefix and the root) */
+    static readonly (string Typed, string MathML)[] mathematics =
+    [
+        ("√(x)", "<msqrt><mi>x</mi></msqrt>"),
+        ("√(xy)", "<msqrt><mrow><mi>x</mi><mi>y</mi></mrow></msqrt>"),
+        ("√(xy^2)", "<msqrt><mrow><mi>x</mi><msup><mi>y</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(2xy)", "<msqrt><mrow><mn>2</mn><mi>x</mi><mi>y</mi></mrow></msqrt>"),
+        ("√(x^ab)", "<msqrt><mrow><msup><mi>x</mi><mrow><mi>a</mi><mi>b</mi></mrow></msup></mrow></msqrt>"),
+        ("√(x^2x)", "<msqrt><mrow><msup><mi>x</mi><mrow><mn>2</mn><mi>x</mi></mrow></msup></mrow></msqrt>"),
+        ("√(x^2)", "<msqrt><mrow><msup><mi>x</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(sin(x))", "<msqrt><mrow><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(sin x)", "<msqrt><mrow><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mi>x</mi></mrow></mrow></msqrt>"),
+        ("√(sinx)", "<msqrt><mrow><mi>s</mi><mi>i</mi><mi>n</mi><mi>x</mi></mrow></msqrt>"),
+        ("√(xsin(x))", "<msqrt><mrow><mi>x</mi><mi>s</mi><mi>i</mi><mi>n</mi><mfenced><mi>x</mi></mfenced></mrow></msqrt>"),
+        ("√(log(x))", "<msqrt><mrow><mrow><mrow><mi>log</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(abs(x))", "<msqrt><mrow><mi>a</mi><mi>b</mi><mi>s</mi><mfenced><mi>x</mi></mfenced></mrow></msqrt>"),
+        ("√(12.5x)", "<msqrt><mrow><mn>12</mn><mo>.</mo><mn>5</mn><mi>x</mi></mrow></msqrt>"),
+        ("√(x^2.5)", "<msqrt><mrow><msup><mi>x</mi><mrow><mn>2</mn><mo>.</mo><mn>5</mn></mrow></msup></mrow></msqrt>"),
+        ("√(theta)", "<msqrt><mrow><mi>t</mi><mi>h</mi><mi>e</mi><mi>t</mi><mi>a</mi></mrow></msqrt>"),
+        ("√(h^2)", "<msqrt><mrow><msup><mi>h</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(X^2)", "<msqrt><mrow><msup><mi>X</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(a/b)", "<msqrt><mrow><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow></msqrt>"),
+        ("√(ab/cd)", "<msqrt><mrow><mfrac><mrow><mi>a</mi><mi>b</mi></mrow><mrow><mi>c</mi><mi>d</mi></mrow></mfrac></mrow></msqrt>"),
+        ("√(y=x^2+1)", "<msqrt><mrow><mi>y</mi><mo>=</mo><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(√xy)", "<msqrt><mrow><msqrt><mrow><mi>x</mi><mi>y</mi></mrow></msqrt></mrow></msqrt>"),
+        ("√(|x|)", "<msqrt><mrow><mfenced open=\"|\" close=\"|\"><mi>x</mi></mfenced></mrow></msqrt>"),
+        ("√(cosh(x))", "<msqrt><mrow><mrow><mrow><mi>cosh</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(x^sin(x))", "<msqrt><mrow><msup><mi>x</mi><mrow><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msup></mrow></msqrt>"),
+        ("√(sin(x)/x)", "<msqrt><mrow><mfrac><mrow><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow><mi>x</mi></mfrac></mrow></msqrt>"),
+        ("√(2sin(x)cos(x))", "<msqrt><mrow><mn>2</mn><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow><mrow><mrow><mi>cos</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(sin^-1 (x))", "<msqrt><mrow><mrow><mrow><msup><mrow><mi>sin</mi></mrow><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msup></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(x+1)", "<msqrt><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(x^2+1)", "<msqrt><mrow><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(2x^2)", "<msqrt><mrow><mn>2</mn><msup><mi>x</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(2x+1)", "<msqrt><mrow><mn>2</mn><mi>x</mi><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(x*2)", "<msqrt><mrow><mi>x</mi><mo>&#x2217;</mo><mn>2</mn></mrow></msqrt>"),
+        ("√(x-1)", "<msqrt><mrow><mi>x</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(-x)", "<msqrt><mrow><mo>&#x2212;</mo><mi>x</mi></mrow></msqrt>"),
+        ("√(-x^2)", "<msqrt><mrow><mo>&#x2212;</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(x^2y)", "<msqrt><mrow><msup><mi>x</mi><mrow><mn>2</mn><mi>y</mi></mrow></msup></mrow></msqrt>"),
+        ("√(x^10y)", "<msqrt><mrow><msup><mi>x</mi><mrow><mn>10</mn><mi>y</mi></mrow></msup></mrow></msqrt>"),
+        ("√(x^2a)", "<msqrt><mrow><msup><mi>x</mi><mrow><mn>2</mn><mi>a</mi></mrow></msup></mrow></msqrt>"),
+        ("√(x^-x)", "<msqrt><mrow><msup><mi>x</mi><mrow><mo>&#x2212;</mo><mi>x</mi></mrow></msup></mrow></msqrt>"),
+        ("√(x^+1)", "<msqrt><mrow><msup><mi>x</mi><mrow><mo>+</mo><mn>1</mn></mrow></msup></mrow></msqrt>"),
+        ("√(1/x+2)", "<msqrt><mrow><mfrac><mn>1</mn><mi>x</mi></mfrac><mo>+</mo><mn>2</mn></mrow></msqrt>"),
+        ("√(2+1/x)", "<msqrt><mrow><mn>2</mn><mo>+</mo><mfrac><mn>1</mn><mi>x</mi></mfrac></mrow></msqrt>"),
+        ("√(2x/3y)", "<msqrt><mrow><mfrac><mrow><mn>2</mn><mi>x</mi></mrow><mrow><mn>3</mn><mi>y</mi></mrow></mfrac></mrow></msqrt>"),
+        ("√(2(x+1)/3)", "<msqrt><mrow><mfrac><mrow><mn>2</mn><mfenced><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></mfenced></mrow><mn>3</mn></mfrac></mrow></msqrt>"),
+        ("√((x+1)(x-1)/2)", "<msqrt><mrow><mfrac><mrow><mfenced><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></mfenced><mfenced><mrow><mi>x</mi><mo>&#x2212;</mo><mn>1</mn></mrow></mfenced></mrow><mn>2</mn></mfrac></mrow></msqrt>"),
+        ("√(1/2/3)", "<msqrt><mrow><mfrac><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow><mn>3</mn></mfrac></mrow></msqrt>"),
+        ("√(x/2^3)", "<msqrt><mrow><mfrac><mi>x</mi><mrow><msup><mn>2</mn><mn>3</mn></msup></mrow></mfrac></mrow></msqrt>"),
+        ("√(1/-x)", "<msqrt><mrow><mfrac><mn>1</mn><mrow><mo>&#x2212;</mo><mi>x</mi></mrow></mfrac></mrow></msqrt>"),
+        ("√(y=x^2)", "<msqrt><mrow><mi>y</mi><mo>=</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(y=2x+1)", "<msqrt><mrow><mi>y</mi><mo>=</mo><mn>2</mn><mi>x</mi><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(x>2)", "<msqrt><mrow><mi>x</mi><mo>&#x3E;</mo><mn>2</mn></mrow></msqrt>"),
+        ("√(x<2)", "<msqrt><mrow><mi>x</mi><mo>&#x3C;</mo><mn>2</mn></mrow></msqrt>"),
+        ("√(x>=2)", "<msqrt><mrow><mi>x</mi><mo>&#x3E;</mo><mo>=</mo><mn>2</mn></mrow></msqrt>"),
+        ("√(x<=2)", "<msqrt><mrow><mi>x</mi><mo>&#x3C;</mo><mo>=</mo><mn>2</mn></mrow></msqrt>"),
+        ("√(y=1/x)", "<msqrt><mrow><mi>y</mi><mo>=</mo><mfrac><mn>1</mn><mi>x</mi></mfrac></mrow></msqrt>"),
+        ("√(2(x+1))", "<msqrt><mrow><mn>2</mn><mfenced><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></mfenced></mrow></msqrt>"),
+        ("√((x))", "<msqrt><mrow><mfenced><mi>x</mi></mfenced></mrow></msqrt>"),
+        ("√((x+1)^2+3)", "<msqrt><mrow><msup><mrow><mfenced><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></mfenced></mrow><mn>2</mn></msup><mo>+</mo><mn>3</mn></mrow></msqrt>"),
+        ("√(x_1^2)", "<msqrt><mrow><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup></mrow></msqrt>"),
+        ("√(x^2_1)", "<msqrt><mrow><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup></mrow></msqrt>"),
+        ("√(|x-1|)", "<msqrt><mrow><mfenced open=\"|\" close=\"|\"><mrow><mi>x</mi><mo>&#x2212;</mo><mn>1</mn></mrow></mfenced></mrow></msqrt>"),
+        ("√(|x|+1)", "<msqrt><mrow><mfenced open=\"|\" close=\"|\"><mi>x</mi></mfenced><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(√(x)+1)", "<msqrt><mrow><msqrt><mi>x</mi></msqrt><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(√(x+1)^2)", "<msqrt><mrow><msqrt><mrow><msup><mrow><mfenced><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></mfenced></mrow><mn>2</mn></msup></mrow></msqrt></mrow></msqrt>"),
+        ("√(√x+1)", "<msqrt><mrow><msqrt><mi>x</mi></msqrt><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(3√x)", "<msqrt><mrow><mn>3</mn><msqrt><mi>x</mi></msqrt></mrow></msqrt>"),
+        ("√(πx)", "<msqrt><mrow><mi>&#x3C0;</mi><mi>x</mi></mrow></msqrt>"),
+        ("√(2π)", "<msqrt><mrow><mn>2</mn><mi>&#x3C0;</mi></mrow></msqrt>"),
+        ("√(e^x+1)", "<msqrt><mrow><msup><mi>e</mi><mi>x</mi></msup><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(e^(2x))", "<msqrt><mrow><msup><mi>e</mi><mrow><mn>2</mn><mi>x</mi></mrow></msup></mrow></msqrt>"),
+        ("√(x!)", "<msqrt><mrow><mi>x</mi><mo>!</mo></mrow></msqrt>"),
+        ("√(x×2)", "<msqrt><mrow><mi>x</mi><mo>&#xD7;</mo><mn>2</mn></mrow></msqrt>"),
+        ("√(x÷2)", "<msqrt><mrow><mi>x</mi><mi>&#xF7;</mi><mn>2</mn></mrow></msqrt>"),
+        ("√(x^)", "<msqrt><mrow><msup><mi>x</mi><mrow/></msup></mrow></msqrt>"),
+        ("√(x+)", "<msqrt><mrow><mi>x</mi><mo>+</mo></mrow></msqrt>"),
+        ("√(1/)", "<msqrt><mrow><mfrac><mn>1</mn><mrow/></mfrac></mrow></msqrt>"),
+        ("√([x])", "<msqrt><mrow><mfenced open=\"[\" close=\"]\"><mi>x</mi></mfenced></mrow></msqrt>"),
+        ("√({x})", "<msqrt><mrow><mfenced open=\"{\" close=\"}\"><mi>x</mi></mfenced></mrow></msqrt>"),
+        ("√(x,y)", "<msqrt><mrow><mi>x</mi><mo>,</mo><mi>y</mi></mrow></msqrt>"),
+        ("√(x^(1/2))", "<msqrt><mrow><msup><mi>x</mi><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow></msup></mrow></msqrt>"),
+        ("√(x^(-1))", "<msqrt><mrow><msup><mi>x</mi><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msup></mrow></msqrt>"),
+        ("√(((x+1))^2)", "<msqrt><mrow><msup><mrow><mfenced><mrow><mfenced><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></mfenced></mrow></mfenced></mrow><mn>2</mn></msup></mrow></msqrt>"),
+        ("√((x+1)/2+3)", "<msqrt><mrow><mfrac><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mn>2</mn></mfrac><mo>+</mo><mn>3</mn></mrow></msqrt>"),
+        ("√(1,000)", "<msqrt><mrow><mn>1</mn><mo>,</mo><mn>000</mn></mrow></msqrt>"),
+        ("√(x^2=y)", "<msqrt><mrow><msup><mi>x</mi><mn>2</mn></msup><mo>=</mo><mi>y</mi></mrow></msqrt>"),
+        ("√(x²)", "<msqrt><mrow><msup><mi>x</mi><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(−x)", "<msqrt><mrow><mo>&#x2212;</mo><mi>x</mi></mrow></msqrt>"),
+        ("√(x^−2)", "<msqrt><mrow><msup><mi>x</mi><mrow><mo>&#x2212;</mo><mn>2</mn></mrow></msup></mrow></msqrt>"),
+        ("√(2sin(x)+1)", "<msqrt><mrow><mn>2</mn><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow><mo>+</mo><mn>1</mn></mrow></msqrt>"),
+        ("√(sin(x)^2)", "<msqrt><mrow><msup><mrow><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow><mn>2</mn></msup></mrow></msqrt>"),
+        ("√(sin^2 (x))", "<msqrt><mrow><mrow><mrow><msup><mrow><mi>sin</mi></mrow><mn>2</mn></msup></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(sin 2x)", "<msqrt><mrow><mrow><mrow><mi>sin</mi></mrow><mo>&#x2061;</mo><mrow><mn>2</mn><mi>x</mi></mrow></mrow></mrow></msqrt>"),
+        ("√(cos(2x+1)/2)", "<msqrt><mrow><mfrac><mrow><mrow><mrow><mi>cos</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mrow><mn>2</mn><mi>x</mi><mo>+</mo><mn>1</mn></mrow></mfenced></mrow></mrow></mrow><mn>2</mn></mfrac></mrow></msqrt>"),
+        ("√(ln(x))", "<msqrt><mrow><mrow><mrow><mi>ln</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(tan(x)+cos(x))", "<msqrt><mrow><mrow><mrow><mi>tan</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow><mo>+</mo><mrow><mrow><mi>cos</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+        ("√(asin(x))", "<msqrt><mrow><mrow><mrow><mi>asin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
+    ];
+
+    static void TypedMathematics()
+    {
+        int good = 0;
+        foreach (var (typed, expected) in mathematics)
+        {
+            var box = new Mux.Controls.RichEditBox();
+            var host = new Mux.Controls.Grid();
+            host.Children.Add(box);
+            box.TextDocument.SetMathMode(Microsoft.UI.Text.RichEditMathMode.MathOnly);
+            box.TextDocument.Selection.TypeText(typed);
+            var abi = Ccw.Get(Shim.For(box.TextDocument));
+            int hr = Ccw.QueryInterface(abi, Iids.UI_Text_ITextDocument4, out var document);
+            Ccw.ComRelease(abi);
+            IntPtr value = IntPtr.Zero;
+            if (hr == 0) hr = UI_Text_ITextDocument4_Call.GetMath(document, &value);
+            var math = hr == 0 ? HString.Read(value) ?? "" : "";
+            var inner = math.Replace("mml:", "").Replace("<math xmlns:mml=\"http://www.w3.org/1998/Math/MathML\" display=\"block\">", "").Replace("</math>", "");
+            if (inner == expected) good++;
+            else Check(false, $"MathML of {typed}: {hr:x8} {inner}, Windows {expected}");
+        }
+        Check(good == mathematics.Length, $"MathML of typed mathematics as on Windows: {good} of {mathematics.Length}");
     }
 
     [System.Runtime.InteropServices.DllImport("dxgi.dll")]

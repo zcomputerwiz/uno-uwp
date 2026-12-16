@@ -32,7 +32,9 @@ public unsafe partial class UI_Text_RichEditTextDocument
     int IUI_Text_ITextDocument4_Abi.GetMath(IntPtr* value)
     {
         Document.GetMathML(out var math);
-        *value = HString.Create(math ?? "");
+        math = MathBuildUp.Convert(math ?? "");
+        if (Ccw.Calls) Ccw.Log($"GetMath: {math}");
+        *value = HString.Create(math);
         return 0;
     }
 
