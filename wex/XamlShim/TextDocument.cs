@@ -29,6 +29,13 @@ public unsafe partial class UI_Text_RichEditTextDocument
         return 0;
     }
 
+    int IUI_Text_ITextDocument4_Abi.SetMathMode(int mode)
+    {
+        Document.SetMathMode((UnoText.RichEditMathMode)mode);
+        if (Document.GetMathMode() == UnoText.RichEditMathMode.MathOnly) LiveMathColor.Attach(Document);
+        return 0;
+    }
+
     int IUI_Text_ITextDocument4_Abi.GetMath(IntPtr* value)
     {
         Document.GetMathML(out var math);

@@ -34,6 +34,8 @@ static unsafe class SelfTest
             PanelSwapChain();
             TextDocumentObjects();
             TypedMathematics();
+            TypedMathematicsColor();
+            TemplateSetterTargets();
         }
         catch (Exception e)
         {
@@ -278,6 +280,71 @@ static unsafe class SelfTest
         ("√(tan(x)+cos(x))", "<msqrt><mrow><mrow><mrow><mi>tan</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow><mo>+</mo><mrow><mrow><mi>cos</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
         ("√(asin(x))", "<msqrt><mrow><mrow><mrow><mi>asin</mi></mrow><mo>&#x2061;</mo><mrow><mfenced><mi>x</mi></mfenced></mrow></mrow></mrow></msqrt>"),
     ];
+
+    /* typed mathematics has the automatic colour, the box's Foreground, not Uno's black */
+    static void TypedMathematicsColor()
+    {
+        var white = Windows.UI.Color.FromArgb(255, 250, 250, 250);
+        var box = new Mux.Controls.RichEditBox { Foreground = new Mux.Media.SolidColorBrush(white) };
+        var host = new Mux.Controls.Grid();
+        host.Children.Add(box);
+        var abi = Ccw.Get(Shim.For(box.TextDocument));
+        int hr = Ccw.QueryInterface(abi, Iids.UI_Text_ITextDocument4, out var document);
+        Ccw.ComRelease(abi);
+        if (hr == 0) hr = UI_Text_ITextDocument4_Call.SetMathMode(document, 1);
+        Check(hr == 0, $"SetMathMode: {hr:x8}");
+        foreach (var typed in new[] { "x^2", "x^2 ", "1/2 " })
+        {
+            box.TextDocument.SetText(Microsoft.UI.Text.TextSetOptions.None, "");
+            foreach (var c in typed) box.TextDocument.Selection.TypeText(c.ToString());
+            var color = box.TextDocument.GetRange(0, 1).CharacterFormat.ForegroundColor;
+            Check(color == Microsoft.UI.Text.TextConstants.AutoColor, $"the colour of typed mathematics is automatic, '{typed}': {color}");
+        }
+    }
+
+    /* a visual state setter in a template whose target is a named transform of an element */
+    static void TemplateSetterTargets()
+    {
+        const string xaml = """
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ContentControl">
+                <Grid x:Name="Root">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="States">
+                            <VisualState x:Name="Off"/>
+                            <VisualState x:Name="On">
+                                <VisualState.Setters>
+                                    <Setter Target="Move.X" Value="32"/>
+                                    <Setter Target="Second.Y" Value="7"/>
+                                    <Setter Target="Ink.Opacity" Value="0.5"/>
+                                    <Setter Target="Knob.Opacity" Value="0.25"/>
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <Grid x:Name="Knob"><Grid.RenderTransform><TranslateTransform x:Name="Move"/></Grid.RenderTransform></Grid>
+                    <Border><Border.RenderTransform><TransformGroup><ScaleTransform/><TranslateTransform x:Name="Second"/></TransformGroup></Border.RenderTransform>
+                        <Border.Background><SolidColorBrush x:Name="Ink" Color="Red"/></Border.Background></Border>
+                </Grid>
+            </ControlTemplate>
+            """;
+        var element = System.Xml.Linq.XElement.Parse(xaml);
+        SetterTargets.RewriteTemplates(element);
+        var control = new Mux.Controls.ContentControl { Template = (Mux.Controls.ControlTemplate)Mux.Markup.XamlReader.Load(element.ToString()) };
+        control.ApplyTemplate();
+        var root = Mux.Media.VisualTreeHelper.GetChildrenCount(control) > 0 ? Mux.Media.VisualTreeHelper.GetChild(control, 0) as Mux.Controls.Grid : null;
+        Check(root != null, "the template is built");
+        if (root == null) return;
+        var knob = (Mux.Controls.Grid)root.Children[0];
+        var border = (Mux.Controls.Border)root.Children[1];
+        double X() => ((Mux.Media.TranslateTransform)knob.RenderTransform).X;
+        double Y() => ((Mux.Media.TranslateTransform)((Mux.Media.TransformGroup)border.RenderTransform).Children[1]).Y;
+        Check(Mux.VisualStateManager.GoToState(control, "On", false), "the state On is entered");
+        Check(X() == 32 && Y() == 7 && border.Background.Opacity == 0.5 && knob.Opacity == 0.25,
+              $"template setters of transforms and brushes: {X()} {Y()} {border.Background.Opacity} {knob.Opacity}");
+        Mux.VisualStateManager.GoToState(control, "Off", false);
+        Check(X() == 0 && Y() == 0 && border.Background.Opacity == 1 && knob.Opacity == 1,
+              $"and back: {X()} {Y()} {border.Background.Opacity} {knob.Opacity}");
+    }
 
     static void TypedMathematics()
     {

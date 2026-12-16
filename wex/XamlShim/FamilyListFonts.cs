@@ -56,6 +56,25 @@ public sealed class FamilyListFonts : IFontProvider
         catch (Exception e) { Ccw.Log($"fallback font {p}: {e.Message}"); return null; }
     });
 
+    /* Uno writes mathematics with the italic letters of the Mathematical Alphanumeric Symbols and looks for a mathematics
+     * font by name; without one the system's fallback often has no answer although an installed font has the letters */
+    static readonly string[] mathFamilies = ["Cambria Math", "STIX Two Math", "Noto Sans Math", "DejaVu Serif", "DejaVu Sans", "Segoe UI Symbol"];
+
+    static bool IsMath(int codepoint) => codepoint is >= 0x1d400 and <= 0x1d7ff or 0x210e;
+
+    IFont? MathFont(int codepoint, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize)
+    {
+        foreach (var family in mathFamilies)
+            if (inner.MatchFamily(family, weight, stretch, FontStyle.Normal, fontSize) is { } font && font.ContainsGlyph(codepoint)) return font;
+        return null;
+    }
+
+    async ValueTask<IFont?> MatchMathAsync(int codepoint, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize)
+    {
+        var font = await inner.MatchCharacterAsync(codepoint, weight, stretch, style, fontSize);
+        return font != null && font.ContainsGlyph(codepoint) ? font : MathFont(codepoint, weight, stretch, style, fontSize) ?? font;
+    }
+
     public ValueTask<IFont?> MatchCharacterAsync(int codepoint, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize)
     {
         (string Path, string? Family)[] list;
@@ -66,6 +85,7 @@ public sealed class FamilyListFonts : IFontProvider
             var font = inner.CreateFont(data, family, weight, stretch, style, fontSize);
             if (font != null && font.ContainsGlyph(codepoint)) return new ValueTask<IFont?>(font);
         }
+        if (IsMath(codepoint)) return MatchMathAsync(codepoint, weight, stretch, style, fontSize);
         return inner.MatchCharacterAsync(codepoint, weight, stretch, style, fontSize);
     }
 

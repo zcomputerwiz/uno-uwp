@@ -566,6 +566,7 @@ public static unsafe partial class XbfLoader
         NativeControls.Prepare(dict);
         QualifyTargetTypes(dict);
         QualifyAttachedSetters(dict);
+        SetterTargets.RewriteTemplates(dict);
         /* Uno's reader resolves a Style's TargetType="local:Type" against the namespaces of the document's root; a file whose
          * merged dictionaries declare their own prefixes (the toolkit's Generic.xbf) fails as a whole ("x:Object is unknown")
          * and was loaded entry by entry, which resolves {ThemeResource} while each entry loads. The first declaration of a
@@ -780,7 +781,7 @@ public static unsafe partial class XbfLoader
          "Microsoft.UI.Xaml.Automation"];
 
     /* the Uno type a presentation-namespace name stands for, or null */
-    static Type? UnoType(string name)
+    internal static Type? UnoType(string name)
     {
         foreach (var ns in unoNamespaces)
             if (NativeTypes.UnoType("Windows.UI.Xaml" + ns["Microsoft.UI.Xaml".Length..] + "." + name) is { } t) return t;

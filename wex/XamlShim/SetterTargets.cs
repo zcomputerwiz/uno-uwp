@@ -5,7 +5,9 @@
 // is entered, and FindName finds only elements of the visual tree: a setter of a row or column definition, or of a state
 // trigger, did nothing (the Calculator's Scientific and Programmer rows kept the height 0). On Windows every x:Name of the
 // page is a target. The setters and the objects they name are marked here, recorded as Uno's reader builds them, and
-// joined after the load. Those of a template belong to its own name scope and are left to Uno.
+// joined after the load. Those of a template belong to its own name scope, which is built for each control: a setter of
+// a named transform or brush there (the knob of the Calculator's graph and equation switch) is written as a path from the
+// element that has it, which FindName does find.
 using System.Xml.Linq;
 using Mux = Microsoft.UI.Xaml;
 
@@ -41,8 +43,58 @@ public static class SetterTargets
 
     static bool InTemplate(XElement e) => e.Ancestors().Any(a => a.Name.LocalName is "DataTemplate" or "ControlTemplate" or "ItemsPanelTemplate");
 
+    static bool IsElement(XElement e) => XbfLoader.UnoType(e.Name.LocalName) is not { } type || typeof(Mux.UIElement).IsAssignableFrom(type);
+
+    /* "SwitchKnob" and "RenderTransform" for the TranslateTransform of <Grid x:Name="SwitchKnob"><Grid.RenderTransform>, or
+     * null if it is not reached through properties and transform groups; an element without a name gets one */
+    static (string Element, string Path)? PathTo(XElement named)
+    {
+        var path = new List<string>();
+        for (var e = named; ; )
+        {
+            if (e.Parent is not { } parent) return null;
+            var owner = parent;
+            int dot = parent.Name.LocalName.IndexOf('.');
+            if (dot > 0)
+            {
+                if (parent.Parent == null) return null;
+                owner = parent.Parent;
+                path.Insert(0, parent.Name.LocalName[(dot + 1)..]);
+            }
+            if (owner.Name.LocalName == "TransformGroup")
+            {
+                if (dot > 0) path.RemoveAt(0);
+                int index = parent.Elements().Where(c => !c.Name.LocalName.Contains('.')).TakeWhile(c => c != e).Count();
+                path.Insert(0, $"Children[{index}]");
+            }
+            else if (dot < 0) return null;
+            if (IsElement(owner))
+            {
+                if (owner.Attribute(X + "Name") is not { } name)
+                    owner.SetAttributeValue(X + "Name", "wexSetterOwner_" + named.Attribute(X + "Name")!.Value);
+                return (owner.Attribute(X + "Name")!.Value, string.Join('.', path));
+            }
+            e = owner;
+        }
+    }
+
+    public static void RewriteTemplates(XElement root)
+    {
+        foreach (var setter in root.Descendants().Where(e => e.Name.LocalName == "Setter" && e.Parent?.Name.LocalName == "VisualState.Setters").ToList())
+        {
+            if (setter.Attribute("Target")?.Value is not { } target || target.StartsWith('{')) continue;
+            int dot = target.IndexOf('.');
+            if (dot <= 0) continue;
+            var template = setter.Ancestors().FirstOrDefault(a => a.Name.LocalName is "DataTemplate" or "ControlTemplate" or "ItemsPanelTemplate");
+            var name = target[..dot].Trim();
+            if (template?.Descendants().FirstOrDefault(e => e.Attribute(X + "Name")?.Value == name) is not { } named || IsElement(named)) continue;
+            if (PathTo(named) is { } found) setter.SetAttributeValue("Target", $"{found.Element}.{found.Path}{target[dot..]}");
+        }
+    }
+
     public static void Rewrite(XElement root, XNamespace shimNamespace)
     {
+        RewriteTemplates(root);
         var names = new HashSet<string>();
         foreach (var setter in root.Descendants().Where(e => e.Name.LocalName == "Setter" && e.Parent?.Name.LocalName == "VisualState.Setters").ToList())
         {
