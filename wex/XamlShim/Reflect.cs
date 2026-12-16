@@ -98,6 +98,8 @@ public static class Reflect
     public static void SetAttached(object shim, string name, IntPtr element, object? value)
     {
         var method = Accessor(shim, "Set" + name) ?? throw new NotImplementedException();
+        /* no element: nothing to set. The Calculator's equation box does this before its template is applied and goes on. */
+        if (element == IntPtr.Zero) { Ccw.Log($"Set{name} without an element"); return; }
         var target = Boxing.Unbox(element) ?? throw new ArgumentNullException(nameof(element));
         var type = method.GetParameters()[1].ParameterType;
         type = Nullable.GetUnderlyingType(type) ?? type;

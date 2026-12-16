@@ -53,6 +53,8 @@ Windows.UI.Core.ICoreDispatcher
 --class
 Windows.UI.Xaml.Controls.Grid
 --class
+Windows.UI.Xaml.Controls.SwapChainPanel
+--class
 Windows.UI.Xaml.Controls.Border
 --class
 Windows.UI.Xaml.Controls.TextBox

@@ -14,7 +14,16 @@ public unsafe partial class UI_Text_RichEditTextDocument
 
     int IUI_Text_ITextDocument_Abi.GetText(uint options, IntPtr* value)
     {
-        Document.GetText((UnoText.TextGetOptions)options, out var text);
+        const uint allowFinalEop = 0x2, formatRtf = 0x2000;
+        string? text;
+        if (Document.GetMathMode() == UnoText.RichEditMathMode.MathOnly && (options & formatRtf) == 0)
+        {
+            /* Uno refuses plain text of a mathematics document; the Calculator asks for it to see whether its equation box
+             * is empty. The whole range gives it. */
+            Document.GetRange(0, int.MaxValue).GetText((UnoText.TextGetOptions)options, out text);
+            if ((options & allowFinalEop) == 0 && text?.EndsWith('\r') == true) text = text[..^1];
+        }
+        else Document.GetText((UnoText.TextGetOptions)options, out text);
         *value = HString.Create(text ?? "");
         return 0;
     }
