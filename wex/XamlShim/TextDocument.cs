@@ -2,7 +2,8 @@
 // Copyright 2026 WineExplorer contributors
 //
 // RichEditBox.TextDocument (Windows.UI.Text): Uno's Microsoft.UI.Text document, its ranges, selection and formats. The
-// document is a runtime class; the others are known by their interfaces only, so their shims here carry no class name.
+// document is a runtime class; the others are known by their interfaces only, so their shims here carry no class name
+// and name their interfaces themselves (the generated table goes by class name).
 // MathML goes through ITextDocument4 (the Calculator's equation boxes), which Uno names GetMathML and SetMathML.
 using UnoText = Microsoft.UI.Text;
 
@@ -48,6 +49,8 @@ public unsafe partial class UI_Text_RichEditTextDocument
 public unsafe class TextRangeShim : ShimObject, IUI_Text_ITextRange_Abi
 {
     public override string RuntimeClassName => "";
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [(UI_Text_ITextRange_Vtbl.Iid, UI_Text_ITextRange_Vtbl.Vtbl, UI_Text_ITextRange_Vtbl.Implements)];
     UnoText.ITextRange Range => (UnoText.ITextRange)UnoObject!;
 
     int IUI_Text_ITextRange_Abi.get_Character(char* result) { *result = Range.Character; return 0; }
@@ -60,14 +63,23 @@ public unsafe class TextRangeShim : ShimObject, IUI_Text_ITextRange_Abi
     }
 }
 
-public sealed class TextSelectionShim : TextRangeShim, IUI_Text_ITextSelection_Abi { }
+public sealed class TextSelectionShim : TextRangeShim, IUI_Text_ITextSelection_Abi
+{
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [(UI_Text_ITextSelection_Vtbl.Iid, UI_Text_ITextSelection_Vtbl.Vtbl, UI_Text_ITextSelection_Vtbl.Implements),
+         (UI_Text_ITextRange_Vtbl.Iid, UI_Text_ITextRange_Vtbl.Vtbl, UI_Text_ITextRange_Vtbl.Implements)];
+}
 
 public sealed class TextCharacterFormatShim : ShimObject, IUI_Text_ITextCharacterFormat_Abi
 {
     public override string RuntimeClassName => "";
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [(UI_Text_ITextCharacterFormat_Vtbl.Iid, UI_Text_ITextCharacterFormat_Vtbl.Vtbl, UI_Text_ITextCharacterFormat_Vtbl.Implements)];
 }
 
 public sealed class TextParagraphFormatShim : ShimObject, IUI_Text_ITextParagraphFormat_Abi
 {
     public override string RuntimeClassName => "";
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [(UI_Text_ITextParagraphFormat_Vtbl.Iid, UI_Text_ITextParagraphFormat_Vtbl.Vtbl, UI_Text_ITextParagraphFormat_Vtbl.Implements)];
 }

@@ -32,6 +32,7 @@ static unsafe class SelfTest
             RoutedEventBoxing();
             LargeSurfaceBrush();
             PanelSwapChain();
+            TextDocumentObjects();
         }
         catch (Exception e)
         {
@@ -134,6 +135,45 @@ static unsafe class SelfTest
               $"its brush (Fill) is scaled to the backing: {hr:x8}, {scale?.ScaleX},{scale?.ScaleY}");
         LargeSurfaceDraws(sis);
         Ccw.ComRelease(sis);
+    }
+
+    /* what the Calculator's equation box does on Enter: the selection, a range from it, the range's format, the MathML */
+    static void TextDocumentObjects()
+    {
+        var box = new Mux.Controls.RichEditBox();
+        var host = new Mux.Controls.Grid();
+        host.Children.Add(box);
+        var abi = Ccw.Get(Shim.For(box.TextDocument));
+        int hr = Ccw.QueryInterface(abi, Iids.UI_Text_ITextDocument, out var document);
+        Ccw.ComRelease(abi);
+        Check(hr == 0, $"a text document answers for ITextDocument: {hr:x8}");
+        if (hr < 0) return;
+        var text = HString.Create("abcd");
+        hr = UI_Text_ITextDocument_Call.SetText(document, 0, text);
+        Check(hr == 0, $"its SetText: {hr:x8}");
+        IntPtr selection, range = IntPtr.Zero, format = IntPtr.Zero, paragraph = IntPtr.Zero;
+        hr = UI_Text_ITextDocument_Call.get_Selection(document, &selection);
+        Check(hr == 0 && Ccw.QueryInterface(selection, Iids.UI_Text_ITextSelection, out var asSelection) == 0 && asSelection == selection,
+              $"the selection is an ITextSelection: {hr:x8}");
+        hr = Ccw.QueryInterface(selection, Iids.UI_Text_ITextRange, out var asRange);
+        Check(hr == 0, $"and an ITextRange: {hr:x8}");
+        if (hr < 0) return;
+        int end = -1;
+        hr = UI_Text_ITextRange_Call.SetRange(asRange, 1, 3);
+        if (hr == 0) hr = UI_Text_ITextRange_Call.get_EndPosition(asRange, &end);
+        Check(hr == 0 && end == 3, $"SetRange moves it: {hr:x8}, {end}");
+        hr = UI_Text_ITextDocument_Call.GetRange(document, 0, end, &range);
+        Check(hr == 0 && Ccw.QueryInterface(range, Iids.UI_Text_ITextRange, out _) == 0, $"GetRange gives an ITextRange: {hr:x8}");
+        if (hr < 0) return;
+        hr = UI_Text_ITextRange_Call.get_CharacterFormat(range, &format);
+        Check(hr == 0 && Ccw.QueryInterface(format, Iids.UI_Text_ITextCharacterFormat, out _) == 0, $"its character format: {hr:x8}");
+        if (hr == 0)
+        {
+            hr = UI_Text_ITextCharacterFormat_Call.put_Underline(format, 1 /* none */);
+            Check(hr == 0, $"put_Underline: {hr:x8}");
+        }
+        hr = UI_Text_ITextRange_Call.get_ParagraphFormat(range, &paragraph);
+        Check(hr == 0 && Ccw.QueryInterface(paragraph, Iids.UI_Text_ITextParagraphFormat, out _) == 0, $"its paragraph format: {hr:x8}");
     }
 
     [System.Runtime.InteropServices.DllImport("dxgi.dll")]
