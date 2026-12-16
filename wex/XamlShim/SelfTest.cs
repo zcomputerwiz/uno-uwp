@@ -37,6 +37,7 @@ static unsafe class SelfTest
             TypedMathematicsColor();
             TemplateSetterTargets();
             TemplateThemeResources();
+            FocusOperations();
         }
         catch (Exception e)
         {
@@ -459,6 +460,47 @@ static unsafe class SelfTest
         Check(Color(first.Children[2]) == "#FF0A14C8", $"the bound brush follows: {Color(first.Children[2])}");
         host.Children.Remove(one);
         host.Children.Remove(two);
+    }
+
+    /* the completed operation of FocusManager.TryFocusAsync, which refuses an element outside any window */
+    static void FocusOperations()
+    {
+        var factory = Ccw.Get(new UI_Xaml_Input_FocusManager_Factory());
+        int hr = Ccw.QueryInterface(factory, Iids.UI_Xaml_Input_IFocusManagerStatics5, out var statics);
+        Ccw.ComRelease(factory);
+        Check(hr == 0, $"FocusManager's asynchronous methods: {hr:x8}");
+        if (hr != 0) return;
+        var button = Ccw.Get(Shim.For(new Mux.Controls.Button()));
+        IntPtr none = IntPtr.Zero;
+        hr = UI_Xaml_Input_IFocusManagerStatics5_Call.TryFocusAsync(statics, button, 3, &none);
+        Check(hr < 0 && none == IntPtr.Zero, $"TryFocusAsync of an element outside any window: {hr:x8}");
+        hr = UI_Xaml_Input_IFocusManagerStatics5_Call.TryFocusAsync(statics, IntPtr.Zero, 3, &none);
+        Check(hr == unchecked((int)0x80070057) && none == IntPtr.Zero, $"TryFocusAsync without an element: {hr:x8}");
+        Ccw.ComRelease(button);
+        Ccw.ComRelease(statics);
+
+        foreach (var moved in new[] { true, false })
+        {
+            var operation = Ccw.Get(new FocusOperation(moved), FocusOperation.Iid);
+            int status = -1;
+            hr = Ccw.QueryInterface(operation, new Guid("00000036-0000-0000-c000-000000000046"), out var info);
+            if (hr == 0)
+            {
+                hr = ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)(*(IntPtr**)info)[7])(info, &status);
+                Ccw.ComRelease(info);
+            }
+            Check(hr == 0 && status == 1, $"a focus operation has completed: {hr:x8}, {status}");
+            IntPtr result = IntPtr.Zero;
+            byte succeeded = 2;
+            hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)operation)[8])(operation, &result);
+            if (hr == 0)
+            {
+                hr = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)(*(IntPtr**)result)[6])(result, &succeeded);
+                Ccw.ComRelease(result);
+            }
+            Check(hr == 0 && succeeded == (moved ? 1 : 0), $"and its result: {hr:x8}, {succeeded}");
+            Ccw.ComRelease(operation);
+        }
     }
 
     static void TypedMathematics()

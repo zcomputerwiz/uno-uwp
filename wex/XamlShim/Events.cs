@@ -17,6 +17,9 @@ public static class Events
     static readonly ConcurrentDictionary<long, Subscription> subscriptions = new();
     static readonly MethodInfo raise = typeof(Events).GetMethod(nameof(Raise), BindingFlags.NonPublic | BindingFlags.Static)!;
 
+    static readonly MethodInfo? ensureTemplate = typeof(Microsoft.UI.Xaml.Controls.Control).GetMethod("EnsureTemplate",
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
+
     public static unsafe int Add(object shim, string name, IntPtr handler, long* token)
     {
         var target = ((ShimObject)shim).UnoObject;
@@ -61,6 +64,15 @@ public static class Events
         IntPtr s = IntPtr.Zero, a = IntPtr.Zero;
         try
         {
+            /* Windows raises Loaded on the tick after the layout, so a control has its template's parts in the handler; Uno raises
+             * it before the first measure (the Calculator's new equation row could not focus its text box) */
+            if (name == "Loaded" && sender is Microsoft.UI.Xaml.Controls.Control { Visibility: Microsoft.UI.Xaml.Visibility.Visible } control)
+            {
+                /* its resource references (the style of an element of a data template) and style first, which have the template */
+                if (control.Template == null) Uno.UI.Xaml.BindingHelper.UpdateResourceBindings(control);
+                if (ensureTemplate != null) ensureTemplate.Invoke(control, null);
+                else control.ApplyTemplate();
+            }
             s = sender == owner.UnoObject ? Ccw.Get(owner) : Boxing.Box(sender);
             /* Uno's placeholder for "no arguments" (EventHandler<Object>: FlyoutBase.Opened and Closed) is null in WinRT */
             a = args == EventArgs.Empty ? IntPtr.Zero : Boxing.Box(args);
