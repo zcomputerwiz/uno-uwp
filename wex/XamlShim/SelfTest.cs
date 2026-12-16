@@ -31,6 +31,7 @@ static unsafe class SelfTest
             CompositionNotActivatable();
             RoutedEventBoxing();
             LargeSurfaceBrush();
+            PanelSwapChain();
         }
         catch (Exception e)
         {
@@ -133,6 +134,68 @@ static unsafe class SelfTest
               $"its brush (Fill) is scaled to the backing: {hr:x8}, {scale?.ScaleX},{scale?.ScaleY}");
         LargeSurfaceDraws(sis);
         Ccw.ComRelease(sis);
+    }
+
+    [System.Runtime.InteropServices.DllImport("dxgi.dll")]
+    static extern int CreateDXGIFactory1(Guid* iid, IntPtr* factory);
+
+    /* ISwapChainPanelNative::SetSwapChain through the native vtable: the frame presented last is the one the panel reads */
+    static void PanelSwapChain()
+    {
+        var panel = new Mux.Controls.SwapChainPanel();
+        var shim = (UI_Xaml_Controls_SwapChainPanel)Shim.For(panel);
+        var abi = Ccw.Get(shim);
+        int hr = Ccw.QueryInterface(abi, new Guid("f92f19d2-3ade-45a6-a20c-f6f1ea90554b"), out var native);
+        Ccw.ComRelease(abi);
+        Check(hr == 0, $"a SwapChainPanel answers for ISwapChainPanelNative: {hr:x8}");
+        if (hr < 0) return;
+        IntPtr device, context, factory, chain;
+        hr = D3D11CreateDevice(IntPtr.Zero, 5 /* WARP */, IntPtr.Zero, 0x20 /* BGRA */, null, 0, 7, &device, null, &context);
+        Check(hr == 0, $"a WARP device for the panel: {hr:x8}");
+        if (hr < 0) return;
+        var iid = new Guid("50c83a1c-e072-4c48-87b0-3630fa36a6d0");   /* IDXGIFactory2 */
+        hr = CreateDXGIFactory1(&iid, &factory);
+        Check(hr == 0, $"a DXGI factory: {hr:x8}");
+        if (hr < 0) return;
+        /* DXGI_SWAP_CHAIN_DESC1: 64x32 B8G8R8A8, render target, 2 buffers, flip sequential, premultiplied */
+        uint* desc = stackalloc uint[12] { 64, 32, 87, 0, 1, 0, 0x20, 2, 0, 3, 1, 0 };
+        hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, IntPtr, IntPtr*, int>)(*(IntPtr**)factory)[24])(
+            factory, device, desc, IntPtr.Zero, &chain);
+        Check(hr == 0, $"a composition swap chain: {hr:x8}");
+        if (hr < 0) return;
+        var set = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)(*(IntPtr**)native)[3];
+        hr = set(native, chain);
+        Check(hr == 0, $"SetSwapChain: {hr:x8}");
+        float* red = stackalloc float[4] { 1, 0, 0, 1 };
+        float* blue = stackalloc float[4] { 0, 0, 1, 1 };
+        Present(device, context, chain, red);
+        Check(shim.Look() == 0xffff0000, $"the panel reads the first frame: {shim.Look():x8}");
+        Present(device, context, chain, blue);
+        Check(shim.Look() == 0xff0000ff, $"the panel reads the second frame: {shim.Look():x8}");
+        Check(panel.Background is Mux.Media.ImageBrush { ImageSource: Mux.Media.Imaging.WriteableBitmap { PixelWidth: 64, PixelHeight: 32 } },
+              "its background shows a bitmap of the swap chain's size");
+        hr = set(native, IntPtr.Zero);
+        Check(hr == 0 && panel.Background == null, $"SetSwapChain(NULL) takes the frame away: {hr:x8}");
+        Ccw.ComRelease(chain);
+        Ccw.ComRelease(factory);
+        Ccw.ComRelease(context);
+        Ccw.ComRelease(device);
+        Ccw.ComRelease(native);
+    }
+
+    static void Present(IntPtr device, IntPtr context, IntPtr chain, float* colour)
+    {
+        IntPtr texture, view;
+        var iid = new Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+        int hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, Guid*, IntPtr*, int>)(*(IntPtr**)chain)[9])(chain, 0, &iid, &texture);
+        if (hr < 0) throw new InvalidOperationException($"GetBuffer {hr:x8}");
+        hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void*, IntPtr*, int>)(*(IntPtr**)device)[9])(device, texture, null, &view);
+        Ccw.ComRelease(texture);
+        if (hr < 0) throw new InvalidOperationException($"CreateRenderTargetView {hr:x8}");
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, float*, void>)(*(IntPtr**)context)[50])(context, view, colour);
+        Ccw.ComRelease(view);
+        hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int>)(*(IntPtr**)chain)[8])(chain, 0, 0);
+        if (hr < 0) throw new InvalidOperationException($"Present {hr:x8}");
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]

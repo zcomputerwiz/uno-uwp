@@ -85,6 +85,13 @@ public unsafe partial class UI_Xaml_Controls_SwapChainPanel
         return 0;
     }
 
+    /* the self-test's look at the panel: its first pixel as 0xaarrggbb */
+    internal uint Look()
+    {
+        Tick();
+        return pixels.Length < 4 ? 0 : BitConverter.ToUInt32(pixels, 0);
+    }
+
     void Tick()
     {
         if (chain == IntPtr.Zero || refused) return;
