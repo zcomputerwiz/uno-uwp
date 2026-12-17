@@ -148,9 +148,11 @@ public unsafe partial class UI_Xaml_Controls_Primitives_Selector
 
 static class CollectionViews
 {
+    /* the list's own scroller: not one inside a row, when the list's template has none */
     static ScrollViewer? Scroller(Microsoft.UI.Xaml.DependencyObject o)
     {
         if (o is ScrollViewer found) return found;
+        if (o is ItemsPresenter) return null;
         for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(o); i++)
             if (Scroller(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(o, i)) is { } inside) return inside;
         return null;
@@ -183,6 +185,9 @@ static class CollectionViews
      *   view's current item; on Windows the view keeps it and the list selects it. */
     public static void SetSource(ItemsControl list, object? source)
     {
+        /* The list the control has already: nothing happens, as on Windows. For Uno it is another one, as each reading of the
+         * application's object makes a new NativeList. */
+        if (source is NativeList given && list.ItemsSource is NativeList had && had.Pointer == given.Pointer) return;
         if (list is ListViewBase rows) rows.RefreshOnCollectionChanged = false;     /* Tracker.NewRows set it for the view before */
         /* Windows shows a new source from its start; Uno keeps the scroll position */
         if (list is ListViewBase && !ReferenceEquals(list.ItemsSource, source)) Scroller(list)?.ChangeView(0, 0, null, true);

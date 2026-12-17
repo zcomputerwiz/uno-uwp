@@ -212,6 +212,13 @@ static unsafe class NativeListTest
             hr |= Report(1, 1, 2);
             check(hr == 0 && waiting.Items.Count > 1 && waiting.SelectedIndex == -1, $"a list that starts empty selects nothing later{(byGroups ? ", by groups" : "")}: {waiting.SelectedIndex} of {waiting.Items.Count}");
         }
+        (items[0], items[1], size) = (Boxing.Box("one"), Boxing.Box("two"), 2);
+        var again = new Microsoft.UI.Xaml.Controls.ListView();
+        CollectionViews.SetSource(again, NativeList.From(vector));
+        again.SelectedIndex = 1;
+        var given = again.ItemsSource;
+        CollectionViews.SetSource(again, NativeList.From(vector));
+        check(ReferenceEquals(again.ItemsSource, given) && again.SelectedIndex == 1, $"a list that gets the source it has keeps its selected item: {again.SelectedIndex}");
         GC.KeepAlive(list);
         Ccw.ComRelease(handler);
     }
