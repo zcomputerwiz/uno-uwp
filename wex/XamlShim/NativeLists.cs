@@ -134,20 +134,33 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         };
     }
 
+    /* Uno's paths for one item index its own state with the change's index, and throw when that is out of step with the
+     * list. The application's own Append or RemoveAt would fail then; a reset puts Uno's state right. */
+    void Relay(IntPtr args)
+    {
+        if (changed == null) return;
+        var change = Change(args);
+        try { changed?.Invoke(this, change); }
+        catch (Exception e) when (change.Action != NotifyCollectionChangedAction.Reset)
+        {
+            Ccw.Log($"{change.Action} at {Math.Max(change.NewStartingIndex, change.OldStartingIndex)} of a list failed, reset instead: {e}");
+            changed?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+    }
+
     /* the application's VectorChanged, relayed once something listens */
     public event NotifyCollectionChangedEventHandler? CollectionChanged
     {
         add
         {
+            if (changed == null) known = Count;
             changed += value;
             if (subscribed) return;
             subscribed = true;
-            known = Count;
             var (observable, handlerIid) = bindable ? (IID_IBindableObservableVector, IID_BindableVectorChangedEventHandler)
                                                     : (IID_IObservableVectorObject, IID_VectorChangedObject);
             if (Ccw.QueryInterface(Pointer, observable, out var o) < 0) return;
-            var handler = Ccw.Get(new NativeDelegate(handlerIid, (_, args) =>
-                changed?.Invoke(this, Change(args))), handlerIid);
+            var handler = Ccw.Get(new NativeDelegate(handlerIid, (_, args) => Relay(args)), handlerIid);
             long token;
             int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, long*, int>)(*(IntPtr**)o)[6])(o, handler, &token);
             if (hr < 0) Ccw.Log($"VectorChanged: {hr:x8}");

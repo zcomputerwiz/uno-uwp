@@ -43,6 +43,7 @@ static unsafe class SelfTest
             AccentColors();
             TitleBarButtons();
             BoldFace();
+            NativeListTest.Run(Check);
         }
         catch (Exception e)
         {

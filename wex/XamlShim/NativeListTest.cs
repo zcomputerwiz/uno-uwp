@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 WineExplorer contributors
+//
+// Self-test of NativeList's change notifications, with an application's observable vector made of plain vtables.
+using System.Collections.Specialized;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace XamlShim.Abi;
+
+static unsafe class NativeListTest
+{
+    const int E_NOINTERFACE = unchecked((int)0x80004002);
+    static uint size, index;
+    static int change;
+    static IntPtr vector, observable, args, handler;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int QueryInterface(IntPtr self, Guid* iid, IntPtr* result)
+    {
+        *result = *iid == NativeList.IID_IBindableVector ? vector
+                : *iid == new Guid("fe1eb536-7e7f-4f90-ac9a-474984aae512") ? observable        /* IBindableObservableVector */
+                : *iid == new Guid("575933df-34fe-4480-af15-07691f3d5d9b") ? args : IntPtr.Zero; /* IVectorChangedEventArgs */
+        return *result != IntPtr.Zero ? 0 : E_NOINTERFACE;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static uint Count(IntPtr self) => 1;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetAt(IntPtr self, uint at, IntPtr* item) { *item = IntPtr.Zero; return at < size ? 0 : unchecked((int)0x8000000B); }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetSize(IntPtr self, uint* result) { *result = size; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetChange(IntPtr self, int* result) { *result = change; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetIndex(IntPtr self, uint* result) { *result = index; return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int AddVectorChanged(IntPtr self, IntPtr h, long* token)
+    {
+        Marshal.AddRef(h);
+        handler = h;
+        *token = 1;
+        return 0;
+    }
+
+    /* an object whose only member is its vtable: IUnknown, three empty slots, then two methods */
+    static IntPtr Make(IntPtr first, IntPtr second)
+    {
+        var o = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(NativeListTest), sizeof(IntPtr) * 9);
+        o[0] = (IntPtr)(o + 1);
+        o[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&QueryInterface;
+        o[2] = o[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&Count;
+        o[7] = first;
+        o[8] = second;
+        return (IntPtr)o;
+    }
+
+    /* the application changes its list: what its call gets back from the handler */
+    static int Report(int what, uint at, uint newSize)
+    {
+        (change, index, size) = (what, at, newSize);
+        return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, int>)(*(IntPtr**)handler)[3])(handler, vector, args);
+    }
+
+    public static void Run(Action<bool, string> check)
+    {
+        vector = Make((IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)&GetAt, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&GetSize);
+        observable = Make((IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, long*, int>)&AddVectorChanged, IntPtr.Zero);
+        args = Make((IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int*, int>)&GetChange, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&GetIndex);
+        size = 2;
+
+        var got = new List<string>();
+        var fail = false;
+        NotifyCollectionChangedEventHandler listener = (_, e) =>
+        {
+            got.Add($"{e.Action} {Math.Max(e.NewStartingIndex, e.OldStartingIndex)}");
+            if (fail && e.Action != NotifyCollectionChangedAction.Reset) throw new ArgumentOutOfRangeException();
+        };
+        string Got() { var s = string.Join(", ", got); got.Clear(); return s; }
+
+        var list = NativeList.From(vector)!;
+        list.CollectionChanged += listener;
+        int hr = Report(1, 1, 3) | Report(2, 0, 2) | Report(3, 1, 2);
+        check(hr == 0 && got.SequenceEqual(["Add 1", "Remove 0", "Replace 1"]), $"a list's changes go on one by one: {Got()}");
+        hr = Report(1, 0, 4) | Report(1, 9, 5) | Report(0, 0, 0);
+        check(hr == 0 && got.SequenceEqual(["Reset -1", "Reset -1", "Reset -1"]), $"a change that does not fit the list is a reset: {Got()}");
+        fail = true;
+        hr = Report(1, 0, 1);
+        check(hr == 0 && got.SequenceEqual(["Add 0", "Reset -1"]), $"a listener that fails on a change gets a reset, the application no error: {hr:x8}, {Got()}");
+        fail = false;
+        list.CollectionChanged -= listener;
+        hr = Report(1, 1, 2);
+        list.CollectionChanged += listener;
+        hr |= Report(1, 2, 3);
+        check(hr == 0 && got.SequenceEqual(["Add 2"]), $"changes nobody listened to do not cost a reset: {Got()}");
+        GC.KeepAlive(list);
+        Ccw.ComRelease(handler);
+    }
+}
