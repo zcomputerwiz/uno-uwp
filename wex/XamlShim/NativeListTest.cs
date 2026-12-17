@@ -192,6 +192,9 @@ static unsafe class NativeListTest
         hr |= Report(3, 0, 2);
         check(hr == 0 && there == 3 && follower.SelectedItem is 'd' && follower.SelectedIndex == 2 && view.CurrentPosition == 2,
               $"and when it is replaced with a smaller one: {follower.SelectedItem} at {follower.SelectedIndex}");
+        hr = Report(0, 0, 2);
+        check(hr == 0 && follower.SelectedItem is 'd' && follower.SelectedIndex == 2 && view.CurrentPosition == 2,
+              $"and when all groups are replaced with the same: {follower.SelectedItem} at {follower.SelectedIndex}");
         var several = new Microsoft.UI.Xaml.Controls.ListView { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Multiple };
         CollectionViews.SetSource(several, view);
         check(several.SelectedItems.Count == 0 && view.CurrentPosition == 2, $"a list for several selected items starts without one: {several.SelectedItems.Count}, {view.CurrentPosition}");
@@ -212,6 +215,28 @@ static unsafe class NativeListTest
             hr |= Report(1, 1, 2);
             check(hr == 0 && waiting.Items.Count > 1 && waiting.SelectedIndex == -1, $"a list that starts empty selects nothing later{(byGroups ? ", by groups" : "")}: {waiting.SelectedIndex} of {waiting.Items.Count}");
         }
+        /* the items of a group replaced as a whole */
+        (items[0], items[1], size) = (Boxing.Box("one"), Boxing.Box("two"), 2);
+        var only = NativeList.From(vector)!;
+        var whole = new CollectionViewSource { IsSourceGrouped = true, Source = new List<object> { only } }.View;
+        CollectionViews.Track(whole);
+        var rows = new Microsoft.UI.Xaml.Controls.ListView();
+        CollectionViews.SetSource(rows, whole);
+        var results = new List<int>();
+        void Replaced(string a, string b, bool keep)
+        {
+            rows.SelectedIndex = 1;
+            items[0] = Boxing.Box(a);
+            if (!keep) items[1] = Boxing.Box(b);
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, int>)(*(IntPtr**)handler)[3])(handler, vector, args);
+            results.Add(rows.SelectedIndex);
+        }
+        (change, index) = (0, 0);
+        Replaced("other", "", true);
+        Replaced("other", "two", false);
+        Replaced("other", "three", false);
+        check(results.SequenceEqual([1, 0, -1]), $"a replaced group keeps the selected item if it is the same object, has the first instead of an equal one, and none without: {string.Join(", ", results)}");
+
         (items[0], items[1], size) = (Boxing.Box("one"), Boxing.Box("two"), 2);
         var again = new Microsoft.UI.Xaml.Controls.ListView();
         CollectionViews.SetSource(again, NativeList.From(vector));

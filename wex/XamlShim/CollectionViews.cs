@@ -34,14 +34,7 @@ public sealed unsafe class UI_Xaml_Data_CollectionView : VectorShim, IUI_Xaml_Da
             get
             {
                 if (index < 0 || index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
-                if (View.CollectionGroups is not { } groups) return View[index];
-                /* Uno's indexer reads all items before this one */
-                foreach (ICollectionViewGroup group in groups)
-                {
-                    if (index < group.GroupItems.Count) return group.GroupItems[index];
-                    index -= group.GroupItems.Count;
-                }
-                throw new ArgumentOutOfRangeException(nameof(index));
+                return View.CollectionGroups is { } groups ? CollectionViews.ItemAt(groups, index) : View[index];
             }
             set => Writable[index] = value!;
         }
@@ -162,6 +155,17 @@ static class CollectionViews
     static readonly PropertyInfo? position = viewType?.GetProperty("CurrentPosition");
     static readonly FieldInfo? currentChanged = viewType?.GetField("CurrentChanged", BindingFlags.Instance | BindingFlags.NonPublic);
 
+    /* Uno's indexer of a grouped view reads all items before this one */
+    public static object? ItemAt(IObservableVector<object> groups, int index)
+    {
+        foreach (ICollectionViewGroup group in groups)
+        {
+            if (index < group.GroupItems.Count) return group.GroupItems[index];
+            index -= group.GroupItems.Count;
+        }
+        throw new ArgumentOutOfRangeException(nameof(index));
+    }
+
     /* the current position without an event: the current item is the same, or a list must not see the change */
     public static void SetPosition(ICollectionView view, int to)
     {
@@ -245,6 +249,7 @@ static class CollectionViews
         readonly ICollectionView view;
         readonly List<int> sizes = [];      /* of the groups, before the change that is being reported */
         int? expected;                      /* the position once the lists have had their turn */
+        (int At, object? Item)? replaced;   /* the groups are being replaced as a whole: the position and the selected item before */
         readonly List<WeakReference<ListViewBase>> shown = [];
 
         public Tracker(ICollectionView view)
@@ -284,6 +289,7 @@ static class CollectionViews
             {
                 sizes.Clear();
                 expected = -1;
+                replaced ??= (at, Lists(view).FirstOrDefault()?.SelectedItem);      /* Refilling clears the groups once more */
                 return;
             }
             int start = sizes.Take(index).Sum(), gone = 0, added = 0;
@@ -320,22 +326,48 @@ static class CollectionViews
             else if (change == CollectionChange.ItemRemoved && at > start + item) SetPosition(view, at - 1);
             else if (change == CollectionChange.Reset)
             {
-                /* Windows clears the selection of a list, for a group before it or its own; without a list the current item stays */
-                if (Lists(view).Any()) view.MoveCurrentToPosition(-1);
+                /* without a list the current item stays */
+                if (Lists(view).FirstOrDefault() is { } list)
+                {
+                    var (current, selected) = AfterReset(at, list.SelectedItem);
+                    view.MoveCurrentToPosition(selected);
+                    if (current != selected) SetPosition(view, current);
+                }
                 else SetPosition(view, at >= start + before ? at - before + sizes[index] : view.Count > 0 ? 0 : -1);
             }
+        }
+
+        /* Windows keeps the selection of a list only if an equal item is in its place. Then the view looks for the item it
+         * had, the very object, and takes its first item when that one is gone. If it is elsewhere, the list does not follow:
+         * its item equals the current one. */
+        (int Current, int Selected) AfterReset(int at, object? item)
+        {
+            if (item == null || at < 0 || at >= view.Count || !item.Equals(ItemAt(view.CollectionGroups, at))) return (-1, -1);
+            int start = 0;
+            foreach (ICollectionViewGroup group in view.CollectionGroups)
+            {
+                int found = NativeList.Behind(group.GroupItems) is { } own ? own.IndexOfObject(item) : group.GroupItems.IndexOf(item);
+                if (found >= 0) return (start + found, at);
+                start += group.GroupItems.Count;
+            }
+            return (0, 0);
         }
 
         public void Chosen() => expected = null;
 
         public void Settle()
         {
+            var before = replaced;
+            replaced = null;
             if (expected is not { } at) return;
             expected = null;
+            int current = at;
+            if (before is { } b) (current, at) = AfterReset(b.At, b.Item);
             if (view.CurrentPosition != at) view.MoveCurrentToPosition(at);
             if (view.CurrentPosition != at) return;
             foreach (var list in Lists(view).ToList())
                 if (list.SelectedIndex != (at < view.Count ? at : -1)) list.SelectedIndex = at < view.Count ? at : -1;
+            if (current != at) SetPosition(view, current);
         }
     }
 }

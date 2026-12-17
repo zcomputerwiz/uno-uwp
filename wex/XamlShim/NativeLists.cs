@@ -105,6 +105,18 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         return -1;
     }
 
+    /* where the application's list finds this very object; an equal value made anew is for the list to judge */
+    public int IndexOfObject(object value)
+    {
+        int at = -1;
+        WithItem(value, item => { at = Find(item); return 0; });
+        return at;
+    }
+
+    /* the list behind the items of a group of a view, which Uno wraps */
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, NativeList> wrapped = new();
+    public static NativeList? Behind(object items) => wrapped.TryGetValue(items, out var list) ? list : null;
+
     public bool Contains(object? value) => IndexOf(value) >= 0;
     public void Insert(int index, object? value) =>
         WithItem(value, item => ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, int>)Vtbl[11])(Pointer, (uint)index, item));
@@ -173,6 +185,7 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         {
             if (changed == null) known = Count;
             changed += CollectionViews.Refilling(value);
+            if (value?.Target is Windows.Foundation.Collections.IObservableVector<object> wrapper) wrapped.AddOrUpdate(wrapper, this);
             if (value?.Target is Microsoft.UI.Xaml.Data.ICollectionView { CollectionGroups: not null } view)
             {
                 (grouped ??= []).Add(view);
