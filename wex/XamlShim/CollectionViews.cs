@@ -164,21 +164,22 @@ static class CollectionViews
         else Ccw.Log("collection view: not Uno's known class, its current position is not corrected");
     }
 
-    static bool SeveralItems(Selector list) => list is ListViewBase { SelectionMode: ListViewSelectionMode.Multiple or ListViewSelectionMode.Extended };
+    public static bool SeveralItems(Selector list) => list is ListViewBase { SelectionMode: ListViewSelectionMode.Multiple or ListViewSelectionMode.Extended };
 
     static readonly PropertyInfo? silent = typeof(Selector).GetProperty("DisableRaiseSelectionChanged", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly Action<Selector, object[], object[]>? raise = typeof(Selector).GetMethod("InvokeSelectionChanged", BindingFlags.Instance | BindingFlags.NonPublic,
         [typeof(object[]), typeof(object[])])?.CreateDelegate<Action<Selector, object[], object[]>>();
 
     /* no SelectionChanged of the list until it is Silenced(list, false) */
-    static void Silenced(Selector list, bool on)
+    public static void Silenced(Selector list, bool on)
     {
         if (silent != null && raise != null) silent.SetValue(list, on);
         else if (on) Ccw.Log("selector: not Uno's known class, SelectionChanged is raised for each step of a change");
     }
 
-    static void RaiseSelectionChanged(Selector list, object? removed, object? added) =>
-        raise?.Invoke(list, removed == null ? [] : [removed], added == null ? [] : [added]);
+    public static bool IsSilent(Selector list) => silent?.GetValue(list) is true;
+
+    public static void RaiseSelectionChanged(Selector list, object[] removed, object[] added) => raise?.Invoke(list, removed, added);
 
     /* the lists that watch the view's current item: all that show it, but for those with IsSynchronizedWithCurrentItem="False" */
     static IEnumerable<Selector> Watching(ICollectionView view) =>
@@ -224,7 +225,12 @@ static class CollectionViews
         /* Windows shows a new source from its start; Uno keeps the scroll position */
         if (list is ListViewBase) Scroller(list)?.ChangeView(0, 0, null, true);
         var view = source as ICollectionView;
-        if (view != null && trackers.TryGetValue(view, out var tracker)) tracker.ShownBy(list);
+        if (list is Selector shown)
+        {
+            if (view != null && trackers.TryGetValue(view, out var tracker)) tracker.ShownBy(shown);
+            (source as NativeList)?.ShownBy(shown);
+            ListSelections.Watch(shown);
+        }
         if (view is { CurrentPosition: 0, Count: 0 }) SetPosition(view, -1);
         int at = view?.CurrentPosition ?? -1;
         bool apart = at >= 0 && (at >= view!.Count || list is Selector { IsSynchronizedWithCurrentItem: null } several && SeveralItems(several));
@@ -299,6 +305,9 @@ static class CollectionViews
     public static void Track(ICollectionView view) => trackers.GetValue(view, v => new Tracker(v));
     public static void Chosen(object? source) { if (source is ICollectionView view && trackers.TryGetValue(view, out var tracker)) tracker.Chosen(); }
 
+    /* the lists that show the view */
+    public static IEnumerable<Selector> Showing(ICollectionView view) => trackers.TryGetValue(view, out var tracker) ? tracker.Showing : [];
+
     /* each view has its turn, also when a handler of the application fails in the turn of one before it */
     public static void Settle(ICollectionView[] views)
     {
@@ -317,9 +326,9 @@ static class CollectionViews
         readonly ICollectionView view;
         readonly List<int> sizes = [];      /* of the groups, before the change that is being reported */
         int? expected;                      /* the position once the lists have had their turn */
-        /* the groups are being replaced as a whole: the position before, and the lists, which are silent until it is done */
+        /* the groups are being replaced as a whole: the position before, and the lists */
         (int At, List<(Selector List, int Index, object? Item)> Lists)? replaced;
-        readonly List<WeakReference<ListViewBase>> shown = [];
+        readonly List<WeakReference<Selector>> shown = [];
 
         public Tracker(ICollectionView view)
         {
@@ -330,23 +339,28 @@ static class CollectionViews
             if (view is { CurrentPosition: 0, Count: 0 }) SetPosition(view, -1);
         }
 
-        public void ShownBy(ItemsControl list)
+        public void ShownBy(Selector list)
         {
             shown.RemoveAll(w => !w.TryGetTarget(out var l) || l == list);
-            if (list is ListViewBase rows) shown.Add(new(rows));
+            shown.Add(new(list));
         }
+
+        public IEnumerable<Selector> Showing => shown.Select(w => w.TryGetTarget(out var l) && l.ItemsSource == view ? l : null).OfType<Selector>();
 
         /* For an item that comes or goes Uno's list takes the index in the group for the index in the list: after the
          * first group it takes away other rows and keeps the removed one. Then all rows are made anew. */
         void NewRows(bool all)
         {
-            foreach (var w in shown)
-                if (w.TryGetTarget(out var list) && list.ItemsSource == view) list.RefreshOnCollectionChanged = all;
+            foreach (var list in Showing.OfType<ListViewBase>()) list.RefreshOnCollectionChanged = all;
         }
 
         static int Size(object group) => ((ICollectionViewGroup)group).GroupItems.Count;
 
-        void Follow(ICollectionViewGroup group) => group.GroupItems.VectorChanged += (_, e) => Items(group, e.CollectionChange, (int)e.Index);
+        void Follow(ICollectionViewGroup group)
+        {
+            group.GroupItems.VectorChanged += (_, e) => Items(group, e.CollectionChange, (int)e.Index);
+            NativeList.Behind(group.GroupItems)?.Feeds(view);
+        }
 
         void Groups(CollectionChange change, int index)
         {
@@ -356,9 +370,8 @@ static class CollectionViews
             {
                 sizes.Clear();
                 expected = -1;
-                if (replaced != null) return;       /* Refilling clears the groups once more */
-                replaced = (at, Selections());
-                foreach (var (list, _, _) in replaced.Value.Lists) Silenced(list, true);
+                ListSelections.Reset(Showing);
+                replaced ??= (at, Selections());        /* Refilling clears the groups once more */
                 return;
             }
             int start = sizes.Take(index).Sum(), gone = 0, added = 0;
@@ -374,6 +387,7 @@ static class CollectionViews
                 added = Size(group);
                 sizes.Insert(index, added);
             }
+            if (replaced == null) ListSelections.Edit(Showing, start, gone, added);     /* else the groups are only filled again */
             expected = at < start ? at : at < start + gone ? -1 : at - gone + added;
             if (expected >= 0) SetPosition(view, expected.Value);
         }
@@ -390,6 +404,8 @@ static class CollectionViews
             int at = view.CurrentPosition, start = sizes.Take(index).Sum(), before = sizes[index];
             sizes[index] = Size(group);
             NewRows(index > 0);     /* also when the groups before it are empty: the rows are kept by group */
+            if (change == CollectionChange.Reset) ListSelections.Reset(Showing);
+            else ListSelections.Edit(Showing, start + item, change == CollectionChange.ItemInserted ? 0 : 1, change == CollectionChange.ItemRemoved ? 0 : 1);
             if (change == CollectionChange.Reset && Selections() is { Count: > 0 } lists)
             {
                 var (current, selected) = AfterReset(at, lists);
@@ -435,15 +451,7 @@ static class CollectionViews
         {
             var (before, to) = (replaced, expected);
             (replaced, expected) = (null, null);
-            /* again: Uno ends the silence when it refuses an item that is not in the list, such as the old one while the groups are empty */
-            if (before is { } quiet) foreach (var (list, _, _) in quiet.Lists) Silenced(list, true);
-            try { if (to is { } at) Place(at, before); }
-            finally { if (before is { } b) foreach (var (list, _, _) in b.Lists) Silenced(list, false); }
-            /* one event for the whole change, and none if the selection is the same, as on Windows; a handler may change the
-             * groups again */
-            if (before is { } was && raise != null)
-                foreach (var (list, _, item) in was.Lists)
-                    if (!Equals(item, list.SelectedItem)) RaiseSelectionChanged(list, item, list.SelectedItem);
+            if (to is { } at) Place(at, before);
         }
 
         void Place(int at, (int At, List<(Selector List, int Index, object? Item)> Lists)? before)

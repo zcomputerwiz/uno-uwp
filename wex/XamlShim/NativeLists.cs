@@ -25,6 +25,8 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
     readonly bool bindable;
     NotifyCollectionChangedEventHandler? changed;
     List<Microsoft.UI.Xaml.Data.ICollectionView>? grouped;         /* the grouped views over this list */
+    readonly List<WeakReference<Microsoft.UI.Xaml.Data.ICollectionView>> fed = [];         /* the views with a group of these items */
+    readonly List<WeakReference<Microsoft.UI.Xaml.Controls.Primitives.Selector>> shown = [];        /* the lists that show it without a view */
     bool subscribed;
     int known;                           /* the size after the last change reported */
 
@@ -163,19 +165,44 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         };
     }
 
+    public void Feeds(Microsoft.UI.Xaml.Data.ICollectionView view)
+    {
+        fed.RemoveAll(w => !w.TryGetTarget(out var v) || v == view);
+        fed.Add(new(view));
+    }
+
+    public void ShownBy(Microsoft.UI.Xaml.Controls.Primitives.Selector list)
+    {
+        shown.RemoveAll(w => !w.TryGetTarget(out var l) || l == list);
+        shown.Add(new(list));
+    }
+
     /* Uno's paths for one item index its own state with the change's index, and throw when that is out of step with the
      * list. The application's own Append or RemoveAt would fail then; a reset puts Uno's state right. */
     void Relay(IntPtr args)
     {
         if (changed == null) return;
         var change = Change(args);
-        try { changed?.Invoke(this, change); }
+        var direct = shown.Select(w => w.TryGetTarget(out var l) && ReferenceEquals(l.ItemsSource, this) ? l : null).OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>().ToList();
+        var views = (grouped ?? []).Concat(fed.Select(w => w.TryGetTarget(out var v) ? v : null).OfType<Microsoft.UI.Xaml.Data.ICollectionView>());
+        var open = ListSelections.Begin(direct.Concat(views.SelectMany(CollectionViews.Showing)));
+        try
+        {
+            if (change.Action == NotifyCollectionChangedAction.Reset) ListSelections.Reset(direct);
+            else ListSelections.Edit(direct, Math.Max(change.NewStartingIndex, change.OldStartingIndex), change.OldItems?.Count ?? 0, change.NewItems?.Count ?? 0);
+            changed?.Invoke(this, change);
+        }
         catch (Exception e) when (change.Action != NotifyCollectionChangedAction.Reset)
         {
             Ccw.Log($"{change.Action} at {Math.Max(change.NewStartingIndex, change.OldStartingIndex)} of a list failed, reset instead: {e}");
             changed?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
         }
-        finally { if (grouped != null) CollectionViews.Settle(grouped.ToArray()); }      /* also when a handler fails: the lists are silent until then */
+        finally      /* also when a handler fails: the lists are silent until then */
+        {
+            ListSelections.Quiet(open);
+            try { if (grouped != null) CollectionViews.Settle(grouped.ToArray()); }
+            finally { ListSelections.End(open); }
+        }
     }
 
     /* the application's VectorChanged, relayed once something listens */

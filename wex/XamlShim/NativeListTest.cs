@@ -16,7 +16,7 @@ static unsafe class NativeListTest
     static int reads;                                    /* calls of GetAt */
     static int change;
     static IntPtr vector, observable, args, handler;
-    static readonly IntPtr[] items = new IntPtr[2];      /* strings, as the application boxed them; null beyond */
+    static readonly IntPtr[] items = new IntPtr[8];      /* strings, as the application boxed them; null beyond */
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int QueryInterface(IntPtr self, Guid* iid, IntPtr* result)
@@ -315,8 +315,80 @@ static unsafe class NativeListTest
         check(ReferenceEquals(bound.ItemsSource, empty) && empty.CurrentPosition == -1, $"a binding to a view without items: {empty.CurrentPosition}");
         sources.Items = null;
         check(bound.ItemsSource == null && bound.Items.Count == 0, "and then to nothing");
+        Selections(check);
         GC.KeepAlive(list);
         Ccw.ComRelease(handler);
+    }
+
+    /* the items of the vector, which then reports the change */
+    static int Now(int what, uint at, params string[] now)
+    {
+        for (int i = 0; i < items.Length; i++) items[i] = i < now.Length ? Array.Find(boxes, b => b.Text == now[i]).Box : IntPtr.Zero;
+        return Report(what, at, (uint)now.Length);
+    }
+    static readonly (string Text, IntPtr Box)[] boxes = new[] { "a", "b", "c", "d", "e", "x", "ab", "cde", "fg", "cdy" }.Select(t => (t, Boxing.Box(t))).ToArray();
+
+    /* the selection while the list changes (BXAML-14) */
+    static void Selections(Action<bool, string> check)
+    {
+        var told = new List<string>();
+        void Watch(Microsoft.UI.Xaml.Controls.ListView l) => l.SelectionChanged += (_, e) => told.Add($"{string.Join("+", e.RemovedItems)}>{string.Join("+", e.AddedItems)}");
+        string Chosen(Microsoft.UI.Xaml.Controls.ListView l) => $"{string.Join("+", l.SelectedItems)} at {l.SelectedIndex} {l.SelectedItem}";
+        string Told() { var s = string.Join(", ", told); told.Clear(); return s; }
+        void Is(Microsoft.UI.Xaml.Controls.ListView l, int hr, string chosen, string events, string what)
+        {
+            var (c, t) = (Chosen(l), Told());
+            check(hr == 0 && c == chosen && t == events, $"{what}: {c}; events \"{t}\"");
+        }
+
+        Now(0, 0, "a", "b", "c", "d");
+        var one = new Microsoft.UI.Xaml.Controls.ListView { ItemsSource = NativeList.From(vector) };
+        Now(0, 0, "a", "b", "c", "d");
+        one.SelectedIndex = 2;
+        Watch(one);
+        Is(one, Now(1, 0, "x", "a", "b", "c", "d"), "c at 3 c", "", "an item inserted before the selected one");
+        Is(one, Now(2, 0, "a", "b", "c", "d"), "c at 2 c", "", "an item removed before the selected one");
+        Is(one, Now(2, 2, "a", "b", "d"), " at -1 ", "c>", "the selected item removed");
+
+        var some = new Microsoft.UI.Xaml.Controls.ListView { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Multiple };
+        some.ItemsSource = NativeList.From(vector);
+        Now(0, 0, "a", "b", "c", "d", "e");
+        Watch(some);
+        foreach (var i in new[] { 3, 1, 4 }) some.SelectedItems.Add(some.Items[i]);
+        Told();
+        Is(some, Now(1, 0, "x", "a", "b", "c", "d", "e"), "d+b+e at 4 d", "", "several: an item inserted before");
+        Is(some, Now(2, 1, "x", "b", "c", "d", "e"), "d+b+e at 3 d", "", "several: an item removed before");
+        Is(some, Now(2, 1, "x", "c", "d", "e"), "d+e at 2 d", "b>", "several: one of them removed");
+        Is(some, Now(3, 2, "x", "c", "a", "e"), "e at 3 e", "d>", "several: the first of them replaced");
+        some.SelectedItems.Add(some.Items[0]);
+        Told();
+        Is(some, Now(0, 0, "x", "c", "b", "e"), "e+x at 3 e", "", "several: all replaced, the same ones at their places");
+        Is(some, Now(0, 0, "x", "e", "b"), "x at 0 x", "e>", "several: all replaced, one at another place");
+        Is(some, Now(0, 0), " at -1 ", "x>", "several: the list cleared");
+
+        int nested = 0;
+        Now(0, 0, "a", "b", "c", "d");
+        foreach (var i in new[] { 3, 1 }) some.SelectedItems.Add(some.Items[i]);
+        Told();
+        Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler further = (_, _) => { if (nested++ == 0) Now(1, 0, "x", "b", "c", "a"); };
+        some.SelectionChanged += further;
+        Is(some, Now(2, 3, "a", "b", "c") | Now(2, 0, "b", "c", "a"), "b at 1 b", "d>", "several: a handler changes the list again");
+        some.SelectionChanged -= further;
+
+        Now(0, 0, "ab", "cde");
+        var view = new CollectionViewSource { IsSourceGrouped = true, Source = NativeList.From(vector) }.View;
+        var both = new Microsoft.UI.Xaml.Controls.ListView { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Extended };
+        both.ItemsSource = view;
+        Watch(both);
+        foreach (var i in new[] { 3, 0, 4 }) both.SelectedItems.Add(both.Items[i]);
+        Told();
+        Is(both, Now(1, 0, "fg", "ab", "cde"), "d+a+e at 5 d", "", "several in groups: a group inserted before");
+        Is(both, Now(3, 2, "fg", "ab", "cdy"), "a at 2 a", "d+e>", "several in groups: their group replaced");
+        both.SelectedItems.Add(both.Items[6]);
+        Told();
+        Is(both, Now(0, 0, "fg", "ab", "cdy"), "a+y at 2 a", "", "several in groups: all groups replaced, the same");
+        Is(both, Now(2, 0, "ab", "cdy"), "a+y at 0 a", "", "several in groups: a group removed before");
+        Is(both, Now(2, 0, "cdy"), "y at 2 y", "a>", "several in groups: the group of one removed");
     }
 
     sealed class Sources : System.ComponentModel.INotifyPropertyChanged
