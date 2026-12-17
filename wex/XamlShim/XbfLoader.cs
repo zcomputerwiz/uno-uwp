@@ -315,6 +315,7 @@ public static unsafe partial class XbfLoader
             NullValues(doc.Root);
             TextValues(doc.Root);
             StandInControls(doc.Root);
+        OwnPanels(doc.Root);
         }
         return doc;
     }
@@ -394,6 +395,25 @@ public static unsafe partial class XbfLoader
             {
                 e.SetAttributeValue(XNamespace.Xmlns + "wexstandin", standInNamespace.NamespaceName);
                 target.Value = "wexstandin:" + target.Value;
+            }
+        }
+    }
+
+    /* panels of XamlShim's own for classes Uno has without a layout (WrapGridPanel.cs): the element, its property
+     * elements and a style's TargetType name ours */
+    static readonly Dictionary<string, string> ownPanels = new(StringComparer.Ordinal) { ["ItemsWrapGrid"] = nameof(WrapGridPanel) };
+
+    static void OwnPanels(XElement root)
+    {
+        foreach (var e in root.DescendantsAndSelf())
+        {
+            var parts = e.Name.LocalName.Split('.', 2);
+            if (e.Name.Namespace == presentation && ownPanels.TryGetValue(parts[0], out var own))
+                e.Name = shimNamespace + (parts.Length > 1 ? own + "." + parts[1] : own);
+            if (e.Attribute("TargetType") is { } target && ownPanels.TryGetValue(target.Value, out var ours))
+            {
+                e.SetAttributeValue(XNamespace.Xmlns + "wexpanel", shimNamespace.NamespaceName);
+                target.Value = "wexpanel:" + ours;
             }
         }
     }

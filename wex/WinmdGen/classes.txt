@@ -263,6 +263,8 @@ Windows.UI.Xaml.Controls.ItemsPresenter
 --class
 Windows.UI.Xaml.Controls.ListViewItem
 --class
+Windows.UI.Xaml.Controls.GridViewItem
+--class
 Windows.UI.Xaml.Controls.Slider
 --class
 Windows.UI.Xaml.Controls.ToggleSwitch

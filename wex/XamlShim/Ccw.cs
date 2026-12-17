@@ -81,6 +81,7 @@ public abstract class ShimFactory : ShimObject
         /* Windows.UI.Xaml.X is Uno's Microsoft.UI.Xaml.X; WinUI 2's Microsoft.UI.Xaml.X is Uno's class of that name */
         const string prefix = "Windows.UI.Xaml.", winui2 = "Microsoft.UI.Xaml.";
         if (!className.StartsWith(prefix, StringComparison.Ordinal) && !className.StartsWith(winui2, StringComparison.Ordinal)) return null;
+        if (className == "Windows.UI.Xaml.Controls.ItemsWrapGrid") return new WrapGridPanel();     /* Uno's lays out nothing */
         var type = unoTypes.GetOrAdd(className, name =>
         {
             var unoName = name.StartsWith(winui2, StringComparison.Ordinal) ? name : "Microsoft.UI.Xaml." + name[prefix.Length..];

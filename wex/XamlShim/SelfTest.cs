@@ -44,6 +44,7 @@ static unsafe class SelfTest
             TitleBarButtons();
             BoldFace();
             NativeListTest.Run(Check);
+        WrapGridPanelTest.Run(Check);
             Rows();
             SourceBindings();
         }
