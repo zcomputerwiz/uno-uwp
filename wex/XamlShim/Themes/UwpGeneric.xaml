@@ -5,7 +5,9 @@
   XamlShim uses them so applications built against Windows.UI.Xaml look and measure as on Windows.
   Changed for XamlShim: XamlAutoFontFamily (Segoe UI on Windows) is Selawik, an open metric-compatible font;
   the default style for ContentPresenter (Left/Top) is left out: merged into the application resources these
-  default styles act as implicit styles and would also reach the templates of Uno's own window chrome.
+  default styles act as implicit styles and would also reach the templates of Uno's own window chrome;
+  the rows of ListView and GridView use the styles made of ordinary elements (ListViewItemExpanded, GridViewItemExpanded):
+  Uno's ListViewItemPresenter only shows the content, without padding, colours or a background that takes clicks.
 -->
 
 <ResourceDictionary xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
@@ -20597,7 +20599,7 @@
         </Setter>
     </Style>
 
-    <Style TargetType="ListViewItem" BasedOn="{StaticResource ListViewItemRevealStyle}" />
+    <Style TargetType="ListViewItem" BasedOn="{StaticResource ListViewItemExpanded}" />
 
     <Style TargetType="ListViewItem" x:Key="ListViewItemExpanded">
         <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
@@ -22887,7 +22889,7 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
-    <Style TargetType="GridViewItem" BasedOn="{StaticResource GridViewItemRevealStyle}" />
+    <Style TargetType="GridViewItem" BasedOn="{StaticResource GridViewItemExpanded}" />
 
     <Style x:Key="CommandBarWithoutRevealStyle" TargetType="CommandBar">
         <Setter Property="Background" Value="{ThemeResource CommandBarBackground}" />

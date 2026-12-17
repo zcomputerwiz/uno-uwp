@@ -25,13 +25,21 @@ for target in ('ContentPresenter',):
     end = body.index('</Style>', start) + len('</Style>')
     body = body[:start] + '    <!-- XamlShim: the default style for ' + target + ' is left out (see the header) -->' + body[end:]
     removed.append(target)
+# Uno's ListViewItemPresenter is almost empty: the rows are made of ordinary elements instead (see the header)
+for target in ('ListViewItem', 'GridViewItem'):
+    style = '<Style TargetType="' + target + '" BasedOn="{StaticResource ' + target + '%s}" />'
+    if body.count(style % 'RevealStyle') != 1:
+        raise SystemExit('default style for ' + target + ' not found')
+    body = body.replace(style % 'RevealStyle', style % 'Expanded')
 header = (notice + '\n<!--\n'
           '  From https://github.com/microsoft/microsoft-ui-xaml (dxaml/xcp/dxaml/themes/generic.xaml, commit ' + commit + '):\n'
           '  the XAML framework\'s own default styles, which are the UWP system styles (Windows.UI.Xaml without WinUI 2).\n'
           '  XamlShim uses them so applications built against Windows.UI.Xaml look and measure as on Windows.\n'
           '  Changed for XamlShim: XamlAutoFontFamily (Segoe UI on Windows) is Selawik, an open metric-compatible font;\n'
           '  the default style for ContentPresenter (Left/Top) is left out: merged into the application resources these\n'
-          '  default styles act as implicit styles and would also reach the templates of Uno\'s own window chrome.\n'
+          '  default styles act as implicit styles and would also reach the templates of Uno\'s own window chrome;\n'
+          '  the rows of ListView and GridView use the styles made of ordinary elements (ListViewItemExpanded, GridViewItemExpanded):\n'
+          '  Uno\'s ListViewItemPresenter only shows the content, without padding, colours or a background that takes clicks.\n'
           '-->')
 open(out, 'w', encoding='utf-8', newline='\n').write(header + body.replace('\r\n', '\n'))
 print(f'{count} font references mapped')

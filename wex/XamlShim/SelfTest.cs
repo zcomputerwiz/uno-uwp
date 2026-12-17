@@ -44,6 +44,7 @@ static unsafe class SelfTest
             TitleBarButtons();
             BoldFace();
             NativeListTest.Run(Check);
+            Rows();
         }
         catch (Exception e)
         {
@@ -52,6 +53,25 @@ static unsafe class SelfTest
         lines.Add($"{lines.Count - failures} ok, {failures} failed");
         File.WriteAllLines(file, lines);
         return failures;
+    }
+
+    /* the rows of a list without styles of the application's own */
+    static void Rows()
+    {
+        var partly = new Mux.Style(typeof(Mux.Controls.ListViewItem));
+        partly.Setters.Add(new Mux.Setter(Mux.FrameworkElement.TagProperty, "partly"));
+        foreach (var row in new Mux.Controls.ContentControl[] { new Mux.Controls.ListViewItem(), new Mux.Controls.GridViewItem(), new Mux.Controls.ListViewItem { Style = partly } })
+        {
+            row.Content = "text";
+            row.Width = 300;
+            row.ApplyTemplate();
+            row.Measure(new Windows.Foundation.Size(300, 100));
+            row.Arrange(new Windows.Foundation.Rect(0, 0, 300, 44));
+            var root = Mux.Media.VisualTreeHelper.GetChildrenCount(row) > 0 ? Mux.Media.VisualTreeHelper.GetChild(row, 0) : null;
+            Check(root is Mux.Controls.Panel { Background: not null } or Mux.Controls.Border { Background: not null }, $"a {row.Tag} {row.GetType().Name} takes clicks beside its content: {root?.GetType().Name}");
+            if (row is Mux.Controls.ListViewItem)
+                Check((root as Mux.FrameworkElement)?.FindName("ContentPresenter") is Mux.FrameworkElement { Margin.Left: 12 }, "its content starts 12 in");
+        }
     }
 
     /* the extended title bar: what moves the window, the colours the application sets, and the overlay's layout */
