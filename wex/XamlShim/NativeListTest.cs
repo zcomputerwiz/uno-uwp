@@ -14,6 +14,7 @@ static unsafe class NativeListTest
     static uint size, index;
     static int change;
     static IntPtr vector, observable, args, handler;
+    static readonly IntPtr[] items = new IntPtr[2];      /* strings, as the application boxed them; null beyond */
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int QueryInterface(IntPtr self, Guid* iid, IntPtr* result)
@@ -25,7 +26,7 @@ static unsafe class NativeListTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static uint Count(IntPtr self) => 1;
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetAt(IntPtr self, uint at, IntPtr* item) { *item = IntPtr.Zero; return at < size ? 0 : unchecked((int)0x8000000B); }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetAt(IntPtr self, uint at, IntPtr* item) { *item = at < items.Length ? items[at] : IntPtr.Zero; if (*item != IntPtr.Zero) Marshal.AddRef(*item); return at < size ? 0 : unchecked((int)0x8000000B); }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetSize(IntPtr self, uint* result) { *result = size; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetChange(IntPtr self, int* result) { *result = change; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetIndex(IntPtr self, uint* result) { *result = index; return 0; }
@@ -39,15 +40,26 @@ static unsafe class NativeListTest
         return 0;
     }
 
-    /* an object whose only member is its vtable: IUnknown, three empty slots, then two methods */
+    /* as C++/CX's Vector<Object^>: the same object, not an equal one */
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int IndexOf(IntPtr self, IntPtr item, uint* result, byte* found)
+    {
+        int at = Array.IndexOf(items, item);
+        *found = (byte)(at >= 0 ? 1 : 0);
+        *result = at >= 0 ? (uint)at : 0;
+        return 0;
+    }
+
+    /* an object whose only member is its vtable: IUnknown, three empty slots, then two methods, GetView and IndexOf */
     static IntPtr Make(IntPtr first, IntPtr second)
     {
-        var o = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(NativeListTest), sizeof(IntPtr) * 9);
+        var o = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(NativeListTest), sizeof(IntPtr) * 11);
         o[0] = (IntPtr)(o + 1);
         o[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&QueryInterface;
         o[2] = o[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&Count;
         o[7] = first;
         o[8] = second;
+        o[10] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, byte*, int>)&IndexOf;
         return (IntPtr)o;
     }
 
@@ -89,6 +101,10 @@ static unsafe class NativeListTest
         list.CollectionChanged += listener;
         hr |= Report(1, 2, 3);
         check(hr == 0 && got.SequenceEqual(["Add 2"]), $"changes nobody listened to do not cost a reset: {Got()}");
+        items[0] = Boxing.Box("one");
+        items[1] = Boxing.Box("two");
+        size = 2;
+        check(list.IndexOf("two") == 1 && list.IndexOf("three") == -1 && list.Contains("one"), "a string is found in a list that compares objects");
         GC.KeepAlive(list);
         Ccw.ComRelease(handler);
     }

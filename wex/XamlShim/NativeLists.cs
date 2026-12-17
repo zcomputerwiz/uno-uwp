@@ -83,9 +83,15 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
             uint index;
             byte found;
             Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, byte*, int>)Vtbl[9])(Pointer, item, &index, &found));
-            return found != 0 ? (int)index : -1;
+            if (found != 0) return (int)index;
         }
         finally { if (item != IntPtr.Zero) Ccw.ComRelease(item); }
+        /* A string or a number was boxed anew for the call, and a C++/CX vector of objects looks for the same object:
+         * look for an equal value. (Uno asks this way for the selected item and for an item's container.) */
+        if (value is string or ValueType)
+            for (int i = 0, n = Count; i < n; i++)
+                if (value.Equals(this[i])) return i;
+        return -1;
     }
 
     public bool Contains(object? value) => IndexOf(value) >= 0;
