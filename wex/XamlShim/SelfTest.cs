@@ -112,7 +112,7 @@ static unsafe class SelfTest
         Check(list.SelectedIndex == 0 && letters.View.CurrentPosition == 0, $"a list with a selection takes over the current item of a new view: {list.SelectedIndex}, {letters.View.CurrentPosition}");
     }
 
-    /* SelectionChanged at a new source: one event, once the new items are there */
+    /* SelectionChanged at a new source, once the new items are there: the old item goes, then the view's current item comes */
     static void NewSources()
     {
         static List<string> Some(string name, int count) => Enumerable.Range(0, count).Select(n => name + n).ToList();
@@ -151,6 +151,16 @@ static unsafe class SelfTest
         list.ItemsSource = other;
         Check(list.SelectedItem is "d1" && list.SelectedIndex == 4 && other.CurrentPosition == 4 && moved == 0 && told.SequenceEqual(["b1> of 6", ">d1 of 6"]),
               $"a new view with its current item at the same index: {list.SelectedItem}, {other.CurrentPosition}, moved {moved} times; {string.Join(", ", told)}");
+
+        list.ItemsSource = View("a", "b");
+        list.SelectedIndex = 4;
+        told.Clear();
+        other = View("c", "d");
+        other.MoveCurrentToPosition(4);
+        then = () => { if (list.SelectedIndex == -1) list.SelectedIndex = 0; };
+        list.ItemsSource = other;
+        Check(list.SelectedItem is "d1" && list.SelectedIndex == 4 && other.CurrentPosition == 4 && told.SequenceEqual(["b1> of 6", ">c0 of 6", "c0>d1 of 6"]),
+              $"a handler that selects the first does not move the new view: {list.SelectedItem}, {other.CurrentPosition}; {string.Join(", ", told)}");
 
         told.Clear();
         other = View("c", "d");

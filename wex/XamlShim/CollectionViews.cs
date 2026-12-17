@@ -245,15 +245,16 @@ static class CollectionViews
         finally { if (selector != null) Silenced(selector, false); }
         if (selector == null) return;
         /* The events come once the new items are there: a handler may select one of them, or set another source. As Windows 10
-         * does it: the old item goes first, unless an equal one is in its place; then the view's current item comes. */
+         * does it: the old item goes first, unless an equal one is in its place; then the view's current item comes, also
+         * instead of one that the handler selected (WinUI's list follows the view only from then on). */
         if (!stays)
             try { raise?.Invoke(selector, removed, SelectedItems(selector)); }
-            finally { if (ReferenceEquals(list.ItemsSource, source) && selector.SelectedIndex == -1) Select(); }
+            finally { if (ReferenceEquals(list.ItemsSource, source)) Select(); }
         else if (selector.SelectedIndex != index) raise?.Invoke(selector, removed, SelectedItems(selector));
 
         void Select()
         {
-            if (at >= 0 && !apart && view!.CurrentPosition == at && Lists(view).Contains(selector)) selector!.SelectedIndex = at;
+            if (at >= 0 && !apart && at < view!.Count && Lists(view).Contains(selector)) selector!.SelectedIndex = at;
         }
     }
 
