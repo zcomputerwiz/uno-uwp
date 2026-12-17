@@ -185,9 +185,10 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         var change = Change(args);
         var direct = shown.Select(w => w.TryGetTarget(out var l) && ReferenceEquals(l.ItemsSource, this) ? l : null).OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>().ToList();
         var views = (grouped ?? []).Concat(fed.Select(w => w.TryGetTarget(out var v) ? v : null).OfType<Microsoft.UI.Xaml.Data.ICollectionView>());
-        var open = ListSelections.Begin(direct.Concat(views.SelectMany(CollectionViews.Showing)));
+        ListSelections.Open? open = null;
         try
         {
+            open = ListSelections.Begin(direct.Concat(views.SelectMany(CollectionViews.Showing)));
             if (change.Action == NotifyCollectionChangedAction.Reset) ListSelections.Reset(direct);
             else ListSelections.Edit(direct, Math.Max(change.NewStartingIndex, change.OldStartingIndex), change.OldItems?.Count ?? 0, change.NewItems?.Count ?? 0);
             changed?.Invoke(this, change);
@@ -199,9 +200,9 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         }
         finally      /* also when a handler fails: the lists are silent until then */
         {
-            ListSelections.Quiet(open);
+            if (open is { } opened) ListSelections.Quiet(opened);
             try { if (grouped != null) CollectionViews.Settle(grouped.ToArray()); }
-            finally { ListSelections.End(open); }
+            finally { if (open is { } opened2) ListSelections.End(opened2); }
         }
     }
 

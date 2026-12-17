@@ -119,20 +119,28 @@ static class ListSelections
     public static Open Begin(IEnumerable<Selector> lists)
     {
         var open = new List<Selector>();
-        foreach (var list in lists)
+        try
         {
-            if (open.Contains(list)) continue;
-            bool several = CollectionViews.SeveralItems(list);
-            if (several && internally == null) continue;
-            var state = Of(list);
-            open.Add(list);
-            if (state.Depth++ > 0) continue;
-            (state.Several, state.Reset, state.Item, state.Source) = (several, false, list.SelectedItem, list.ItemsSource);
-            state.WasSilent = CollectionViews.IsSilent(list);
-            CollectionViews.Silenced(list, true);
-            if (!several) continue;
-            state.WasInternal = (bool)internally!.GetValue(list)!;
-            internally.SetValue(list, true);
+            foreach (var list in lists)
+            {
+                if (open.Contains(list)) continue;
+                bool several = CollectionViews.SeveralItems(list);
+                if (several && internally == null) continue;
+                var state = Of(list);
+                if (state.Depth > 0) { state.Depth++; open.Add(list); continue; }
+                (state.Several, state.Reset, state.Item, state.Source) = (several, false, list.SelectedItem, list.ItemsSource);
+                state.WasSilent = CollectionViews.IsSilent(list);
+                state.WasInternal = several && (bool)internally!.GetValue(list)!;
+                state.Depth = 1;            /* from here on End restores what it finds in the state */
+                open.Add(list);
+                CollectionViews.Silenced(list, true);
+                if (several) internally!.SetValue(list, true);
+            }
+        }
+        catch (Exception)           /* the lists opened so far are not left silent */
+        {
+            try { End(new(open)); } catch (Exception) { }
+            throw;
         }
         return new(open);
     }
