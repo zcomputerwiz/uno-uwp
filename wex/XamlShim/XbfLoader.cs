@@ -315,7 +315,7 @@ public static unsafe partial class XbfLoader
             NullValues(doc.Root);
             TextValues(doc.Root);
             StandInControls(doc.Root);
-        OwnPanels(doc.Root);
+            OwnPanels(doc.Root);
         }
         return doc;
     }

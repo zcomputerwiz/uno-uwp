@@ -60,6 +60,17 @@ static class WrapGridPanelTest
         Layout(columns, new(double.PositiveInfinity, 160));
         Is(Moves(columns), "5 6 0 2 5 6 0 3", "keys in columns: right and left a column, down and up by one");
 
+        /* the members of Uno's the arrow keys use, so that an update of Uno breaks this test and not the keys */
+        check(WrapGridPanel.Missing.Length == 0, $"wrap grid, Uno's FocusedIndexContainerItem (int, SelectorItem, object), TryMoveKeyboardFocusAndSelection and KeyboardModifiers: " +
+              (WrapGridPanel.Missing.Length == 0 ? "found" : "missing " + WrapGridPanel.Missing));
+
+        /* the visible items: seven in rows of three (cell 100x50), seen between two offsets along the lines */
+        string Seen(double start, double end) => keys.VisibleRange(start, end) is var (f, l) ? $"{f}-{l}" : "";
+        Is(string.Join(" ", Seen(0, 80), Seen(60, 110), Seen(50, 100), Seen(500, 600), Seen(0, double.PositiveInfinity), Seen(40, 40), Seen(double.NaN, 10)),
+           "0-5 3-6 3-5 -1--1 0-6 -1--1 -1--1", "visible items: lines partly seen count, an edge does not, none past the end");
+        Is($"{keys.FirstVisibleIndex} {keys.LastVisibleIndex} {Reflect.Get(Shim.For(keys), "LastVisibleIndex")} {Panel(0).FirstVisibleIndex}", "0 6 6 -1",
+           "FirstVisibleIndex and LastVisibleIndex without a scroll viewer: all, also as an application reads them; none without items");
+
         /* what an application gets: a panel made in code is this one, and is an ItemsWrapGrid to it; a tile is a GridViewItem */
         var made = ShimFactory.CreateUno("Windows.UI.Xaml.Controls.ItemsWrapGrid");
         check(made is WrapGridPanel && Shim.For(made) is UI_Xaml_Controls_ItemsWrapGrid,

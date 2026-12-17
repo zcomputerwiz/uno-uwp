@@ -14,7 +14,8 @@
 //  - arrow keys (GetTargetIndexFromNavigationAction): along a line the next or previous item, held at the first and
 //    the last; across the lines the item a line further, or none at the first and the last line. Uno moves the focus
 //    and the selection (ListViewBase.TryMoveKeyboardFocusAndSelection); left to it, it would take this panel's lines
-//    for a vertical list, as it cannot ask it its direction.
+//    for a vertical list, as it cannot ask it its direction;
+//  - FirstVisibleIndex and LastVisibleIndex from the scroll viewer's offset and viewport (Uno's throw).
 // The theme's GridView, an application's XAML and an application's code all get this class instead of Uno's.
 using System.Reflection;
 using Microsoft.UI.Xaml;
@@ -38,11 +39,21 @@ public sealed class WrapGridPanel : ItemsWrapGrid
         KeyDown += OnKeyDown;
     }
 
+    /* Uno's internal members the arrow keys need; Missing names those not found as expected (a self-test checks it) */
     static readonly PropertyInfo? focused = typeof(ListViewBase).GetProperty("FocusedIndexContainerItem", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly MethodInfo? move = typeof(ListViewBase).GetMethod("TryMoveKeyboardFocusAndSelection", BindingFlags.Instance | BindingFlags.NonPublic,
                                                                        [typeof(int), typeof(VirtualKeyModifiers)]);
 
     static readonly PropertyInfo? modifiers = typeof(KeyRoutedEventArgs).GetProperty("KeyboardModifiers", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+    internal static readonly string Missing = string.Join(", ", new[]
+    {
+        focused == null ? "ListViewBase.FocusedIndexContainerItem" :
+            focused.PropertyType != typeof(ValueTuple<int, SelectorItem, object>) ? $"ListViewBase.FocusedIndexContainerItem as (int, SelectorItem, object), not {focused.PropertyType}" : null,
+        move == null ? "ListViewBase.TryMoveKeyboardFocusAndSelection(int, VirtualKeyModifiers)" : null,
+        modifiers == null || modifiers.PropertyType != typeof(VirtualKeyModifiers) ? "KeyRoutedEventArgs.KeyboardModifiers" : null,
+    }.Where(m => m != null));
+    static bool told;
 
     /* the index an arrow key leads to from index, or -1 */
     public int Target(VirtualKey key, int index, int count)
@@ -57,6 +68,11 @@ public sealed class WrapGridPanel : ItemsWrapGrid
 
     void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (Missing.Length > 0 && !told)
+        {
+            told = true;
+            Ccw.Log($"a GridView's arrow keys are Uno's own (a vertical list), or lose Shift and Ctrl: Uno has no {Missing}");
+        }
         if (e.Handled || focused == null || move == null || ItemsControl.GetItemsOwner(this) is not ListViewBase owner || !owner.IsEnabled) return;
         DependencyObject? at = e.OriginalSource as DependencyObject;
         while (at != null && at is not SelectorItem) at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at);
@@ -103,6 +119,7 @@ public sealed class WrapGridPanel : ItemsWrapGrid
 
         /* in floating point, as the room may be infinite; then cut to a whole number */
         double fit = Math.Max(1.0, room / Across(cell));
+        if (!(fit >= 1)) fit = 1;
         if (MaximumRowsOrColumns > 0) fit = Math.Min(fit, MaximumRowsOrColumns);
         lines = (int)Math.Min(50000.0, fit);
 
@@ -121,5 +138,40 @@ public sealed class WrapGridPanel : ItemsWrapGrid
             children[i].Arrange(new Rect(at.Width, at.Height, cell.Width, cell.Height));
         }
         return finalSize;
+    }
+
+    /* Uno's are stubs that throw; with every item made and one cell, the items in the scroll viewer's viewport follow from
+       its offset: an application reads them for its scroll position and to load more items */
+    public new int FirstVisibleIndex => Visible().First;
+    public new int LastVisibleIndex => Visible().Last;
+
+    (int First, int Last) Visible()
+    {
+        if (Children.Count == 0) return (-1, -1);
+        DependencyObject? up = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(this);
+        while (up != null && up is not ScrollViewer) up = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(up);
+        if (up is ScrollViewer scroller)
+        {
+            try
+            {
+                var at = TransformToVisual(scroller).TransformPoint(new Point(0, 0));
+                double offset = -(Rows ? at.Y : at.X);
+                return VisibleRange(offset, offset + (Rows ? scroller.ViewportHeight : scroller.ViewportWidth));
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+        }
+        return VisibleRange(0, Along(RenderSize));
+    }
+
+    /* the first and the last item at least partly between start and end along the lines, in the panel's coordinates */
+    internal (int First, int Last) VisibleRange(double start, double end)
+    {
+        int count = Children.Count, used = (count + lines - 1) / lines;
+        if (count == 0 || double.IsNaN(start) || double.IsNaN(end) || !(end > start)) return (-1, -1);
+        var (alongStart, _) = PaddingAlong;
+        double size = Along(cell);
+        double firstLine = Math.Clamp(Math.Floor((start - alongStart) / size), 0, used), lastLine = Math.Clamp(Math.Ceiling((end - alongStart) / size) - 1, -1, used - 1);
+        if (firstLine > lastLine) return (-1, -1);
+        return ((int)firstLine * lines, Math.Min(count - 1, ((int)lastLine + 1) * lines - 1));
     }
 }
