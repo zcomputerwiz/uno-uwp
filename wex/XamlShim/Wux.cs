@@ -672,7 +672,7 @@ public unsafe partial class UI_Xaml_Controls_ContentControl
     /* any content: elements, values (the Calculator's digit buttons get a Char16) and the application's objects */
     int IUI_Xaml_Controls_IContentControl_Abi.put_Content(IntPtr value)
     {
-        ((UnoControls.ContentControl)UnoObject!).Content = Boxing.Unbox(value);
+        ((UnoControls.ContentControl)UnoObject!).Content = Boxing.UnboxObject(value);
         return 0;
     }
 }

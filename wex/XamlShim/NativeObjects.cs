@@ -48,7 +48,7 @@ public sealed unsafe class NativeCommand : System.Windows.Input.ICommand
 
     public bool CanExecute(object? parameter)
     {
-        var p = Boxing.Box(parameter);
+        var p = Boxing.BoxObject(parameter);
         byte result;
         int hr = UI_Xaml_Input_ICommand_Call.CanExecute(Pointer, p, &result);
         if (p != IntPtr.Zero) Ccw.ComRelease(p);
@@ -58,7 +58,7 @@ public sealed unsafe class NativeCommand : System.Windows.Input.ICommand
 
     public void Execute(object? parameter)
     {
-        var p = Boxing.Box(parameter);
+        var p = Boxing.BoxObject(parameter);
         int hr = UI_Xaml_Input_ICommand_Call.Execute(Pointer, p);
         if (p != IntPtr.Zero) Ccw.ComRelease(p);
         if (hr < 0 || Ccw.Tracing) Ccw.Log($"ICommand.Execute({parameter?.GetType().Name ?? "null"}): {hr:x8}");
@@ -99,13 +99,13 @@ public static unsafe class NativeObjects
         var type = ToTypeName(targetType);
         try
         {
-            v = Boxing.Box(value);
-            prm = Boxing.Box(parameter);
+            v = Boxing.BoxObject(value);
+            prm = Boxing.BoxObject(parameter);
             lang = HString.Create(language ?? "");
             int hr = back ? UI_Xaml_Data_IValueConverter_Call.ConvertBack(converter, v, type, prm, lang, &result)
                           : UI_Xaml_Data_IValueConverter_Call.Convert(converter, v, type, prm, lang, &result);
             Marshal.ThrowExceptionForHR(hr);
-            var converted = Boxing.Unbox(result);
+            var converted = Boxing.UnboxObject(result);
             /* an enumeration (Visibility) comes boxed as its underlying integer */
             var target = Nullable.GetUnderlyingType(targetType) ?? targetType;
             if (converted != null && target.IsEnum && converted.GetType() != target)

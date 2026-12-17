@@ -86,7 +86,7 @@ public unsafe partial class UI_Xaml_Controls_Pivot
 
     int IUI_Xaml_Controls_IPivot_Abi.put_SelectedItem(IntPtr value)
     {
-        var item = Boxing.Unbox(value);
+        var item = Boxing.UnboxObject(value);
         if (HasHeaders) { pendingIndex = null; Pivot.SelectedItem = item; }
         else if (Pivot.Items.IndexOf(item!) is >= 0 and var index) Select(index);
         return 0;

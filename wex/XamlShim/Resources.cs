@@ -68,7 +68,7 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
             Ccw.Log($"ResourceDictionary.Lookup {k}: not found");
             return unchecked((int)0x8000000B);   /* E_BOUNDS */
         }
-        *value = Boxing.Box(v);
+        *value = Boxing.BoxObject(v);
         if (Ccw.Calls) Ccw.Log($"ResourceDictionary.Lookup {k}: {v?.GetType().FullName}");
         return 0;
     });
@@ -89,7 +89,7 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
         var d = Dict(b);
         var k = Boxing.Unbox(key) ?? throw new ArgumentNullException(nameof(key));
         *replaced = (byte)(d.ContainsKey(k) ? 1 : 0);
-        d[k] = Boxing.Unbox(value);
+        d[k] = Boxing.UnboxObject(value);
         return 0;
     });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

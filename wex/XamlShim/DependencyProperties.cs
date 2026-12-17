@@ -187,7 +187,7 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
             IntPtr got;
             int status = UI_Xaml_Markup_IXamlMember_Call.GetValue(member, Pointer, &got);
             if (status < 0) { Ccw.Log($"binding {binder.Name}: GetValue {status:x8}"); return false; }
-            result = Boxing.Unbox(got);
+            result = Boxing.UnboxObject(got);
             if (got != IntPtr.Zero) Ccw.ComRelease(got);
             return true;
         }
@@ -196,7 +196,7 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
         IntPtr value;
         int hr = UI_Xaml_Data_ICustomProperty_Call.GetValue(property, Pointer, &value);
         if (hr < 0) { Ccw.Log($"binding {binder.Name}: GetValue {hr:x8}"); return false; }
-        result = Boxing.Unbox(value);
+        result = Boxing.UnboxObject(value);
         if (value != IntPtr.Zero) Ccw.ComRelease(value);
         return true;
     }
@@ -205,7 +205,7 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
     {
         if (Member(binder.Name) is var member && member != IntPtr.Zero)
         {
-            var b = Boxing.Box(value);
+            var b = Boxing.BoxObject(value);
             int status = UI_Xaml_Markup_IXamlMember_Call.SetValue(member, Pointer, b);
             if (b != IntPtr.Zero) Ccw.ComRelease(b);
             if (status < 0) { Ccw.Log($"binding {binder.Name}: SetValue {status:x8}"); return false; }
@@ -213,7 +213,7 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
         }
         var property = Property(binder.Name);
         if (property == IntPtr.Zero) return false;
-        var boxed = Boxing.Box(value);
+        var boxed = Boxing.BoxObject(value);
         int hr = UI_Xaml_Data_ICustomProperty_Call.SetValue(property, Pointer, boxed);
         if (boxed != IntPtr.Zero) Ccw.ComRelease(boxed);
         if (hr < 0) { Ccw.Log($"binding {binder.Name}: SetValue {hr:x8}"); return false; }

@@ -124,7 +124,7 @@ public unsafe partial class UI_Xaml_FrameworkElement
     int IUI_Xaml_IFrameworkElement_Abi.get_DataContext(IntPtr* result)
     {
         var value = Reflect.Get(this, "DataContext");
-        *result = Boxing.Box(value);
+        *result = Boxing.BoxObject(value);
         if (Ccw.Calls) Ccw.Log($"get_DataContext of {UnoObject?.GetType().Name} {(UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {value?.GetType().Name ?? "null"} -> {*result:x}");
         return 0;
     }

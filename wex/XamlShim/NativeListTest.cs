@@ -5,6 +5,7 @@
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Xaml.Data;
 
 namespace XamlShim.Abi;
 
@@ -22,6 +23,8 @@ static unsafe class NativeListTest
     {
         *result = *iid == NativeList.IID_IBindableVector ? vector
                 : *iid == new Guid("fe1eb536-7e7f-4f90-ac9a-474984aae512") ? observable        /* IBindableObservableVector */
+                : *iid == Ccw.IID_IUnknown && self == model ? model
+                : *iid == Iids.UI_Xaml_Data_ICustomPropertyProvider && self == model ? model
                 : *iid == new Guid("575933df-34fe-4480-af15-07691f3d5d9b") ? args : IntPtr.Zero; /* IVectorChangedEventArgs */
         return *result != IntPtr.Zero ? 0 : E_NOINTERFACE;
     }
@@ -63,6 +66,15 @@ static unsafe class NativeListTest
         o[10] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, byte*, int>)&IndexOf;
         return (IntPtr)o;
     }
+
+    /* a [Bindable] object of the application with one property of type Object */
+    static IntPtr model, property, held;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int NoName(IntPtr self, IntPtr* name) { *name = IntPtr.Zero; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetProperty(IntPtr self, IntPtr name, IntPtr* result) { *result = property; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetHeld(IntPtr self, IntPtr target, IntPtr* value) { *value = held; if (held != IntPtr.Zero) Marshal.AddRef(held); return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int SetHeld(IntPtr self, IntPtr target, IntPtr value) { held = value; return 0; }
+
+    static void Set(IntPtr o, int slot, IntPtr method) => ((IntPtr*)o)[1 + slot] = method;
 
     /* the application changes its list: what its call gets back from the handler */
     static int Report(int what, uint at, uint newSize)
@@ -122,6 +134,27 @@ static unsafe class NativeListTest
         UI_Xaml_IFrameworkElement_Call.get_Tag(element, &tag);
         check(tag == items[0], "a property gives back the object that was set");
         Ccw.ComRelease(tag);
+
+        UI_Xaml_IFrameworkElement_Call.put_DataContext(element, items[1]);
+        UI_Xaml_IFrameworkElement_Call.get_DataContext(element, &tag);
+        check(tag == items[1], "DataContext gives back the object that was set");
+        Ccw.ComRelease(tag);
+
+        model = Make(IntPtr.Zero, IntPtr.Zero);
+        property = Make(IntPtr.Zero, IntPtr.Zero);
+        Set(model, 4, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&NoName);
+        Set(model, 6, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)&GetProperty);      /* GetCustomProperty */
+        Set(property, 8, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)&GetHeld);       /* ICustomProperty.GetValue, SetValue */
+        Set(property, 9, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, int>)&SetHeld);
+        items[1] = Boxing.Box("other");         /* Uno does not write an equal value back */
+        held = items[0];
+        tagged.SetBinding(Microsoft.UI.Xaml.FrameworkElement.TagProperty,
+            new Binding { Source = NativeObject.For(model), Path = new Microsoft.UI.Xaml.PropertyPath("Chosen"), Mode = BindingMode.TwoWay });
+        UI_Xaml_IFrameworkElement_Call.get_Tag(element, &tag);
+        check(tag == items[0], "a binding gives the property the application's object");
+        if (tag != IntPtr.Zero) Ccw.ComRelease(tag);
+        UI_Xaml_IFrameworkElement_Call.put_Tag(element, items[1]);
+        check(held == items[1], "and gives the application its object back");
         Ccw.ComRelease(element);
         items[0] = Boxing.Box(7);
         items[1] = Boxing.Box(7);
