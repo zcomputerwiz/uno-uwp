@@ -87,18 +87,26 @@ static unsafe class SelfTest
         var grouped = new Mux.Data.CollectionViewSource { IsSourceGrouped = true, Source = new List<object> { new List<string>(), second } }.View;
         CollectionViews.Track(grouped);
         var changing = new Mux.Controls.ListView();
-        CollectionViews.SetSource(changing, grouped);
+        changing.ItemsSource = grouped;
         second.Add("c");
         bool anew = changing.RefreshOnCollectionChanged;
-        CollectionViews.SetSource(changing, new List<string> { "x" });
+        changing.ItemsSource = new List<string> { "x" };
         var bound = new Mux.Controls.ListView { ItemsSource = grouped };
         second.Add("d");
         Check(bound.RefreshOnCollectionChanged, "also a list that got the view from a binding of its own");
         Check(anew && !changing.RefreshOnCollectionChanged, $"a list makes its rows anew for a change after the first group, and no longer with another source: {anew}, {changing.RefreshOnCollectionChanged}");
 
+        var pair = new Mux.Data.CollectionViewSource { IsSourceGrouped = true, Source = new List<object> { new List<string> { "a" }, new List<string> { "b", "c" } } }.View;
+        var (leaving, staying) = (new Mux.Controls.ListView { ItemsSource = pair }, new Mux.Controls.ListView { ItemsSource = pair });
+        leaving.SelectedIndex = 2;
+        bool both = staying.SelectedIndex == 2;
+        leaving.ItemsSource = new List<string> { "x" };
+        Check(both && leaving.SelectedIndex == -1 && leaving.SelectedItem == null && pair.CurrentPosition == -1 && staying.SelectedIndex == -1,
+              $"a list that gets another source selects nothing, nor does the view it had: {leaving.SelectedIndex}, {pair.CurrentPosition}, {staying.SelectedIndex}");
+
         var list = new Mux.Controls.ListView { ItemsSource = new List<string> { "x", "y", "z" }, SelectedIndex = 2 };
         var letters = new Mux.Data.CollectionViewSource { Source = new List<string> { "a", "b" } };
-        CollectionViews.SetSource(list, letters.View);
+        list.ItemsSource = letters.View;
         Check(list.SelectedIndex == 0 && letters.View.CurrentPosition == 0, $"a list with a selection takes over the current item of a new view: {list.SelectedIndex}, {letters.View.CurrentPosition}");
     }
 

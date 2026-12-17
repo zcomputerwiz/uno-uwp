@@ -218,7 +218,7 @@ static unsafe class NativeListTest
         Report(0, 0, 2);
         follower.SelectedIndex = 2;
         var several = new Microsoft.UI.Xaml.Controls.ListView { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Multiple };
-        CollectionViews.SetSource(several, view);
+        several.ItemsSource = view;
         check(several.SelectedItems.Count == 0 && view.CurrentPosition == 2, $"a list for several selected items starts without one: {several.SelectedItems.Count}, {view.CurrentPosition}");
 
         var alone = new CollectionViewSource { IsSourceGrouped = true, Source = list }.View;
@@ -264,7 +264,7 @@ static unsafe class NativeListTest
             hr = UI_Xaml_Data_ICollectionViewSource_Call.put_Source(source, vector);
             Ccw.ComRelease(source);
             var waiting = new Microsoft.UI.Xaml.Controls.ListView();
-            CollectionViews.SetSource(waiting, late.View);
+            waiting.ItemsSource = late.View;
             items[0] = Boxing.Box("ab");
             hr |= Report(1, 0, 1);
             items[1] = Boxing.Box("cd");
@@ -277,7 +277,7 @@ static unsafe class NativeListTest
         var whole = new CollectionViewSource { IsSourceGrouped = true, Source = new List<object> { only } }.View;
         CollectionViews.Track(whole);
         var rows = new Microsoft.UI.Xaml.Controls.ListView();
-        CollectionViews.SetSource(rows, whole);
+        rows.ItemsSource = whole;
         var results = new List<int>();
         void Replaced(string a, string b, bool keep)
         {
@@ -297,12 +297,32 @@ static unsafe class NativeListTest
 
         (items[0], items[1], size) = (Boxing.Box("one"), Boxing.Box("two"), 2);
         var again = new Microsoft.UI.Xaml.Controls.ListView();
-        CollectionViews.SetSource(again, NativeList.From(vector));
+        again.ItemsSource = NativeList.From(vector);
         again.SelectedIndex = 1;
         var given = again.ItemsSource;
-        CollectionViews.SetSource(again, NativeList.From(vector));
+        again.ItemsSource = NativeList.From(vector);
         check(ReferenceEquals(again.ItemsSource, given) && again.SelectedIndex == 1, $"a list that gets the source it has keeps its selected item: {again.SelectedIndex}");
+
+        var sources = new Sources { Items = NativeList.From(vector) };
+        var bound = new Microsoft.UI.Xaml.Controls.ListView();
+        bound.SetBinding(Microsoft.UI.Xaml.Controls.ItemsControl.ItemsSourceProperty, new Binding { Source = sources, Path = new Microsoft.UI.Xaml.PropertyPath("Items") });
+        bound.SelectedIndex = 1;
+        given = bound.ItemsSource;
+        sources.Items = NativeList.From(vector);
+        check(given is NativeList && ReferenceEquals(bound.ItemsSource, given) && bound.SelectedIndex == 1, $"also when a binding gives it: {bound.SelectedIndex}");
+        var empty = new CollectionViewSource { IsSourceGrouped = true, Source = new List<object>() }.View;
+        sources.Items = empty;
+        check(ReferenceEquals(bound.ItemsSource, empty) && empty.CurrentPosition == -1, $"a binding to a view without items: {empty.CurrentPosition}");
+        sources.Items = null;
+        check(bound.ItemsSource == null && bound.Items.Count == 0, "and then to nothing");
         GC.KeepAlive(list);
         Ccw.ComRelease(handler);
+    }
+
+    sealed class Sources : System.ComponentModel.INotifyPropertyChanged
+    {
+        object? items;
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public object? Items { get => items; set { items = value; PropertyChanged?.Invoke(this, new(nameof(Items))); } }
     }
 }

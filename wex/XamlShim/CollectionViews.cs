@@ -112,15 +112,6 @@ public sealed class UI_Xaml_Data_CollectionViewGroup : ShimObject, IUI_Xaml_Data
         [(UI_Xaml_Data_ICollectionViewGroup_Vtbl.Iid, UI_Xaml_Data_ICollectionViewGroup_Vtbl.Vtbl, _ => true)];
 }
 
-public unsafe partial class UI_Xaml_Controls_ItemsControl
-{
-    int IUI_Xaml_Controls_IItemsControl_Abi.put_ItemsSource(IntPtr value)
-    {
-        CollectionViews.SetSource((ItemsControl)UnoObject!, Boxing.UnboxObject(value));
-        return 0;
-    }
-}
-
 /* what the application selects while it is told of a change stays (Tracker.Settle) */
 public unsafe partial class UI_Xaml_Controls_Primitives_Selector
 {
@@ -196,22 +187,45 @@ static class CollectionViews
     /* the lists whose selection is the view's current item */
     static IEnumerable<Selector> Lists(ICollectionView view) => Watching(view).Where(l => !SeveralItems(l));
 
-    /* Gives a list its source. If that is a view, Uno selects its current item, with these corrections:
+    /* Every new source of a list comes through GetsSource, and the one it has already through SameSource: from the
+     * application's code, a binding or a style. Called once, before there is a list. */
+    public static void WatchSources()
+    {
+        var metadata = ItemsControl.ItemsSourceProperty.GetMetadata(typeof(ItemsControl));
+        var changed = typeof(Microsoft.UI.Xaml.PropertyMetadata).GetProperty("PropertyChangedCallback");
+        var coerce = typeof(Microsoft.UI.Xaml.PropertyMetadata).GetProperty("CoerceValueCallback", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (metadata?.PropertyChangedCallback is not { } uno || changed?.SetMethod == null || coerce?.SetMethod == null || coerce.GetValue(metadata) != null ||
+            coerce.PropertyType.GetMethod("Invoke")?.GetParameters() is not { Length: 3 } parameters)
+        {
+            Ccw.Log("ItemsSource: not Uno's known property, the sources of lists are not corrected");
+            return;
+        }
+        changed.SetValue(metadata, (Microsoft.UI.Xaml.PropertyChangedCallback)((o, e) => GetsSource((ItemsControl)o, e.OldValue, e.NewValue, () => uno(o, e))));
+        /* the third parameter has a type that only Uno can name */
+        coerce.SetValue(metadata, typeof(CollectionViews).GetMethod(nameof(SameSource), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(parameters[2].ParameterType).CreateDelegate(coerce.PropertyType));
+    }
+
+    /* The list the control has already: nothing happens, as on Windows. For Uno it is another one, as each reading of the
+     * application's object makes a new NativeList. */
+    static object? SameSource<T>(Microsoft.UI.Xaml.DependencyObject o, object? source, T precedence) =>
+        source is NativeList given && o is ItemsControl { ItemsSource: NativeList had } && had.Pointer == given.Pointer ? had : source;
+
+    /* A list gets another source. If that is a view, Uno selects its current item, with these corrections:
      * - a view without items has no current item (Uno's has 0, and the list selects the first item that comes);
      * - a list that can have several selected items does not follow the view's current item;
      * - a list with a selected item clears its selection when it has the new view already, and Uno makes "none" the
      *   view's current item; on Windows the view keeps it and the list selects it. */
-    public static void SetSource(ItemsControl list, object? source)
+    static void GetsSource(ItemsControl list, object? before, object? source, Action uno)
     {
-        /* The list the control has already: nothing happens, as on Windows. For Uno it is another one, as each reading of the
-         * application's object makes a new NativeList. */
-        if (source is NativeList given && list.ItemsSource is NativeList had && had.Pointer == given.Pointer) return;
         if (list is ListViewBase rows) rows.RefreshOnCollectionChanged = false;     /* Tracker.NewRows set it for the view before */
         /* Windows shows a new source from its start; Uno keeps the scroll position */
-        if (list is ListViewBase && !ReferenceEquals(list.ItemsSource, source)) Scroller(list)?.ChangeView(0, 0, null, true);
+        if (list is ListViewBase) Scroller(list)?.ChangeView(0, 0, null, true);
         if (source is not ICollectionView view)
         {
-            list.ItemsSource = source;
+            /* the list still has its old items here */
+            try { if (list is Selector { SelectedIndex: >= 0 } selected) SelectsNothing(selected, before as ICollectionView); }
+            finally { uno(); }
             return;
         }
         if (trackers.TryGetValue(view, out var tracker)) tracker.ShownBy(list);
@@ -219,10 +233,19 @@ static class CollectionViews
         int at = view.CurrentPosition;
         bool apart = at >= 0 && (at >= view.Count || list is Selector { IsSynchronizedWithCurrentItem: null } selector && SeveralItems(selector));
         if (apart) SetPosition(view, -1);
-        list.ItemsSource = source;
+        uno();
         if (at < 0 || view.CurrentPosition != -1) return;
         if (apart) SetPosition(view, at);
         else view.MoveCurrentToPosition(at);
+    }
+
+    /* A new source clears the selection (Selector::OnItemsSourceChanged of WinUI, MIT), and on Windows 10 the view that the
+     * list leaves has no current item then. Uno keeps the selection when the selected item was not in the first group: the
+     * list then has a selected item that is not in it. */
+    static void SelectsNothing(Selector list, ICollectionView? before)
+    {
+        if (before != null && Lists(before).Contains(list)) before.MoveCurrentToPosition(-1);
+        list.SelectedIndex = -1;
     }
 
     static readonly FieldInfo? itemsPath = viewType?.GetField("_itemsPath", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -297,8 +320,6 @@ static class CollectionViews
         {
             foreach (var w in shown)
                 if (w.TryGetTarget(out var list) && list.ItemsSource == view) list.RefreshOnCollectionChanged = all;
-            /* a list bound to a view in its data context has not come through SetSource */
-            foreach (var list in Watching(view).OfType<ListViewBase>()) list.RefreshOnCollectionChanged = all;
         }
 
         static int Size(object group) => ((ICollectionViewGroup)group).GroupItems.Count;
