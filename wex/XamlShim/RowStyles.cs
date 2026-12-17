@@ -15,17 +15,30 @@ namespace XamlShim.Abi;
 sealed class RowStyles : Uno.UI.IXamlResourceDictionaryProvider
 {
     readonly Type type;
-    readonly string key;
+    readonly Style style;
 
-    RowStyles(Type type, string key) { this.type = type; this.key = key; }
+    RowStyles(Type type, Style style) { this.type = type; this.style = style; }
 
-    /* asked for once, when the first row is made */
-    public ResourceDictionary GetResourceDictionary() => new() { [type] = Uno.UI.ResourceResolver.ResolveResourceStatic<Style>(key) };
+    public ResourceDictionary GetResourceDictionary() => new() { [type] = style };
 
-    /* after Uno has registered its own and before any row is made */
-    public static void Register()
+    /* after Uno has registered its own, before any row is made and before the application's resources are there: a style of
+     * the application with the same key is never a default style */
+    public static void Register(ResourceDictionary system)
     {
-        Style.RegisterDefaultStyleForType(typeof(ListViewItem), new RowStyles(typeof(ListViewItem), "ListViewItemExpanded"));
-        Style.RegisterDefaultStyleForType(typeof(GridViewItem), new RowStyles(typeof(GridViewItem), "GridViewItemExpanded"));
+        foreach (var type in new[] { typeof(ListViewItem), typeof(GridViewItem) })
+            Style.RegisterDefaultStyleForType(type, new RowStyles(type, (Style)system[type]));
+    }
+}
+
+/* The rows of a list that neither selects nor takes clicks do not react to the pointer. Uno has the rule in a method that
+ * never runs, so its rows light up; ListViewItemPresenter, which has no such states in Uno, never showed it. */
+public sealed partial class RowStates : VisualStateManager
+{
+    protected override bool GoToStateCore(Control control, FrameworkElement templateRoot, string stateName, VisualStateGroup group, VisualState state, bool useTransitions)
+    {
+        if (group?.Name == "CommonStates" && ItemsControl.ItemsControlFromItemContainer(control) is ListViewBase { SelectionMode: ListViewSelectionMode.None, IsItemClickEnabled: false } &&
+            group.States.FirstOrDefault(s => s.Name == "Normal") is { } normal)
+            return base.GoToStateCore(control, templateRoot, "Normal", group, normal, useTransitions);
+        return base.GoToStateCore(control, templateRoot, stateName, group, state, useTransitions);
     }
 }

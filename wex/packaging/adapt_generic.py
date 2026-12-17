@@ -31,6 +31,14 @@ for target in ('ListViewItem', 'GridViewItem'):
     if body.count(style % 'RevealStyle') != 1:
         raise SystemExit('default style for ' + target + ' not found')
     body = body.replace(style % 'RevealStyle', style % 'Expanded')
+    start = body.index('<Style TargetType="' + target + '" x:Key="' + target + 'Expanded">')
+    groups = body.index('<VisualStateManager.VisualStateGroups>', start, body.index('</Style>', start))
+    line = body.rindex('\n', 0, groups) + 1
+    body = (body[:line] + '                        <VisualStateManager.CustomVisualStateManager>\n'
+            '                            <shim:RowStates />\n'
+            '                        </VisualStateManager.CustomVisualStateManager>\n\n' + body[line:])
+root = 'xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">'
+body = body.replace(root, root[:-1] + ' xmlns:shim="using:XamlShim.Abi">', 1)
 header = (notice + '\n<!--\n'
           '  From https://github.com/microsoft/microsoft-ui-xaml (dxaml/xcp/dxaml/themes/generic.xaml, commit ' + commit + '):\n'
           '  the XAML framework\'s own default styles, which are the UWP system styles (Windows.UI.Xaml without WinUI 2).\n'
@@ -39,7 +47,8 @@ header = (notice + '\n<!--\n'
           '  the default style for ContentPresenter (Left/Top) is left out: merged into the application resources these\n'
           '  default styles act as implicit styles and would also reach the templates of Uno\'s own window chrome;\n'
           '  the rows of ListView and GridView use the styles made of ordinary elements (ListViewItemExpanded, GridViewItemExpanded):\n'
-          '  Uno\'s ListViewItemPresenter only shows the content, without padding, colours or a background that takes clicks.\n'
+          '  Uno\'s ListViewItemPresenter only shows the content, without padding, colours or a background that takes clicks;\n'
+          '  RowStates keeps the rows of a read-only list in their Normal state, as Windows\' presenter does.\n'
           '-->')
 open(out, 'w', encoding='utf-8', newline='\n').write(header + body.replace('\r\n', '\n'))
 print(f'{count} font references mapped')

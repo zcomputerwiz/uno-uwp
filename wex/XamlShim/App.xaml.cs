@@ -18,7 +18,7 @@ public partial class UnoHostApp : Microsoft.UI.Xaml.Application
     public UnoHostApp()
     {
         this.InitializeComponent();
-        Abi.RowStyles.Register();
+        Abi.RowStyles.Register(Resources);
         Resources.MergedDictionaries.Add(Abi.SystemAccent.Resources());
     }
 

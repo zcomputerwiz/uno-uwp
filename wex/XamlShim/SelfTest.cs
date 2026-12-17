@@ -71,6 +71,23 @@ static unsafe class SelfTest
             Check(root is Mux.Controls.Panel { Background: not null } or Mux.Controls.Border { Background: not null }, $"a {row.Tag} {row.GetType().Name} takes clicks beside its content: {root?.GetType().Name}");
             if (row is Mux.Controls.ListViewItem)
                 Check((root as Mux.FrameworkElement)?.FindName("ContentPresenter") is Mux.FrameworkElement { Margin.Left: 12 }, "its content starts 12 in");
+            /* WinUI 2 has a style with the same key, whose content is stretched */
+            if (row is Mux.Controls.ListViewItem) Check(row.HorizontalContentAlignment == Mux.HorizontalAlignment.Left, "the system's row style, not WinUI 2's");
+        }
+        foreach (var (mode, clickable, expected) in new[] { (Mux.Controls.ListViewSelectionMode.None, false, "Normal"), (Mux.Controls.ListViewSelectionMode.None, true, "PointerOver"),
+                                                            (Mux.Controls.ListViewSelectionMode.Single, false, "PointerOver") })
+        {
+            /* no window here, so the list makes no rows: the row is told its list as the list would */
+            var list = new Mux.Controls.ListView { SelectionMode = mode, IsItemClickEnabled = clickable };
+            var row = new Mux.Controls.ListViewItem { Content = "text" };
+            row.ApplyTemplate();
+            row.Measure(new Windows.Foundation.Size(100, 100));
+            var owner = typeof(Mux.Controls.ItemsControl).GetProperty("ItemsControlForItemContainerProperty", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            row.SetValue((Mux.DependencyProperty)owner!.GetValue(null)!, new WeakReference<Mux.Controls.ItemsControl>(list));
+            Mux.VisualStateManager.GoToState(row, "PointerOver", false);
+            var state = Mux.Media.VisualTreeHelper.GetChildrenCount(row) == 0 ? "no row" :
+                Mux.VisualStateManager.GetVisualStateGroups((Mux.FrameworkElement)Mux.Media.VisualTreeHelper.GetChild(row, 0)).First(g => g.Name == "CommonStates").CurrentState?.Name;
+            Check(state == expected, $"under the pointer, a row of a list with selection {mode}{(clickable ? " and clicks" : "")}: {state}");
         }
     }
 
