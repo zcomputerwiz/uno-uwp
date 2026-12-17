@@ -175,7 +175,7 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
             Ccw.Log($"{change.Action} at {Math.Max(change.NewStartingIndex, change.OldStartingIndex)} of a list failed, reset instead: {e}");
             changed?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
         }
-        finally { grouped?.ForEach(CollectionViews.Settle); }      /* also when a handler fails: the lists are silent until then */
+        finally { if (grouped != null) CollectionViews.Settle(grouped.ToArray()); }      /* also when a handler fails: the lists are silent until then */
     }
 
     /* the application's VectorChanged, relayed once something listens */

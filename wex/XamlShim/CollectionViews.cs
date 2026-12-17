@@ -253,7 +253,16 @@ static class CollectionViews
     /* the view was made over a list of the application; the list calls Settle after each of its changes */
     public static void Track(ICollectionView view) => trackers.GetValue(view, v => new Tracker(v));
     public static void Chosen(object? source) { if (source is ICollectionView view && trackers.TryGetValue(view, out var tracker)) tracker.Chosen(); }
-    public static void Settle(ICollectionView view) { if (trackers.TryGetValue(view, out var tracker)) tracker.Settle(); }
+
+    /* each view has its turn, also when a handler of the application fails in the turn of one before it */
+    public static void Settle(ICollectionView[] views)
+    {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+        foreach (var view in views)
+            try { if (trackers.TryGetValue(view, out var tracker)) tracker.Settle(); }
+            catch (Exception e) { failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e); }
+        failure?.Throw();
+    }
 
     /* Keeps the current item of a grouped view while groups and items come and go. Uno leaves that to the lists that show
      * the view, and they get it wrong: they take the sizes of groups after the change for those before it, do nothing when
@@ -383,6 +392,8 @@ static class CollectionViews
         {
             var (before, to) = (replaced, expected);
             (replaced, expected) = (null, null);
+            /* again: Uno ends the silence when it refuses an item that is not in the list, such as the old one while the groups are empty */
+            if (before is { } quiet) foreach (var (list, _, _) in quiet.Lists) Silenced(list, true);
             try { if (to is { } at) Place(at, before); }
             finally { if (before is { } b) foreach (var (list, _, _) in b.Lists) Silenced(list, false); }
             /* one event for the whole change, and none if the selection is the same, as on Windows; a handler may change the

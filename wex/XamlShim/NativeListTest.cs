@@ -221,6 +221,40 @@ static unsafe class NativeListTest
         CollectionViews.SetSource(several, view);
         check(several.SelectedItems.Count == 0 && view.CurrentPosition == 2, $"a list for several selected items starts without one: {several.SelectedItems.Count}, {view.CurrentPosition}");
 
+        var alone = new CollectionViewSource { IsSourceGrouped = true, Source = list }.View;
+        alone.MoveCurrentToPosition(2);
+        int stood = alone.CurrentPosition;
+        hr = Report(0, 0, 2);
+        check(hr == 0 && stood == 2 && alone.CurrentPosition == 0, $"a view without a list has its first item as the current one when all groups are replaced: {stood}, then {alone.CurrentPosition}");
+
+        /* a two-way binding may write the old item back while the groups are empty: Uno refuses it and raises events again */
+        events = 0;
+        follower.SelectedIndex = 2;
+        Windows.Foundation.Collections.VectorChangedEventHandler<object> back = (_, e) =>
+        {
+            if (e.CollectionChange == Windows.Foundation.Collections.CollectionChange.Reset) follower.SelectedItem = "not there";
+        };
+        view.CollectionGroups.VectorChanged += back;
+        follower.SelectionChanged += refresh;
+        hr = Report(0, 0, 2);
+        follower.SelectionChanged -= refresh;
+        view.CollectionGroups.VectorChanged -= back;
+        check(hr == 0 && events == 0 && follower.SelectedIndex == 2, $"nor when an item is refused while the groups are empty: {events} events, {follower.SelectedIndex}");
+
+        /* two views of the same groups */
+        var beside = new Microsoft.UI.Xaml.Controls.ListView { ItemsSource = alone, SelectedIndex = 2 };
+        int others = 0;
+        beside.SelectionChanged += (_, _) => others++;
+        follower.SelectionChanged += failing;
+        (items[0], items[1]) = (Boxing.Box("y"), Boxing.Box("zzz"));
+        Report(0, 0, 2);
+        follower.SelectionChanged -= failing;
+        int cleared = beside.SelectedIndex, told = others;
+        beside.SelectedIndex = 1;
+        check(cleared == -1 && told == 1 && others == 2, $"a handler that fails does not keep another view of the groups from its turn: {cleared}, {told}, then {others} events");
+        (items[0], items[1]) = (Boxing.Box("x"), Boxing.Box("cde"));
+        Report(0, 0, 2);
+
         foreach (bool byGroups in new[] { false, true })
         {
             size = 0;
