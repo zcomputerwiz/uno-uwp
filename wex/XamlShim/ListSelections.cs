@@ -162,19 +162,25 @@ static class ListSelections
         foreach (var list in open.Lists) CollectionViews.Silenced(list, true);
     }
 
-    /* the change is complete; each list has its turn, also when a handler of the application fails in the turn of another */
+    /* The change is complete. First every list gets its result, then the events come: a handler of the application can use
+     * any of the lists. Each list has its turn, also when a handler fails in the turn of another. */
     public static void End(Open open)
     {
         ExceptionDispatchInfo? failure = null;
+        var events = new List<(Selector List, object[] Removed, object[] Added)>();
         foreach (var list in open.Lists)
-            try { End(list, Of(list)); }
+            try { if (Finish(list, Of(list)) is var (removed, added)) events.Add((list, removed, added)); }
+            catch (Exception e) { failure ??= ExceptionDispatchInfo.Capture(e); }
+        foreach (var (list, removed, added) in events)
+            try { CollectionViews.RaiseSelectionChanged(list, removed, added); }
             catch (Exception e) { failure ??= ExceptionDispatchInfo.Capture(e); }
         failure?.Throw();
     }
 
-    static void End(Selector list, State state)
+    /* the event to raise, if any */
+    static (object[] Removed, object[] Added)? Finish(Selector list, State state)
     {
-        if (--state.Depth > 0) return;
+        if (--state.Depth > 0) return null;
         var (item, gone) = (state.Item, new List<object>());
         (state.Item, bool same) = (null, ReferenceEquals(state.Source, list.ItemsSource));
         state.Source = null;
@@ -185,10 +191,10 @@ static class ListSelections
             if (state.Several) internally!.SetValue(list, state.WasInternal);
             CollectionViews.Silenced(list, state.WasSilent);
         }
-        if (state.WasSilent) return;
-        if (state.Several) { if (gone.Count > 0) CollectionViews.RaiseSelectionChanged(list, [.. gone], []); }
-        else if (!Equals(item, list.SelectedItem))
-            CollectionViews.RaiseSelectionChanged(list, item == null ? [] : [item], list.SelectedItem is { } now ? [now] : []);
+        if (state.WasSilent) return null;
+        if (state.Several) return gone.Count > 0 ? ([.. gone], []) : null;
+        if (Equals(item, list.SelectedItem)) return null;
+        return (item == null ? [] : [item], list.SelectedItem is { } now ? [now] : []);
     }
 
     static void Apply(ListViewBase list, State state, bool same, List<object> gone)
@@ -209,7 +215,23 @@ static class ListSelections
             int first = chosen.Count > 0 ? chosen[0].Index : -1;
             if (list.SelectedIndex != first) list.SelectedIndex = first;
             if (!ReferenceEquals(list.SelectedItem, first < 0 ? null : chosen[0].Item)) list.SelectedItem = first < 0 ? null : chosen[0].Item;
+            Mark(list, chosen);
         }
         finally { state.Applying = false; }
+    }
+
+    /* When SelectedIndex moves, Uno takes the mark from the row at the old index, which can be another selected item's by
+     * now. Rows made later get theirs from SelectedItems. */
+    static void Mark(ListViewBase list, List<(object? Item, int Index)> chosen)
+    {
+        if (list.ItemsPanelRoot is { } panel && panel.Children.Count < chosen.Count)        /* most of them have no row */
+        {
+            var indices = chosen.Select(c => c.Index).ToHashSet();
+            foreach (var child in panel.Children)
+                if (child is SelectorItem { IsSelected: false } row && indices.Contains(list.IndexFromContainer(row))) row.IsSelected = true;
+            return;
+        }
+        foreach (var (_, at) in chosen)
+            if (list.ContainerFromIndex(at) is SelectorItem { IsSelected: false } row) row.IsSelected = true;
     }
 }

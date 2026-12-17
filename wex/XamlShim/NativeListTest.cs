@@ -389,6 +389,62 @@ static unsafe class NativeListTest
         Is(both, Now(0, 0, "fg", "ab", "cdy"), "a+y at 2 a", "", "several in groups: all groups replaced, the same");
         Is(both, Now(2, 0, "ab", "cdy"), "a+y at 0 a", "", "several in groups: a group removed before");
         Is(both, Now(2, 0, "cdy"), "y at 2 y", "a>", "several in groups: the group of one removed");
+
+        /* The rows of the selected items are marked, and no others. There is no window here, so a list makes no rows: the
+         * items are rows themselves, which Uno finds by their index as it does its own. */
+        void Marks(int[] choose, int what, uint at, string[] now, string expected, string how)
+        {
+            var rows = "abcdex".Select(t => new Microsoft.UI.Xaml.Controls.ListViewItem { Content = t.ToString() }).ToArray();
+            var pointers = rows.Select(r => Boxing.Box(r)).ToArray();
+            int Show(int how, uint where, string[] texts)
+            {
+                for (int i = 0; i < items.Length; i++) items[i] = i < texts.Length ? pointers[Array.FindIndex(rows, r => (string)r.Content == texts[i])] : IntPtr.Zero;
+                return Report(how, where, (uint)texts.Length);
+            }
+            string Marked() => string.Join(" ", Enumerable.Range(0, (int)size).Select(i => Array.Find(rows, r => Array.IndexOf(pointers, items[i]) == Array.IndexOf(rows, r))!).Select(r => $"{r.Content}{(r.IsSelected ? "*" : "")}"));
+            Now(0, 0);
+            var l = new Microsoft.UI.Xaml.Controls.ListView { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Multiple, ItemsSource = NativeList.From(vector) };
+            Show(0, 0, ["a", "b", "c", "d", "e"]);
+            foreach (int i in choose) l.SelectedItems.Add(l.Items[i]);
+            string before = Marked();
+            int hr = Show(what, at, now);
+            string chosen = string.Join("+", l.SelectedItems.Select(o => ((Microsoft.UI.Xaml.Controls.ListViewItem)o).Content).Order());
+            check(hr == 0 && Marked() == expected && chosen == string.Join("+", expected.Split(' ').Where(t => t.EndsWith('*')).Select(t => t[..^1]).Order()),
+                  $"marked rows, {how}: {before}, then {Marked()}; selected {chosen}");
+            l.ItemsSource = null;
+        }
+        Marks([3, 2], 1, 0, ["x", "a", "b", "c", "d", "e"], "x a b c* d* e", "d then c selected, an item inserted before");
+        Marks([2, 3], 2, 0, ["b", "c", "d", "e"], "b c* d* e", "c then d selected, an item removed before");
+        Marks([1, 4, 2], 2, 1, ["a", "c", "d", "e"], "a c* d e*", "b, e, c selected, b removed");
+        Marks([1, 2], 3, 1, ["a", "x", "c", "d", "e"], "a x c* d e", "b, c selected, b replaced");
+        Marks([1, 2], 0, 0, ["a", "b", "x", "d", "e"], "a b* x d e", "b, c selected, all replaced, b at its place");
+
+        /* one source in two lists: the handler of the first selects in the second, or gives it another source */
+        Now(0, 0, "a", "b", "c", "d");
+        var shared = NativeList.From(vector);
+        Microsoft.UI.Xaml.Controls.ListView upper = Many(), lower = Many();
+        Microsoft.UI.Xaml.Controls.ListView Many() => new() { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Multiple };
+        upper.ItemsSource = shared;
+        lower.ItemsSource = shared;
+        Now(0, 0, "a", "b", "c", "d");
+        foreach (var l in new[] { upper, lower }) { l.SelectedItems.Add(l.Items[0]); l.SelectedItems.Add(l.Items[1]); }
+        int turns = 0;
+        Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler selects = (_, _) => { if (turns++ == 0) lower.SelectedItems.Add(lower.Items[2]); };
+        upper.SelectionChanged += selects;
+        Watch(lower);
+        told.Clear();
+        int result = Now(2, 0, "b", "c", "d");
+        upper.SelectionChanged -= selects;
+        check(result == 0 && turns == 1 && Chosen(lower) == "b+d at 0 b" && told.Count == 2 && told.Contains(">d") && told.Contains("a>"),
+              $"a handler selects in the second list: {Chosen(lower)}; events \"{Told()}\"");
+        turns = 0;
+        Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler another = (_, _) => { if (turns++ == 0) lower.ItemsSource = new List<object> { "p", "q" }; };
+        upper.SelectionChanged += another;
+        told.Clear();
+        result = Now(2, 0, "c", "d");
+        upper.SelectionChanged -= another;
+        check(result == 0 && turns == 1 && lower.Items.Count == 2 && lower.SelectedItems.Count == 0 && string.Join("+", told.Select(t => t.Split('>')[0]).SelectMany(t => t.Split('+')).Order()) == "b+d",
+              $"a handler gives the second list another source: each item is told to leave once: \"{Told()}\"");
     }
 
     sealed class Sources : System.ComponentModel.INotifyPropertyChanged
