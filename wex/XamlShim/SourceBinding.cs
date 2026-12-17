@@ -36,6 +36,25 @@ public static class SourceBinding
 
     public static void SetItemsPath(Mux.DependencyObject o, string? value) => o.SetValue(ItemsPathProperty, value);
 
+    /* ItemsSource of a list that is bound to a CollectionViewSource: CollectionViews.SetSource gives it the view */
+    public static Mux.DependencyProperty ListSourceProperty { get; } = Mux.DependencyProperty.RegisterAttached(
+        "ListSource", typeof(object), typeof(SourceBinding), new Mux.PropertyMetadata(null, (o, e) => CollectionViews.SetSource((Mux.Controls.ItemsControl)o, e.NewValue)));
+
+    /* <CollectionViewSource Source="{Binding Groups}"> in the resources of a page: Uno's has no data context there. The
+     * page's is taken. */
+    public static Mux.DependencyProperty ContextProperty { get; } = Mux.DependencyProperty.RegisterAttached(
+        "Context", typeof(string), typeof(SourceBinding), new Mux.PropertyMetadata(null, (o, e) =>
+        {
+            if (RootBinding.Root is Mux.FrameworkElement page && e.NewValue is string path)
+                Mux.Data.BindingOperations.SetBinding(o, Mux.Data.CollectionViewSource.SourceProperty,
+                    new Mux.Data.Binding { Source = page, Path = new Mux.PropertyPath(path.Length == 0 ? "DataContext" : "DataContext." + path) });
+            else Ccw.Log($"CollectionViewSource bound to {e.NewValue}: no page");
+        }));
+
+    public static string? GetContext(Mux.DependencyObject o) => (string?)o.GetValue(ContextProperty);
+
+    public static void SetContext(Mux.DependencyObject o, string? value) => o.SetValue(ContextProperty, value);
+
     static void OnBindings(Mux.DependencyObject o, Mux.DependencyPropertyChangedEventArgs e)
     {
         if (e.NewValue is not string spec) return;
@@ -77,6 +96,7 @@ public static class SourceBinding
         if (Enum.TryParse<Mux.Data.BindingMode>(f[2], out var mode)) binding.Mode = mode;
         if (f[3].Length > 0) binding.Converter = new ConverterBinding.LazyConverter(o, f[3]);
         if (f[4].Length > 0) binding.ConverterParameter = f[4];
+        if (path == "View" && o is Mux.Controls.ItemsControl && dp == Mux.Controls.ItemsControl.ItemsSourceProperty) dp = ListSourceProperty;
         Mux.Data.BindingOperations.SetBinding(o, dp, binding);
     }
 
@@ -90,6 +110,13 @@ public static class SourceBinding
         {
             source.SetAttributeValue(shimNamespace + "SourceBinding.ItemsPath", source.Attribute("ItemsPath")!.Value);
             source.Attribute("ItemsPath")!.Remove();
+        }
+        foreach (var element in root.Descendants().Where(e => e.Name.LocalName == "CollectionViewSource.Source" && e.Nodes().Count() == 1 &&
+                                                              e.FirstNode is XElement { Name.LocalName: "Binding", HasElements: false } b &&
+                                                              b.Attributes().All(a => a.Name.LocalName is "Path" or "Mode" && !a.Value.StartsWith('{'))).ToList())
+        {
+            element.Parent!.SetAttributeValue(shimNamespace + "SourceBinding.Context", ((XElement)element.FirstNode!).Attribute("Path")?.Value ?? "");
+            element.Remove();
         }
         foreach (var element in root.Descendants().Where(e => e.Name.LocalName.Contains('.') && e.Parent != null && e.Nodes().Count() == 1 &&
                                                               e.FirstNode is XElement { Name.LocalName: "Binding", HasElements: false } b && b.Attribute("Source") != null).ToList())

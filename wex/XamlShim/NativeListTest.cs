@@ -185,6 +185,33 @@ static unsafe class NativeListTest
         hr |= Report(2, 0, 1);
         check(hr == 0 && was is 'd' && follower.SelectedItem is 'd' && follower.SelectedIndex == 1 && view.CurrentPosition == 1,
               $"the selected item stays when a group before it leaves: {was} at 3, {follower.SelectedItem} at {follower.SelectedIndex}");
+        (items[0], items[1]) = (Boxing.Box("ab"), Boxing.Box("cde"));
+        hr = Report(1, 0, 2);
+        int there = follower.SelectedIndex;
+        items[0] = Boxing.Box("x");
+        hr |= Report(3, 0, 2);
+        check(hr == 0 && there == 3 && follower.SelectedItem is 'd' && follower.SelectedIndex == 2 && view.CurrentPosition == 2,
+              $"and when it is replaced with a smaller one: {follower.SelectedItem} at {follower.SelectedIndex}");
+        var several = new Microsoft.UI.Xaml.Controls.ListView { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Multiple };
+        CollectionViews.SetSource(several, view);
+        check(several.SelectedItems.Count == 0 && view.CurrentPosition == 2, $"a list for several selected items starts without one: {several.SelectedItems.Count}, {view.CurrentPosition}");
+
+        foreach (bool byGroups in new[] { false, true })
+        {
+            size = 0;
+            Report(0, 0, 0);
+            var late = new CollectionViewSource { IsSourceGrouped = byGroups };
+            IntPtr source = Ccw.Get(Shim.For(late), Iids.UI_Xaml_Data_ICollectionViewSource);
+            hr = UI_Xaml_Data_ICollectionViewSource_Call.put_Source(source, vector);
+            Ccw.ComRelease(source);
+            var waiting = new Microsoft.UI.Xaml.Controls.ListView();
+            CollectionViews.SetSource(waiting, late.View);
+            items[0] = Boxing.Box("ab");
+            hr |= Report(1, 0, 1);
+            items[1] = Boxing.Box("cd");
+            hr |= Report(1, 1, 2);
+            check(hr == 0 && waiting.Items.Count > 1 && waiting.SelectedIndex == -1, $"a list that starts empty selects nothing later{(byGroups ? ", by groups" : "")}: {waiting.SelectedIndex} of {waiting.Items.Count}");
+        }
         GC.KeepAlive(list);
         Ccw.ComRelease(handler);
     }

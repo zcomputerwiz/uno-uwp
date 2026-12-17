@@ -75,6 +75,7 @@ public static unsafe partial class XbfLoader
                 shim.UnoObject is Mux.FrameworkElement owner)
             {
                 var entries = resources.Elements().Select(e => new XElement(e)).ToList();
+                using var page = RootBinding.Begin(owner);      /* a CollectionViewSource bound to the page's data context */
                 if (entries.Count > 0) owner.Resources = BuildDictionary(top, entries, Path.GetFileNameWithoutExtension(relative));
             }
 
@@ -96,7 +97,7 @@ public static unsafe partial class XbfLoader
             AliasResources(element);
             if (top.Attribute(X + "Name")?.Value is { Length: > 0 } rootName) RootBinding.Rewrite(element, rootName, shimNamespace);
             BindingAttributes(element);
-        SourceBinding.Rewrite(element, shimNamespace);
+            SourceBinding.Rewrite(element, shimNamespace);
             SetterTargets.Rewrite(element, shimNamespace);
             using (var setters = SetterTargets.Begin())
             using (RootBinding.Begin(shim.UnoObject))

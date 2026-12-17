@@ -157,15 +157,13 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
     {
         if (changed == null) return;
         var change = Change(args);
-        var leaving = grouped?.Select(view => CollectionViews.Leaving(view, change)).ToList();
         try { changed?.Invoke(this, change); }
         catch (Exception e) when (change.Action != NotifyCollectionChangedAction.Reset)
         {
             Ccw.Log($"{change.Action} at {Math.Max(change.NewStartingIndex, change.OldStartingIndex)} of a list failed, reset instead: {e}");
             changed?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
-            return;
         }
-        leaving?.ForEach(restore => restore?.Invoke());
+        grouped?.ForEach(CollectionViews.Settle);
     }
 
     /* the application's VectorChanged, relayed once something listens */
@@ -178,7 +176,7 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
             if (value?.Target is Microsoft.UI.Xaml.Data.ICollectionView { CollectionGroups: not null } view)
             {
                 (grouped ??= []).Add(view);
-                CollectionViews.FollowGroups(view);
+                CollectionViews.Track(view);
             }
             if (subscribed) return;
             subscribed = true;

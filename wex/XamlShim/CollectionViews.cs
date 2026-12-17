@@ -6,6 +6,9 @@
 using System.Collections;
 using System.Collections.Specialized;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Windows.Foundation.Collections;
 
@@ -19,13 +22,28 @@ public sealed unsafe class UI_Xaml_Data_CollectionView : VectorShim, IUI_Xaml_Da
     sealed class Items : IAbiList
     {
         public UI_Xaml_Data_CollectionView? Owner;
+
+        /* Uno hands a change of the view to the view's source, which for a grouped view is the application's list of
+         * groups; Windows refuses it */
+        ICollectionView Writable => View.CollectionGroups == null ? View : throw new NotImplementedException();
         ICollectionView View => (ICollectionView)Owner!.UnoObject!;
 
         public int Count => View.Count;
         public object? this[int index]
         {
-            get => index >= 0 && index < Count ? View[index] : throw new ArgumentOutOfRangeException(nameof(index));
-            set => View[index] = value!;
+            get
+            {
+                if (index < 0 || index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
+                if (View.CollectionGroups is not { } groups) return View[index];
+                /* Uno's indexer reads all items before this one */
+                foreach (ICollectionViewGroup group in groups)
+                {
+                    if (index < group.GroupItems.Count) return group.GroupItems[index];
+                    index -= group.GroupItems.Count;
+                }
+                throw new ArgumentOutOfRangeException(nameof(index));
+            }
+            set => Writable[index] = value!;
         }
         public int IndexOf(object? item)
         {
@@ -37,10 +55,10 @@ public sealed unsafe class UI_Xaml_Data_CollectionView : VectorShim, IUI_Xaml_Da
             }
             return -1;
         }
-        public void Insert(int index, object? item) => View.Insert(index, item!);
-        public void RemoveAt(int index) => View.RemoveAt(index);
-        public void Add(object? item) => View.Add(item!);
-        public void Clear() => View.Clear();
+        public void Insert(int index, object? item) => Writable.Insert(index, item!);
+        public void RemoveAt(int index) => Writable.RemoveAt(index);
+        public void Add(object? item) => Writable.Add(item!);
+        public void Clear() => Writable.Clear();
     }
 
     readonly Items items;
@@ -57,13 +75,38 @@ public sealed unsafe class UI_Xaml_Data_CollectionView : VectorShim, IUI_Xaml_Da
     int IUI_Xaml_Data_ICollectionView_Abi.get_CurrentItem(IntPtr* result)
     {
         int at = View.CurrentPosition;
-        *result = at >= 0 && at < View.Count ? Boxing.BoxObject(View[at]) : IntPtr.Zero;
+        *result = at >= 0 && at < View.Count ? Boxing.BoxObject(items[at]) : IntPtr.Zero;
         return 0;
     }
 
-    int IUI_Xaml_Data_ICollectionView_Abi.MoveCurrentTo(IntPtr item, byte* result)
+    /* As on Windows the current position can be after the last item, and true is returned only for an item. Uno knows
+     * no position after the last (its lists would fail on it): for them there is no current item then. */
+    int Move(int target, byte* result)
     {
-        *result = (byte)(View.MoveCurrentToPosition(items.IndexOf(Boxing.UnboxObject(item))) ? 1 : 0);
+        int count = View.Count;
+        target = Math.Clamp(target, -1, count);
+        bool moved = target == View.CurrentPosition || View.MoveCurrentToPosition(target < count ? target : -1);
+        if (moved && target == count) CollectionViews.SetPosition(View, count);
+        *result = (byte)(moved && target >= 0 && target < count ? 1 : 0);
+        return 0;
+    }
+
+    int IUI_Xaml_Data_ICollectionView_Abi.MoveCurrentTo(IntPtr item, byte* result) => Move(items.IndexOf(Boxing.UnboxObject(item)), result);
+    int IUI_Xaml_Data_ICollectionView_Abi.MoveCurrentToPosition(int index, byte* result) => Move(index, result);
+    int IUI_Xaml_Data_ICollectionView_Abi.MoveCurrentToFirst(byte* result) => Move(View.Count > 0 ? 0 : -1, result);
+    int IUI_Xaml_Data_ICollectionView_Abi.MoveCurrentToLast(byte* result) => Move(View.Count - 1, result);
+    int IUI_Xaml_Data_ICollectionView_Abi.MoveCurrentToNext(byte* result) => Move(Math.Min(View.CurrentPosition, View.Count) + 1, result);
+    int IUI_Xaml_Data_ICollectionView_Abi.MoveCurrentToPrevious(byte* result) => Move(View.CurrentPosition - 1, result);
+}
+
+public unsafe partial class UI_Xaml_Data_CollectionViewSource
+{
+    int IUI_Xaml_Data_ICollectionViewSource_Abi.put_Source(IntPtr value)
+    {
+        var source = (CollectionViewSource)UnoObject!;
+        source.Source = Boxing.UnboxObject(value);
+        /* a list that has the view already was asked to select item 0 and would do so once there is one */
+        if (source.View is { CurrentPosition: 0, Count: 0 } view) view.MoveCurrentToPosition(-1);
         return 0;
     }
 }
@@ -79,24 +122,54 @@ public unsafe partial class UI_Xaml_Controls_ItemsControl
 {
     int IUI_Xaml_Controls_IItemsControl_Abi.put_ItemsSource(IntPtr value)
     {
-        CollectionViews.SetSource((Microsoft.UI.Xaml.Controls.ItemsControl)UnoObject!, Boxing.UnboxObject(value));
+        CollectionViews.SetSource((ItemsControl)UnoObject!, Boxing.UnboxObject(value));
         return 0;
     }
 }
 
 static class CollectionViews
 {
-    /* A list with a selected item clears its selection when it already has the new source; if that is a view, Uno makes
-     * "none" its current item and selects that. On Windows the view keeps its current item and the list selects it. */
-    public static void SetSource(Microsoft.UI.Xaml.Controls.ItemsControl list, object? source)
+    static readonly Type? viewType = typeof(CollectionViewSource).Assembly.GetType("Microsoft.UI.Xaml.Data.CollectionView");
+    static readonly PropertyInfo? position = viewType?.GetProperty("CurrentPosition");
+    static readonly FieldInfo? currentChanged = viewType?.GetField("CurrentChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /* the current position without an event: the current item is the same, or a list must not see the change */
+    public static void SetPosition(ICollectionView view, int to)
     {
-        int at = (source as ICollectionView)?.CurrentPosition ?? -1;
-        list.ItemsSource = source;
-        if (at >= 0 && source is ICollectionView { CurrentPosition: -1 } view) view.MoveCurrentToPosition(at);
+        if (view.GetType() == viewType && position?.SetMethod != null) position.SetValue(view, to);
+        else Ccw.Log("collection view: not Uno's known class, its current position is not corrected");
     }
 
-    static readonly FieldInfo? itemsPath = typeof(CollectionViewSource).Assembly.GetType("Microsoft.UI.Xaml.Data.CollectionView")?
-        .GetField("_itemsPath", BindingFlags.Instance | BindingFlags.NonPublic);
+    static bool SeveralItems(Selector list) => list is ListViewBase { SelectionMode: ListViewSelectionMode.Multiple or ListViewSelectionMode.Extended };
+
+    /* the lists whose selection is the view's current item */
+    static IEnumerable<Selector> Lists(ICollectionView view) =>
+        (view.GetType() == viewType ? currentChanged?.GetValue(view) as Delegate : null)?.GetInvocationList().Select(d => d.Target).OfType<Selector>().Where(l => !SeveralItems(l)) ?? [];
+
+    /* Gives a list its source. If that is a view, Uno selects its current item, with these corrections:
+     * - a view without items has no current item (Uno's has 0, and the list selects the first item that comes);
+     * - a list that can have several selected items does not follow the view's current item;
+     * - a list with a selected item clears its selection when it has the new view already, and Uno makes "none" the
+     *   view's current item; on Windows the view keeps it and the list selects it. */
+    public static void SetSource(ItemsControl list, object? source)
+    {
+        if (source is not ICollectionView view)
+        {
+            list.ItemsSource = source;
+            return;
+        }
+        if (trackers.TryGetValue(view, out var tracker)) tracker.ShownBy(list);
+        if (view is { CurrentPosition: 0, Count: 0 }) SetPosition(view, -1);
+        int at = view.CurrentPosition;
+        bool apart = at >= 0 && (at >= view.Count || list is Selector { IsSynchronizedWithCurrentItem: null } selector && SeveralItems(selector));
+        if (apart) SetPosition(view, -1);
+        list.ItemsSource = source;
+        if (at < 0 || view.CurrentPosition != -1) return;
+        if (apart) SetPosition(view, at);
+        else view.MoveCurrentToPosition(at);
+    }
+
+    static readonly FieldInfo? itemsPath = viewType?.GetField("_itemsPath", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly Type? groupType = typeof(CollectionViewSource).Assembly.GetType("Microsoft.UI.Xaml.Data.CollectionViewGroup");
 
     /* Uno's grouped view empties its groups when its source is reset and never fills them again: the list stays empty, and
@@ -119,35 +192,107 @@ static class CollectionViews
         };
     }
 
-    /* The current item of a grouped view, which a list follows with its selection, where groups leave the source of the
-     * view: Uno's list moves by the size of the group that is in their place afterwards, so to another item. Returns what
-     * to do once the list has had its turn. */
-    public static Action? Leaving(ICollectionView view, NotifyCollectionChangedEventArgs e)
-    {
-        if (e is not { Action: NotifyCollectionChangedAction.Remove, OldItems.Count: var count } || view.CurrentPosition < 0) return null;
-        int at = view.CurrentPosition, start = 0, gone = 0, index = 0;
-        foreach (ICollectionViewGroup group in view.CollectionGroups)
-        {
-            if (index < e.OldStartingIndex) start += group.GroupItems.Count;
-            else if (index < e.OldStartingIndex + count) gone += group.GroupItems.Count;
-            index++;
-        }
-        int expected = at < start ? at : at < start + gone ? -1 : at - gone;
-        return () => { if (view.CurrentPosition != expected) view.MoveCurrentToPosition(expected); };
-    }
+    static readonly ConditionalWeakTable<ICollectionView, Tracker> trackers = new();
 
-    /* A group whose items are reset (cleared, replaced): Windows has no current item afterwards. Uno's list keeps its
-     * position, where now another item is, and the old item as the selected one. */
-    public static void FollowGroups(ICollectionView view)
+    /* the view was made over a list of the application; the list calls Settle after each of its changes */
+    public static void Track(ICollectionView view) => trackers.GetValue(view, v => new Tracker(v));
+    public static void Settle(ICollectionView view) { if (trackers.TryGetValue(view, out var tracker)) tracker.Settle(); }
+
+    /* Keeps the current item of a grouped view while groups and items come and go. Uno leaves that to the lists that show
+     * the view, and they get it wrong: they take the sizes of groups after the change for those before it, do nothing when
+     * a group is replaced, and find the selected item's group by an old index when an empty group came before it. */
+    sealed class Tracker
     {
-        void Follow(ICollectionViewGroup group) => group.GroupItems.VectorChanged += (_, e) =>
+        readonly ICollectionView view;
+        readonly List<int> sizes = [];      /* of the groups, before the change that is being reported */
+        int? expected;                      /* the position once the lists have had their turn */
+        readonly List<WeakReference<ListViewBase>> shown = [];
+
+        public Tracker(ICollectionView view)
         {
-            if (e.CollectionChange == CollectionChange.Reset && view.CurrentPosition >= 0) view.MoveCurrentToPosition(-1);
-        };
-        foreach (ICollectionViewGroup group in view.CollectionGroups) Follow(group);
-        view.CollectionGroups.VectorChanged += (groups, e) =>
+            this.view = view;
+            foreach (ICollectionViewGroup group in view.CollectionGroups) Follow(group);
+            sizes.AddRange(view.CollectionGroups.Select(Size));
+            view.CollectionGroups.VectorChanged += (_, e) => Groups(e.CollectionChange, (int)e.Index);
+            if (view is { CurrentPosition: 0, Count: 0 }) SetPosition(view, -1);
+        }
+
+        public void ShownBy(ItemsControl list)
         {
-            if (e.CollectionChange is CollectionChange.ItemInserted or CollectionChange.ItemChanged) Follow((ICollectionViewGroup)groups[(int)e.Index]);
-        };
+            shown.RemoveAll(w => !w.TryGetTarget(out var l) || l == list);
+            if (list is ListViewBase rows) shown.Add(new(rows));
+        }
+
+        /* For an item that comes or goes Uno's list takes the index in the group for the index in the list: after the
+         * first group it takes away other rows and keeps the removed one. Then all rows are made anew. */
+        void NewRows(bool all)
+        {
+            foreach (var w in shown)
+                if (w.TryGetTarget(out var list) && list.ItemsSource == view) list.RefreshOnCollectionChanged = all;
+        }
+
+        static int Size(object group) => ((ICollectionViewGroup)group).GroupItems.Count;
+
+        void Follow(ICollectionViewGroup group) => group.GroupItems.VectorChanged += (_, e) => Items(group, e.CollectionChange, (int)e.Index);
+
+        void Groups(CollectionChange change, int index)
+        {
+            NewRows(false);
+            int at = expected ?? view.CurrentPosition;
+            if (change == CollectionChange.Reset)
+            {
+                sizes.Clear();
+                expected = -1;
+                return;
+            }
+            int start = sizes.Take(index).Sum(), gone = 0, added = 0;
+            if (change != CollectionChange.ItemInserted)
+            {
+                gone = sizes[index];
+                sizes.RemoveAt(index);
+            }
+            if (change != CollectionChange.ItemRemoved)
+            {
+                var group = (ICollectionViewGroup)view.CollectionGroups[index];
+                Follow(group);
+                added = Size(group);
+                sizes.Insert(index, added);
+            }
+            expected = at < start ? at : at < start + gone ? -1 : at - gone + added;
+            if (expected >= 0) SetPosition(view, expected.Value);
+        }
+
+        void Items(ICollectionViewGroup group, CollectionChange change, int item)
+        {
+            int index = 0;
+            foreach (var g in view.CollectionGroups)
+            {
+                if (ReferenceEquals(g, group)) break;
+                index++;
+            }
+            if (index == sizes.Count) return;       /* the group has left the view */
+            int at = view.CurrentPosition, start = sizes.Take(index).Sum(), before = sizes[index];
+            sizes[index] = Size(group);
+            NewRows(start > 0);
+            if (at < start) return;
+            if (change == CollectionChange.ItemInserted && at >= start + item) SetPosition(view, at + 1);
+            else if (change == CollectionChange.ItemRemoved && at > start + item) SetPosition(view, at - 1);
+            else if (change == CollectionChange.Reset)
+            {
+                /* Windows clears the selection of a list, whichever group it is; without a list the current item stays */
+                if (Lists(view).Any()) view.MoveCurrentToPosition(-1);
+                else SetPosition(view, at >= start + before ? at - before + sizes[index] : view.Count > 0 ? 0 : -1);
+            }
+        }
+
+        public void Settle()
+        {
+            if (expected is not { } at) return;
+            expected = null;
+            if (view.CurrentPosition != at) view.MoveCurrentToPosition(at);
+            if (view.CurrentPosition != at) return;
+            foreach (var list in Lists(view).ToList())
+                if (list.SelectedIndex != (at < view.Count ? at : -1)) list.SelectedIndex = at < view.Count ? at : -1;
+        }
     }
 }
