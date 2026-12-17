@@ -478,6 +478,7 @@ public unsafe partial class UI_Xaml_Window
         bool placed = FrameworkView.CoreHwnd != IntPtr.Zero && CoreWindowHost.Embed();
         UnoWindow!.Activate();
         Ccw.Log($"Window.Activate (placed before: {placed})");
+        StartFocus.After(UnoWindow);
         /* place Uno's window in the CoreWindow as soon as it exists (a few tries: Uno makes it asynchronously) */
         if (FrameworkView.CoreHwnd != IntPtr.Zero && !placed && !CoreWindowHost.Embed())
         {
