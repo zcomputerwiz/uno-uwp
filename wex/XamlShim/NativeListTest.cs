@@ -12,6 +12,7 @@ static unsafe class NativeListTest
 {
     const int E_NOINTERFACE = unchecked((int)0x80004002);
     static uint size, index;
+    static int reads;                                    /* calls of GetAt */
     static int change;
     static IntPtr vector, observable, args, handler;
     static readonly IntPtr[] items = new IntPtr[2];      /* strings, as the application boxed them; null beyond */
@@ -26,7 +27,7 @@ static unsafe class NativeListTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static uint Count(IntPtr self) => 1;
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetAt(IntPtr self, uint at, IntPtr* item) { *item = at < items.Length ? items[at] : IntPtr.Zero; if (*item != IntPtr.Zero) Marshal.AddRef(*item); return at < size ? 0 : unchecked((int)0x8000000B); }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetAt(IntPtr self, uint at, IntPtr* item) { reads++; *item = at < items.Length ? items[at] : IntPtr.Zero; if (*item != IntPtr.Zero) Marshal.AddRef(*item); return at < size ? 0 : unchecked((int)0x8000000B); }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetSize(IntPtr self, uint* result) { *result = size; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetChange(IntPtr self, int* result) { *result = change; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])] static int GetIndex(IntPtr self, uint* result) { *result = index; return 0; }
@@ -105,6 +106,19 @@ static unsafe class NativeListTest
         items[1] = Boxing.Box("two");
         size = 2;
         check(list.IndexOf("two") == 1 && list.IndexOf("three") == -1 && list.Contains("one"), "a string is found in a list that compares objects");
+        items[0] = Boxing.Box("same");
+        items[1] = Boxing.Box("same");
+        object? first = list[0], second = list[1];
+        reads = 0;
+        int at0 = list.IndexOf(first), at1 = list.IndexOf(second);
+        check(at0 == 0 && at1 == 1 && reads == 0, $"equal strings of a list are told apart, without reading it: {at0}, {at1}, {reads} reads");
+        items[0] = Boxing.Box(7);
+        items[1] = Boxing.Box(7);
+        (first, second) = (list[0], list[1]);
+        (reads, at0, at1) = (0, list.IndexOf(first), list.IndexOf(second));
+        check(at0 == 0 && at1 == 1 && reads == 0 && list.IndexOf(7) == 0, $"equal numbers too: {at0}, {at1}");
+        items[1] = Boxing.Box(7);
+        check(list.IndexOf(second) == 0, "a value whose object left the list is found by its value");
         GC.KeepAlive(list);
         Ccw.ComRelease(handler);
     }
