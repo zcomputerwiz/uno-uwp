@@ -200,10 +200,12 @@ static class CollectionViews
             Ccw.Log("ItemsSource: not Uno's known property, the sources of lists are not corrected");
             return;
         }
-        changed.SetValue(metadata, (Microsoft.UI.Xaml.PropertyChangedCallback)((o, e) => GetsSource((ItemsControl)o, e.OldValue, e.NewValue, () => uno(o, e))));
-        /* the third parameter has a type that only Uno can name */
-        coerce.SetValue(metadata, typeof(CollectionViews).GetMethod(nameof(SameSource), BindingFlags.Static | BindingFlags.NonPublic)!
-            .MakeGenericMethod(parameters[2].ParameterType).CreateDelegate(coerce.PropertyType));
+        /* the third parameter has a type that only Uno can name; both are made before either is set */
+        var same = typeof(CollectionViews).GetMethod(nameof(SameSource), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(parameters[2].ParameterType).CreateDelegate(coerce.PropertyType);
+        Microsoft.UI.Xaml.PropertyChangedCallback gets = (o, e) => GetsSource((ItemsControl)o, e.OldValue, e.NewValue, () => uno(o, e));
+        changed.SetValue(metadata, gets);
+        coerce.SetValue(metadata, same);
     }
 
     /* The list the control has already: nothing happens, as on Windows. For Uno it is another one, as each reading of the
@@ -214,30 +216,49 @@ static class CollectionViews
     /* A list gets another source. If that is a view, Uno selects its current item, with these corrections:
      * - a view without items has no current item (Uno's has 0, and the list selects the first item that comes);
      * - a list that can have several selected items does not follow the view's current item;
-     * - a list with a selected item clears its selection when it has the new view already, and Uno makes "none" the
-     *   view's current item; on Windows the view keeps it and the list selects it. */
+     * - the selection is cleared first, so the list does not keep an item of the view before that is at the same index;
+     *   the new view has no current item meanwhile, and nobody is told. */
     static void GetsSource(ItemsControl list, object? before, object? source, Action uno)
     {
         if (list is ListViewBase rows) rows.RefreshOnCollectionChanged = false;     /* Tracker.NewRows set it for the view before */
         /* Windows shows a new source from its start; Uno keeps the scroll position */
         if (list is ListViewBase) Scroller(list)?.ChangeView(0, 0, null, true);
-        if (source is not ICollectionView view)
-        {
-            /* the list still has its old items here */
-            try { if (list is Selector { SelectedIndex: >= 0 } selected) SelectsNothing(selected, before as ICollectionView); }
-            finally { uno(); }
-            return;
-        }
-        if (trackers.TryGetValue(view, out var tracker)) tracker.ShownBy(list);
+        var view = source as ICollectionView;
+        if (view != null && trackers.TryGetValue(view, out var tracker)) tracker.ShownBy(list);
         if (view is { CurrentPosition: 0, Count: 0 }) SetPosition(view, -1);
-        int at = view.CurrentPosition;
-        bool apart = at >= 0 && (at >= view.Count || list is Selector { IsSynchronizedWithCurrentItem: null } selector && SeveralItems(selector));
-        if (apart) SetPosition(view, -1);
-        uno();
-        if (at < 0 || view.CurrentPosition != -1) return;
-        if (apart) SetPosition(view, at);
-        else view.MoveCurrentToPosition(at);
+        int at = view?.CurrentPosition ?? -1;
+        bool apart = at >= 0 && (at >= view!.Count || list is Selector { IsSynchronizedWithCurrentItem: null } several && SeveralItems(several));
+        var selector = list is Selector { SelectedIndex: >= 0 } selected ? selected : null;
+        int index = selector?.SelectedIndex ?? -1;
+        var removed = selector == null ? [] : SelectedItems(selector);
+        if (apart || at >= 0 && selector != null) SetPosition(view!, -1);
+        if (selector != null) Silenced(selector, true);
+        bool stays = false;
+        try
+        {
+            if (selector != null) SelectsNothing(selector, before as ICollectionView);
+            uno();
+            if (at >= 0 && view!.CurrentPosition == -1) SetPosition(view, at);
+            stays = removed.Length == 1 && index < list.Items.Count && removed[0].Equals(list.Items[index]);
+            if (stays) Select();
+        }
+        finally { if (selector != null) Silenced(selector, false); }
+        if (selector == null) return;
+        /* The events come once the new items are there: a handler may select one of them, or set another source. As Windows 10
+         * does it: the old item goes first, unless an equal one is in its place; then the view's current item comes. */
+        if (!stays)
+            try { raise?.Invoke(selector, removed, SelectedItems(selector)); }
+            finally { if (ReferenceEquals(list.ItemsSource, source) && selector.SelectedIndex == -1) Select(); }
+        else if (selector.SelectedIndex != index) raise?.Invoke(selector, removed, SelectedItems(selector));
+
+        void Select()
+        {
+            if (at >= 0 && !apart && view!.CurrentPosition == at && Lists(view).Contains(selector)) selector!.SelectedIndex = at;
+        }
     }
+
+    static object[] SelectedItems(Selector list) =>
+        list is ListViewBase { SelectionMode: not ListViewSelectionMode.Single } rows ? rows.SelectedItems.ToArray() : list.SelectedItem is { } item ? [item] : [];
 
     /* A new source clears the selection (Selector::OnItemsSourceChanged of WinUI, MIT), and on Windows 10 the view that the
      * list leaves has no current item then. Uno keeps the selection when the selected item was not in the first group: the

@@ -104,10 +104,76 @@ static unsafe class SelfTest
         Check(both && leaving.SelectedIndex == -1 && leaving.SelectedItem == null && pair.CurrentPosition == -1 && staying.SelectedIndex == -1,
               $"a list that gets another source selects nothing, nor does the view it had: {leaving.SelectedIndex}, {pair.CurrentPosition}, {staying.SelectedIndex}");
 
+        NewSources();
+
         var list = new Mux.Controls.ListView { ItemsSource = new List<string> { "x", "y", "z" }, SelectedIndex = 2 };
         var letters = new Mux.Data.CollectionViewSource { Source = new List<string> { "a", "b" } };
         list.ItemsSource = letters.View;
         Check(list.SelectedIndex == 0 && letters.View.CurrentPosition == 0, $"a list with a selection takes over the current item of a new view: {list.SelectedIndex}, {letters.View.CurrentPosition}");
+    }
+
+    /* SelectionChanged at a new source: one event, once the new items are there */
+    static void NewSources()
+    {
+        static List<string> Some(string name, int count) => Enumerable.Range(0, count).Select(n => name + n).ToList();
+        static Mux.Data.ICollectionView View(string a, string b) =>
+            new Mux.Data.CollectionViewSource { IsSourceGrouped = true, Source = new List<object> { Some(a, 3), Some(b, 3) } }.View;
+
+        var list = new Mux.Controls.ListView { ItemsSource = View("a", "b"), SelectedIndex = 4 };
+        var told = new List<string>();
+        Action? then = null;
+        list.SelectionChanged += (_, e) =>
+        {
+            told.Add($"{string.Join("+", e.RemovedItems)}>{string.Join("+", e.AddedItems)} of {list.Items.Count}");
+            (var act, then) = (then, null);
+            act?.Invoke();
+        };
+        then = () => list.SelectedIndex = 4;
+        list.ItemsSource = Some("new", 7);
+        Check(list.SelectedItem is "new4" && list.SelectedIndex == 4 && told.SequenceEqual(["b1> of 7", ">new4 of 7"]),
+              $"a handler that selects again has the new items: {list.SelectedItem} at {list.SelectedIndex}; {string.Join(", ", told)}");
+
+        var third = Some("third", 2);
+        list.ItemsSource = View("a", "b");
+        list.SelectedIndex = 4;
+        then = () => list.ItemsSource = third;
+        list.ItemsSource = View("c", "d");
+        Check(ReferenceEquals(list.ItemsSource, third) && list.Items.Count == 2 && list.Items[1] is "third1" && list.SelectedIndex == -1 && list.SelectedItem == null,
+              $"a handler that gives the list another source: {list.Items.Count} items, {list.SelectedIndex}");
+
+        list.ItemsSource = View("a", "b");
+        list.SelectedIndex = 4;
+        told.Clear();
+        var other = View("c", "d");
+        other.MoveCurrentToPosition(4);
+        int moved = 0;
+        other.CurrentChanged += (_, _) => moved++;
+        list.ItemsSource = other;
+        Check(list.SelectedItem is "d1" && list.SelectedIndex == 4 && other.CurrentPosition == 4 && moved == 0 && told.SequenceEqual(["b1> of 6", ">d1 of 6"]),
+              $"a new view with its current item at the same index: {list.SelectedItem}, {other.CurrentPosition}, moved {moved} times; {string.Join(", ", told)}");
+
+        told.Clear();
+        other = View("c", "d");
+        other.MoveCurrentToPosition(4);
+        list.ItemsSource = other;
+        Check(list.SelectedIndex == 4 && told.Count == 0, $"and with an equal item there: {list.SelectedIndex}, {told.Count} events");
+        list.ItemsSource = View("c", "d");
+        Check(list.SelectedItem is "c0" && told.SequenceEqual(["d1>c0 of 6"]), $"an equal item there, another one current: {list.SelectedItem}; {string.Join(", ", told)}");
+
+        list.SelectionMode = Mux.Controls.ListViewSelectionMode.Multiple;
+        list.SelectedItems.Clear();
+        list.SelectedItems.Add("c1");
+        list.SelectedItems.Add("d1");
+        told.Clear();
+        list.ItemsSource = Some("new", 7);
+        Check(list.SelectedItems.Count == 0 && list.SelectedIndex == -1 && told.SequenceEqual(["c1+d1> of 7"]), $"several selected items: {list.SelectedItems.Count}; {string.Join(", ", told)}");
+
+        var box = new Mux.Controls.ComboBox { SelectedIndex = 1 };
+        box.ItemsSource = Some("x", 3);
+        var (late, count) = (box.SelectedItem, 0);
+        box.SelectionChanged += (_, _) => count++;
+        box.ItemsSource = Some("y", 3);
+        Check(late is "x1" && box.SelectedIndex == -1 && box.SelectedItem == null && count == 1, $"a ComboBox: {late} once there are items, then {box.SelectedIndex} with {count} events");
     }
 
     /* the rows of a list without styles of the application's own */
