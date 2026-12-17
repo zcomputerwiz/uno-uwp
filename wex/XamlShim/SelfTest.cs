@@ -11,6 +11,8 @@ namespace XamlShim.Abi;
 static unsafe class SelfTest
 {
     const int E_ACCESSDENIED = unchecked((int)0x80070005);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int PeekMessageW(void* msg, IntPtr hwnd, uint first, uint last, uint remove);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr DispatchMessageW(void* msg);
     static readonly List<string> lines = new();
     static int failures;
 
@@ -40,6 +42,7 @@ static unsafe class SelfTest
             FocusOperations();
             AccentColors();
             TitleBarButtons();
+            BoldFace();
         }
         catch (Exception e)
         {
@@ -71,6 +74,32 @@ static unsafe class SelfTest
         overlay.Arrange(new Windows.Foundation.Rect(0, 0, 400, 300));
         var buttons = (overlay.Children[0] as Microsoft.UI.Xaml.Controls.StackPanel)!;
         Check(buttons.ActualWidth == 138 && buttons.ActualHeight == 32 && overlay.Background == null, $"three buttons of 46x32: {buttons.ActualWidth}x{buttons.ActualHeight}");
+
+        var popup = new Microsoft.UI.Xaml.Controls.Primitives.Popup { Child = new Microsoft.UI.Xaml.Controls.Border() };
+        var tip = new Microsoft.UI.Xaml.Controls.Primitives.Popup { Child = new Microsoft.UI.Xaml.Controls.ToolTip() };
+        Check(!TitleBarHost.TooltipOpen(new[] { popup }) && TitleBarHost.TooltipOpen(new[] { popup, tip }), "only a tooltip is drawn over the caption buttons");
+        Check(TitleBarHost.Handle((IntPtr)5, IntPtr.Zero, out _) && TitleBarHost.Handle((IntPtr)5, (IntPtr)1, out _), "hides and shows the buttons for full screen mode");
+    }
+
+    /* weight 700 has a file of its own: emboldening the regular face would keep its widths */
+    static void BoldFace()
+    {
+        static double Width(ushort weight)
+        {
+            var t = new Microsoft.UI.Xaml.Controls.TextBlock { Text = "Hamburgefonstiv", FontSize = 40, FontWeight = new Windows.UI.Text.FontWeight(weight) };
+            t.Measure(new Windows.Foundation.Size(2000, 200));
+            return t.DesiredSize.Width;
+        }
+        /* the files are loaded behind the first measure, which has to do with another font; the dispatcher has to run */
+        double regular = 0, bold = 0;
+        var msg = stackalloc byte[64];
+        for (var i = 0; i < 60 && (regular == 0 || Math.Abs(bold - regular) <= 1); i++)
+        {
+            (regular, bold) = (Width(400), Width(700));
+            while (PeekMessageW(msg, IntPtr.Zero, 0, 0, 1) != 0) _ = DispatchMessageW(msg);
+            Thread.Sleep(50);
+        }
+        Check(regular > 0 && Math.Abs(bold - regular) > 1, $"weight 700 is another face than 400: {bold} and {regular} wide");
     }
 
     /* the palette's colours are the application's accent resources, and a system brush made from one follows */

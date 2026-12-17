@@ -25,7 +25,7 @@ public static unsafe class TitleBarHost
     [DllImport("user32.dll")] static extern int IsZoomed(IntPtr hwnd);
 
     public static readonly uint Message = RegisterWindowMessageW("WineCoreTitleBar");
-    const int QueryHost = 1, Hosted = 2, Extended = 3, SetColor = 0x100, NoColor = 0x200;
+    const int QueryHost = 1, Hosted = 2, Extended = 3, Show = 5, SetColor = 0x100, NoColor = 0x200;
 
     const double StripHeight = 32, ButtonWidth = 46, RightInset = 188;
     const int WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020, SC_MAXIMIZE = 0xF030, SC_CLOSE = 0xF060, SC_RESTORE = 0xF120;
@@ -40,7 +40,7 @@ public static unsafe class TitleBarHost
     }
 
     static readonly Color?[] colors = new Color?[(int)Part.Count];
-    static bool extended, active = true;
+    static bool extended, active = true, shown = true;
     static MuxControls.Grid? overlay;
     static MuxControls.Border? border;
     static readonly List<CaptionButton> buttons = new();
@@ -67,6 +67,11 @@ public static unsafe class TitleBarHost
                 extended = l != IntPtr.Zero;
                 Ccw.Log($"view extended into the title bar: {extended}");
                 Refresh();
+                return true;
+            case Show:   /* not in full screen mode */
+                shown = l != IntPtr.Zero;
+                Ccw.Log($"caption buttons shown: {shown}");
+                Update();
                 return true;
             case >= SetColor and < SetColor + (int)Part.Count:
                 uint argb = unchecked((uint)(long)l);
@@ -140,7 +145,11 @@ public static unsafe class TitleBarHost
             }
             return;
         }
-        overlay ??= Build();
+        if (overlay == null)
+        {
+            overlay = Build();
+            overlay.LayoutUpdated += (_, _) => Order();
+        }
         if (!root.Children.Contains(overlay))
         {
             AsLive(root, () => root.Children.Add(overlay));
@@ -150,6 +159,22 @@ public static unsafe class TitleBarHost
             string.Join(", ", root.Children.Select(c => $"{c.GetType().Name} z {MuxControls.Canvas.GetZIndex(c)} {(c as Mux.FrameworkElement)?.ActualWidth}x{(c as Mux.FrameworkElement)?.ActualHeight}")));
         Update();
     }
+
+    /* A tooltip is a window of its own on Windows, above the caption buttons; every other popup is drawn below them. Uno
+     * has all popups on one panel, so the buttons go below that panel while a tooltip is open. Opening and closing one
+     * lays the panel out again */
+    static void Order()
+    {
+        if (overlay?.XamlRoot is not { } root || MuxMedia.VisualTreeHelper.GetParent(overlay) is not MuxControls.Panel parent) return;
+        var z = int.MaxValue;
+        if (TooltipOpen(MuxMedia.VisualTreeHelper.GetOpenPopupsForXamlRoot(root)) &&
+            parent.Children.FirstOrDefault(c => c.GetType().Name == "PopupRoot") is { } popups) z = MuxControls.Canvas.GetZIndex(popups) - 1;
+        if (MuxControls.Canvas.GetZIndex(overlay) == z) return;
+        MuxControls.Canvas.SetZIndex(overlay, z);
+        if (Ccw.Tracing) Ccw.Log($"caption buttons at z {z}");
+    }
+
+    internal static bool TooltipOpen(IEnumerable<MuxControls.Primitives.Popup> popups) => popups.Any(p => p.Child is MuxControls.ToolTip);
 
     internal static MuxControls.Grid Build()
     {
@@ -185,6 +210,7 @@ public static unsafe class TitleBarHost
     static void Update()
     {
         if (overlay == null) return;
+        overlay.Visibility = shown ? Mux.Visibility.Visible : Mux.Visibility.Collapsed;
         var zoomed = Zoomed;
         if (border != null) border.Visibility = zoomed ? Mux.Visibility.Collapsed : Mux.Visibility.Visible;
         foreach (var b in buttons) b.Update(zoomed);
