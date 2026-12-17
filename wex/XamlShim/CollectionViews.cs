@@ -175,6 +175,20 @@ static class CollectionViews
 
     static bool SeveralItems(Selector list) => list is ListViewBase { SelectionMode: ListViewSelectionMode.Multiple or ListViewSelectionMode.Extended };
 
+    static readonly PropertyInfo? silent = typeof(Selector).GetProperty("DisableRaiseSelectionChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+    static readonly Action<Selector, object[], object[]>? raise = typeof(Selector).GetMethod("InvokeSelectionChanged", BindingFlags.Instance | BindingFlags.NonPublic,
+        [typeof(object[]), typeof(object[])])?.CreateDelegate<Action<Selector, object[], object[]>>();
+
+    /* no SelectionChanged of the list until it is Silenced(list, false) */
+    static void Silenced(Selector list, bool on)
+    {
+        if (silent != null && raise != null) silent.SetValue(list, on);
+        else if (on) Ccw.Log("selector: not Uno's known class, SelectionChanged is raised for each step of a change");
+    }
+
+    static void RaiseSelectionChanged(Selector list, object? removed, object? added) =>
+        raise?.Invoke(list, removed == null ? [] : [removed], added == null ? [] : [added]);
+
     /* the lists that watch the view's current item: all that show it, but for those with IsSynchronizedWithCurrentItem="False" */
     static IEnumerable<Selector> Watching(ICollectionView view) =>
         (view.GetType() == viewType ? currentChanged?.GetValue(view) as Delegate : null)?.GetInvocationList().Select(d => d.Target).OfType<Selector>() ?? [];
@@ -249,7 +263,8 @@ static class CollectionViews
         readonly ICollectionView view;
         readonly List<int> sizes = [];      /* of the groups, before the change that is being reported */
         int? expected;                      /* the position once the lists have had their turn */
-        (int At, object? Item)? replaced;   /* the groups are being replaced as a whole: the position and the selected item before */
+        /* the groups are being replaced as a whole: the position before, and the lists, which are silent until it is done */
+        (int At, List<(Selector List, int Index, object? Item)> Lists)? replaced;
         readonly List<WeakReference<ListViewBase>> shown = [];
 
         public Tracker(ICollectionView view)
@@ -289,7 +304,9 @@ static class CollectionViews
             {
                 sizes.Clear();
                 expected = -1;
-                replaced ??= (at, Lists(view).FirstOrDefault()?.SelectedItem);      /* Refilling clears the groups once more */
+                if (replaced != null) return;       /* Refilling clears the groups once more */
+                replaced = (at, Selections());
+                foreach (var (list, _, _) in replaced.Value.Lists) Silenced(list, true);
                 return;
             }
             int start = sizes.Take(index).Sum(), gone = 0, added = 0;
@@ -321,48 +338,64 @@ static class CollectionViews
             int at = view.CurrentPosition, start = sizes.Take(index).Sum(), before = sizes[index];
             sizes[index] = Size(group);
             NewRows(index > 0);     /* also when the groups before it are empty: the rows are kept by group */
+            if (change == CollectionChange.Reset && Selections() is { Count: > 0 } lists)
+            {
+                var (current, selected) = AfterReset(at, lists);
+                view.MoveCurrentToPosition(selected);
+                if (current != selected) SetPosition(view, current);
+                return;
+            }
             if (at < start) return;
             if (change == CollectionChange.ItemInserted && at >= start + item) SetPosition(view, at + 1);
             else if (change == CollectionChange.ItemRemoved && at > start + item) SetPosition(view, at - 1);
-            else if (change == CollectionChange.Reset)
-            {
-                /* without a list the current item stays */
-                if (Lists(view).FirstOrDefault() is { } list)
-                {
-                    var (current, selected) = AfterReset(at, list.SelectedItem);
-                    view.MoveCurrentToPosition(selected);
-                    if (current != selected) SetPosition(view, current);
-                }
-                else SetPosition(view, at >= start + before ? at - before + sizes[index] : view.Count > 0 ? 0 : -1);
-            }
+            else if (change == CollectionChange.Reset)      /* without a list the current item stays */
+                SetPosition(view, at >= start + before ? at - before + sizes[index] : view.Count > 0 ? 0 : -1);
         }
 
-        /* Windows keeps the selection of a list only if an equal item is in its place. Then the view looks for the item it
-         * had, the very object, and takes its first item when that one is gone. If it is elsewhere, the list does not follow:
-         * its item equals the current one. */
-        (int Current, int Selected) AfterReset(int at, object? item)
+        List<(Selector List, int Index, object? Item)> Selections() => Lists(view).Select(l => (l, l.SelectedIndex, (object?)l.SelectedItem)).ToList();
+
+        /* The view's current item and the selected index of its lists after a reset, in two steps, as in WinUI (MIT) and in
+         * the recordings of Windows 10:
+         * - a list keeps its selected item only if an equal one is at the list's index (Selector::NotifyOfSourceChanged);
+         * - if the view still has a current item then, it looks for that very object with the application's IndexOf, and
+         *   takes its first item when that one is gone (CollectionView::ProcessCollectionChange). A list follows only to an
+         *   item that does not equal the selected one (Selector::OnCurrentChanged). */
+        (int Current, int Selected) AfterReset(int at, List<(Selector List, int Index, object? Item)> lists)
         {
-            if (item == null || at < 0 || at >= view.Count || !item.Equals(ItemAt(view.CollectionGroups, at))) return (-1, -1);
+            if (at < 0 || view.Count == 0) return (-1, -1);
+            if (lists.Count == 0) return (0, 0);        /* the old item is not known here */
+            foreach (var (_, index, old) in lists)
+                if (old == null || index < 0 || index >= view.Count || !old.Equals(ItemAt(view.CollectionGroups, index))) return (-1, -1);
+            var (_, selected, item) = lists[0];
             int start = 0;
             foreach (ICollectionViewGroup group in view.CollectionGroups)
             {
-                int found = NativeList.Behind(group.GroupItems) is { } own ? own.IndexOfObject(item) : group.GroupItems.IndexOf(item);
-                if (found >= 0) return (start + found, at);
+                int found = NativeList.Behind(group.GroupItems) is { } own ? own.IndexOfObject(item!) : group.GroupItems.IndexOf(item!);
+                if (found >= 0) return (start + found, selected);
                 start += group.GroupItems.Count;
             }
-            return (0, 0);
+            return (0, item!.Equals(ItemAt(view.CollectionGroups, 0)) ? selected : 0);
         }
 
         public void Chosen() => expected = null;
 
         public void Settle()
         {
-            var before = replaced;
-            replaced = null;
-            if (expected is not { } at) return;
-            expected = null;
+            var (before, to) = (replaced, expected);
+            (replaced, expected) = (null, null);
+            try { if (to is { } at) Place(at, before); }
+            finally { if (before is { } b) foreach (var (list, _, _) in b.Lists) Silenced(list, false); }
+            /* one event for the whole change, and none if the selection is the same, as on Windows; a handler may change the
+             * groups again */
+            if (before is { } was && raise != null)
+                foreach (var (list, _, item) in was.Lists)
+                    if (!Equals(item, list.SelectedItem)) RaiseSelectionChanged(list, item, list.SelectedItem);
+        }
+
+        void Place(int at, (int At, List<(Selector List, int Index, object? Item)> Lists)? before)
+        {
             int current = at;
-            if (before is { } b) (current, at) = AfterReset(b.At, b.Item);
+            if (before is { } b) (current, at) = AfterReset(b.At, b.Lists);
             if (view.CurrentPosition != at) view.MoveCurrentToPosition(at);
             if (view.CurrentPosition != at) return;
             foreach (var list in Lists(view).ToList())

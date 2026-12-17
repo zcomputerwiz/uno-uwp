@@ -195,6 +195,28 @@ static unsafe class NativeListTest
         hr = Report(0, 0, 2);
         check(hr == 0 && follower.SelectedItem is 'd' && follower.SelectedIndex == 2 && view.CurrentPosition == 2,
               $"and when all groups are replaced with the same: {follower.SelectedItem} at {follower.SelectedIndex}");
+        int events = 0;
+        Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler refresh = (_, _) => { if (++events < 20) Report(0, 0, 2); };
+        follower.SelectionChanged += refresh;
+        hr = Report(0, 0, 2);
+        int quiet = events;
+        follower.SelectedIndex = 1;
+        follower.SelectionChanged -= refresh;
+        check(hr == 0 && quiet == 0 && events == 1 && follower.SelectedIndex == 1, $"a handler that replaces all groups again is not told of it: {quiet}, then {events} events, {follower.SelectedIndex}");
+        follower.SelectedIndex = 2;
+        Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler failing = (_, e) => { events++; if (e.AddedItems.Count == 0) throw new InvalidOperationException(); };
+        follower.SelectionChanged += failing;
+        events = 0;
+        items[0] = Boxing.Box("y");
+        items[1] = Boxing.Box("zzz");
+        Report(0, 0, 2);
+        follower.SelectedIndex = 2;
+        follower.SelectionChanged -= failing;
+        check(events == 2 && follower.SelectedIndex == 2, $"a handler that fails does not leave the list silent: {events} events");
+        (items[0], items[1]) = (Boxing.Box("x"), Boxing.Box("cde"));
+        follower.SelectedIndex = 0;
+        Report(0, 0, 2);
+        follower.SelectedIndex = 2;
         var several = new Microsoft.UI.Xaml.Controls.ListView { SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.Multiple };
         CollectionViews.SetSource(several, view);
         check(several.SelectedItems.Count == 0 && view.CurrentPosition == 2, $"a list for several selected items starts without one: {several.SelectedItems.Count}, {view.CurrentPosition}");
@@ -235,7 +257,9 @@ static unsafe class NativeListTest
         Replaced("other", "", true);
         Replaced("other", "two", false);
         Replaced("other", "three", false);
-        check(results.SequenceEqual([1, 0, -1]), $"a replaced group keeps the selected item if it is the same object, has the first instead of an equal one, and none without: {string.Join(", ", results)}");
+        Replaced("three", "three", false);
+        results.Add(whole.CurrentPosition);
+        check(results.SequenceEqual([1, 0, -1, 1, 0]), $"a replaced group keeps the selected item if it is the same object, has the first instead of an equal one, and none without: {string.Join(", ", results)}");
 
         (items[0], items[1], size) = (Boxing.Box("one"), Boxing.Box("two"), 2);
         var again = new Microsoft.UI.Xaml.Controls.ListView();
