@@ -8,7 +8,8 @@
   default styles act as implicit styles and would also reach the templates of Uno's own window chrome;
   the rows of ListView and GridView use the styles made of ordinary elements (ListViewItemExpanded, GridViewItemExpanded):
   Uno's ListViewItemPresenter only shows the content, without padding, colours or a background that takes clicks;
-  RowStates keeps the rows of a read-only list in their Normal state, as Windows' presenter does.
+  RowStates keeps the rows of a read-only list in their Normal state, as Windows' presenter does;
+  GridViewItemExpanded has the state PointerFocused: without it a tile stays in Focused, which hides its outline, when it is clicked.
 -->
 
 <ResourceDictionary xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:shim="using:XamlShim.Abi">
@@ -9532,6 +9533,7 @@
                                         </ObjectAnimationUsingKeyFrames>
                                     </Storyboard>
                                 </VisualState>
+                                <VisualState x:Name="PointerFocused" />
                                 <VisualState x:Name="Unfocused" />
 
                             </VisualStateGroup>

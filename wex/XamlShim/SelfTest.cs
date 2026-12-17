@@ -221,6 +221,16 @@ static unsafe class SelfTest
                 Mux.VisualStateManager.GetVisualStateGroups((Mux.FrameworkElement)Mux.Media.VisualTreeHelper.GetChild(row, 0)).First(g => g.Name == "CommonStates").CurrentState?.Name;
             Check(state == expected, $"under the pointer, a row of a list with selection {mode}{(clickable ? " and clicks" : "")}: {state}");
         }
+        /* with the keyboard's focus the focus rectangle shows the selection, after a click the tile's own outline does */
+        var tile = new Mux.Controls.GridViewItem { Content = "text" };
+        tile.ApplyTemplate();
+        tile.Measure(new Windows.Foundation.Size(100, 100));
+        var outline = Mux.Media.VisualTreeHelper.GetChildrenCount(tile) == 0 ? null : (Mux.Media.VisualTreeHelper.GetChild(tile, 0) as Mux.FrameworkElement)?.FindName("BorderRectangle") as Mux.FrameworkElement;
+        Mux.VisualStateManager.GoToState(tile, "Selected", false);
+        Mux.VisualStateManager.GoToState(tile, "Focused", false);
+        var keyed = outline?.Visibility;
+        Mux.VisualStateManager.GoToState(tile, "PointerFocused", false);
+        Check(keyed == Mux.Visibility.Collapsed && outline?.Visibility == Mux.Visibility.Visible, $"a selected tile's outline with the keyboard's focus: {keyed}, after a click: {outline?.Visibility}");
     }
 
     /* the extended title bar: what moves the window, the colours the application sets, and the overlay's layout */
