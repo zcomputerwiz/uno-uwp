@@ -163,6 +163,28 @@ static unsafe class NativeListTest
         check(at0 == 0 && at1 == 1 && reads == 0 && list.IndexOf(7) == 0, $"equal numbers too: {at0}, {at1}");
         items[1] = Boxing.Box(7);
         check(list.IndexOf(second) == 0, "a value whose object left the list is found by its value");
+
+        /* a grouped view: its groups after a reset, and a change after it */
+        (items[0], items[1], size) = (Boxing.Box("a"), Boxing.Box("bc"), 2);
+        var view = new CollectionViewSource { IsSourceGrouped = true, Source = list }.View;
+        string Groups() => string.Join(" ", view.CollectionGroups.Select(g => ((ICollectionViewGroup)g).Group));
+        var atReset = "";
+        list.CollectionChanged += (_, _) => atReset = Groups();
+        hr = Report(0, 0, 2);
+        check(hr == 0 && atReset == "a bc" && view.Count == 3, $"a grouped view has its groups again after a reset: {atReset}, {view.Count} items");
+        items[0] = Boxing.Box("d");
+        hr = Report(3, 0, 2) | Report(2, 1, 1);
+        check(hr == 0 && Groups() == "d", $"and follows the changes after it: {Groups()}");
+
+        /* a list over it keeps its selected item when a group before that one leaves */
+        (items[0], items[1]) = (Boxing.Box("ab"), Boxing.Box("cde"));
+        hr = Report(0, 0, 2);
+        var follower = new Microsoft.UI.Xaml.Controls.ListView { ItemsSource = view, SelectedIndex = 3 };
+        var was = follower.SelectedItem;
+        items[0] = items[1];
+        hr |= Report(2, 0, 1);
+        check(hr == 0 && was is 'd' && follower.SelectedItem is 'd' && follower.SelectedIndex == 1 && view.CurrentPosition == 1,
+              $"the selected item stays when a group before it leaves: {was} at 3, {follower.SelectedItem} at {follower.SelectedIndex}");
         GC.KeepAlive(list);
         Ccw.ComRelease(handler);
     }

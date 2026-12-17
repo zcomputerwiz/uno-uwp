@@ -279,7 +279,7 @@ public sealed class AbiList<T>(IList<T> inner) : IAbiList
 
 /* IVector<T>, IIterable<T>, IObservableVector<T> over a Uno list; T is a runtime class (its items are shims, passed
  * as its default interface: UIElement, SetterBase) or Object (boxed values too) */
-public sealed unsafe class VectorShim : ShimObject
+public unsafe class VectorShim : ShimObject
 {
     const string IVector = "{913337e9-11a1-4345-a3a2-4e7f956e222d}", IIterable = "{faa585ea-6214-4217-afda-7f46de5869b3}",
                  IObservableVector = "{5917eb53-50b4-4a0d-b309-65862b3f1dbc}";

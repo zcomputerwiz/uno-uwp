@@ -542,3 +542,9 @@ Windows.UI.Xaml.Input.RightTappedRoutedEventArgs
 Windows.UI.Xaml.Input.ContextRequestedEventArgs
 --class
 Windows.UI.Xaml.Input.AccessKeyInvokedEventArgs
+--class
+Windows.UI.Xaml.Data.CollectionViewSource
+--interface
+Windows.UI.Xaml.Data.ICollectionView
+--interface
+Windows.UI.Xaml.Data.ICollectionViewGroup

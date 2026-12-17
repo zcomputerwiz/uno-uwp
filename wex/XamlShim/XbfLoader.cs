@@ -96,6 +96,7 @@ public static unsafe partial class XbfLoader
             AliasResources(element);
             if (top.Attribute(X + "Name")?.Value is { Length: > 0 } rootName) RootBinding.Rewrite(element, rootName, shimNamespace);
             BindingAttributes(element);
+        SourceBinding.Rewrite(element, shimNamespace);
             SetterTargets.Rewrite(element, shimNamespace);
             using (var setters = SetterTargets.Begin())
             using (RootBinding.Begin(shim.UnoObject))
@@ -558,6 +559,7 @@ public static unsafe partial class XbfLoader
         HoistStyleResources(dict);
         ContentTemplateBindings(dict);
         BindingAttributes(dict);
+        SourceBinding.Rewrite(dict, shimNamespace);
         RelativeSourceBindings(dict);
         TemplateKeyFrames.Rewrite(dict, shimNamespace);
         TemplateBrushes.Rewrite(dict, shimNamespace);

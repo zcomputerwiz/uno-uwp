@@ -45,6 +45,7 @@ static unsafe class SelfTest
             BoldFace();
             NativeListTest.Run(Check);
             Rows();
+            SourceBindings();
         }
         catch (Exception e)
         {
@@ -53,6 +54,39 @@ static unsafe class SelfTest
         lines.Add($"{lines.Count - failures} ok, {failures} failed");
         File.WriteAllLines(file, lines);
         return failures;
+    }
+
+    /* bindings whose source is a resource, as XbfKit writes them */
+    static void SourceBindings()
+    {
+        System.Xml.Linq.XNamespace shim = "using:XamlShim.Abi";
+        var xaml = System.Xml.Linq.XElement.Parse("""
+            <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <TextBlock><TextBlock.Text><Binding Source="{StaticResource Words}" Path="Length" /></TextBlock.Text></TextBlock>
+              <ContentControl><ContentControl.Tag><Binding Source="{StaticResource Words}" /></ContentControl.Tag></ContentControl>
+              <ListView><ListView.ItemsSource><Binding Source="{StaticResource Letters}" /></ListView.ItemsSource></ListView>
+            </Grid>
+            """);
+        SourceBinding.Rewrite(xaml, shim);
+        var page = new Mux.Controls.Page();
+        page.Resources["Words"] = "four";
+        page.Resources["Letters"] = new Mux.Data.CollectionViewSource { Source = new List<string> { "a", "b" } };
+        using (RootBinding.Begin(page))
+        {
+            var grid = (Mux.Controls.Grid)Mux.Markup.XamlReader.Load(xaml.ToString());
+            Check((grid.Children[0] as Mux.Controls.TextBlock)?.Text == "4" && (grid.Children[1] as Mux.FrameworkElement)?.Tag as string == "four",
+                  $"a binding has a resource of the page as its source: {(grid.Children[0] as Mux.Controls.TextBlock)?.Text}");
+            Check(grid.Children[2] is Mux.Controls.ListView { ItemsSource: Mux.Data.ICollectionView, Items.Count: 2 }, "a list bound to a CollectionViewSource gets its view");
+        }
+        var view = System.Xml.Linq.XElement.Parse("""<CollectionViewSource xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" IsSourceGrouped="True" ItemsPath="Items" />""");
+        SourceBinding.Rewrite(view, shim);
+        var source = Mux.Markup.XamlReader.Load(view.ToString()) as Mux.Data.CollectionViewSource;
+        Check(source is { IsSourceGrouped: true, ItemsPath.Path: "Items" }, $"a CollectionViewSource has its ItemsPath: {source?.ItemsPath?.Path}");
+
+        var list = new Mux.Controls.ListView { ItemsSource = new List<string> { "x", "y", "z" }, SelectedIndex = 2 };
+        var letters = new Mux.Data.CollectionViewSource { Source = new List<string> { "a", "b" } };
+        CollectionViews.SetSource(list, letters.View);
+        Check(list.SelectedIndex == 0 && letters.View.CurrentPosition == 0, $"a list with a selection takes over the current item of a new view: {list.SelectedIndex}, {letters.View.CurrentPosition}");
     }
 
     /* the rows of a list without styles of the application's own */

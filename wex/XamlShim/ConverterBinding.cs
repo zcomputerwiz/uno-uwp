@@ -38,7 +38,7 @@ public static class ConverterBinding
         }
     }
 
-    sealed class LazyConverter(Mux.DependencyObject owner, string key) : Mux.Data.IValueConverter
+    internal sealed class LazyConverter(Mux.DependencyObject owner, string key) : Mux.Data.IValueConverter
     {
         readonly WeakReference<Mux.DependencyObject> owner = new(owner);
         Mux.Data.IValueConverter? converter;

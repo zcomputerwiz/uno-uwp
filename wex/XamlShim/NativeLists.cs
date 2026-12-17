@@ -24,6 +24,7 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
     public readonly IntPtr Pointer;      /* the vector interface, AddRef'd */
     readonly bool bindable;
     NotifyCollectionChangedEventHandler? changed;
+    List<Microsoft.UI.Xaml.Data.ICollectionView>? grouped;         /* the grouped views over this list */
     bool subscribed;
     int known;                           /* the size after the last change reported */
 
@@ -156,12 +157,15 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
     {
         if (changed == null) return;
         var change = Change(args);
+        var leaving = grouped?.Select(view => CollectionViews.Leaving(view, change)).ToList();
         try { changed?.Invoke(this, change); }
         catch (Exception e) when (change.Action != NotifyCollectionChangedAction.Reset)
         {
             Ccw.Log($"{change.Action} at {Math.Max(change.NewStartingIndex, change.OldStartingIndex)} of a list failed, reset instead: {e}");
             changed?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+            return;
         }
+        leaving?.ForEach(restore => restore?.Invoke());
     }
 
     /* the application's VectorChanged, relayed once something listens */
@@ -170,7 +174,12 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         add
         {
             if (changed == null) known = Count;
-            changed += value;
+            changed += CollectionViews.Refilling(value);
+            if (value?.Target is Microsoft.UI.Xaml.Data.ICollectionView { CollectionGroups: not null } view)
+            {
+                (grouped ??= []).Add(view);
+                CollectionViews.FollowGroups(view);
+            }
             if (subscribed) return;
             subscribed = true;
             var (observable, handlerIid) = bindable ? (IID_IBindableObservableVector, IID_BindableVectorChangedEventHandler)

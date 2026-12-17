@@ -18,6 +18,9 @@ public static partial class RootBinding
 {
     [ThreadStatic] static object? root;
 
+    /* the root of the XAML being read, if any */
+    internal static object? Root => root;
+
     public static Mux.DependencyProperty BindingsProperty { get; } = Mux.DependencyProperty.RegisterAttached(
         "Bindings", typeof(string), typeof(RootBinding), new Mux.PropertyMetadata(null, OnBindings));
 
