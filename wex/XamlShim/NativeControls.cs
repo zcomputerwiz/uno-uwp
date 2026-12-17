@@ -109,7 +109,7 @@ public static unsafe partial class NativeControls
     {
         var native = Native(self);
         if (native == IntPtr.Zero) return null;
-        IntPtr itemPtr = Boxing.Box(item), containerPtr = Boxing.Box(container), result = IntPtr.Zero;
+        IntPtr itemPtr = Boxing.BoxObject(item), containerPtr = Boxing.Box(container), result = IntPtr.Zero;
         try
         {
             if (container != null && Ccw.QueryInterface(native, Iids.UI_Xaml_Controls_IDataTemplateSelectorOverrides, out var overrides) >= 0)

@@ -60,6 +60,41 @@ public static unsafe class Boxing
         return p;
     }
 
+    /* The application's object behind a string or a number it gave, by the .NET object (not its value): an equal value
+     * elsewhere is another object. Released when the .NET object is gone. */
+    static readonly ConditionalWeakTable<object, Origin> origins = new();
+
+    sealed class Origin(IntPtr p)
+    {
+        public readonly IntPtr Pointer = p;
+        ~Origin() { Ccw.ComRelease(Pointer); }
+    }
+
+    /* Unbox for a value the application may ask for again: BoxObject gives its own object back, as on Windows */
+    public static object? UnboxObject(IntPtr p)
+    {
+        var value = Unbox(p);
+        /* not the empty string: there is only one */
+        if (value is string { Length: > 0 } or ValueType)
+        {
+            Ccw.ComAddRef(p);
+            origins.AddOrUpdate(value, new Origin(p));
+        }
+        return value;
+    }
+
+    /* the application's object behind a value, AddRef'd, or zero */
+    public static IntPtr OriginOf(object? value)
+    {
+        if (value == null || !origins.TryGetValue(value, out var origin)) return IntPtr.Zero;
+        Ccw.ComAddRef(origin.Pointer);
+        GC.KeepAlive(origin);
+        return origin.Pointer;
+    }
+
+    /* Box for a result that is an Object: never for an IReference<T> (AsReference) */
+    public static IntPtr BoxObject(object? value) => OriginOf(value) is var p && p != IntPtr.Zero ? p : Box(value);
+
     public static IntPtr Box(object? value)
     {
         IntPtr result = IntPtr.Zero;
@@ -283,11 +318,11 @@ public sealed unsafe class VectorShim : ShimObject
 
     IntPtr ToNative(object? item)
     {
-        if (elementIid is not { } iid) return Boxing.Box(item);
+        if (elementIid is not { } iid) return Boxing.BoxObject(item);
         return item is Mux.DependencyObject d ? Ccw.Get(Shim.For(d), iid) : IntPtr.Zero;
     }
 
-    object? FromNative(IntPtr p) => elementIid != null ? Shim.UnoOf(p) : Boxing.Unbox(p);
+    object? FromNative(IntPtr p) => elementIid != null ? Shim.UnoOf(p) : Boxing.UnboxObject(p);
 
     static VectorShim Self(IntPtr block) => (VectorShim)Ccw.Target(block);
 

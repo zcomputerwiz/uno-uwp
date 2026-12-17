@@ -269,7 +269,7 @@ static unsafe class Values
         if (Ccw.QueryInterface(p, Iids.Foundation_IPropertyValue, out var pv) >= 0)
         {
             Ccw.ComRelease(pv);
-            try { value = Boxing.Unbox(p); }
+            try { value = Boxing.UnboxObject(p); }
             catch (NotSupportedException) when (target.IsEnum)
             {
                 /* an IReference<enum> box: get_Value is the first method after IInspectable's */
@@ -311,7 +311,7 @@ static unsafe class Values
         case Enum e: return Boxing.Box(System.Convert.ToInt32(e, System.Globalization.CultureInfo.InvariantCulture));
         }
         if (ReferenceEquals(value, Mux.DependencyProperty.UnsetValue)) return Ccw.Get(UnsetValueObject.Instance);
-        return Boxing.Box(value);
+        return Boxing.BoxObject(value);
     }
 }
 

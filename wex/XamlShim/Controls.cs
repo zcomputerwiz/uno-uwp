@@ -80,7 +80,7 @@ public unsafe partial class UI_Xaml_Controls_Pivot
 
     int IUI_Xaml_Controls_IPivot_Abi.get_SelectedItem(IntPtr* result)
     {
-        *result = Boxing.Box(pendingIndex is { } index ? Pivot.Items.ElementAtOrDefault(index) : Pivot.SelectedItem);
+        *result = Boxing.BoxObject(pendingIndex is { } index ? Pivot.Items.ElementAtOrDefault(index) : Pivot.SelectedItem);
         return 0;
     }
 

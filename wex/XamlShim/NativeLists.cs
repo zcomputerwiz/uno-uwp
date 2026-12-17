@@ -7,7 +7,6 @@
 // Append 13, Clear 15). Changes are reported to Uno item by item, as the application reports them.
 using System.Collections;
 using System.Collections.Specialized;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace XamlShim.Abi;
@@ -39,16 +38,6 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
         return null;
     }
 
-    /* The application's object behind a string or a number read from a list, by the .NET object (not its value): an equal
-     * value elsewhere in the list is another object. Released when the .NET object is gone. */
-    static readonly ConditionalWeakTable<object, Origin> origins = new();
-
-    sealed class Origin(IntPtr p)
-    {
-        public readonly IntPtr Pointer = p;
-        ~Origin() { Ccw.ComRelease(Pointer); }
-    }
-
     IntPtr* Vtbl => *(IntPtr**)Pointer;
 
     static void Check(int hr)
@@ -69,29 +58,21 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
 
     public object? this[int index]
     {
-        get
-        {
-            IntPtr item;
-            Check(((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vtbl[6])(Pointer, (uint)index, &item));
-            try
-            {
-                var value = Boxing.Unbox(item);
-                /* not the empty string: there is only one */
-                if (value is string { Length: > 0 } or ValueType)
-                {
-                    Ccw.ComAddRef(item);
-                    origins.AddOrUpdate(value, new Origin(item));
-                }
-                return value;
-            }
-            finally { if (item != IntPtr.Zero) Ccw.ComRelease(item); }
-        }
+        get => Read(index, &Boxing.UnboxObject);
         set => WithItem(value, item => ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, int>)Vtbl[10])(Pointer, (uint)index, item));
+    }
+
+    object? Read(int index, delegate*<IntPtr, object?> unbox)
+    {
+        IntPtr item;
+        Check(((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vtbl[6])(Pointer, (uint)index, &item));
+        try { return unbox(item); }
+        finally { if (item != IntPtr.Zero) Ccw.ComRelease(item); }
     }
 
     void WithItem(object? value, Func<IntPtr, int> call)
     {
-        var item = Boxing.Box(value);
+        var item = Boxing.BoxObject(value);
         try { Check(call(item)); }
         finally { if (item != IntPtr.Zero) Ccw.ComRelease(item); }
     }
@@ -108,20 +89,18 @@ public sealed unsafe class NativeList : IList, INotifyCollectionChanged
     {
         /* a value read from the list: the application's own object. (Uno asks this way for the selected item and for an
          * item's container, for every row in some paths.) */
-        if (value != null && origins.TryGetValue(value, out var origin))
-        {
-            int at = Find(origin.Pointer);
-            GC.KeepAlive(origin);
-            if (at >= 0) return at;
-        }
-        var item = Boxing.Box(value);
+        var item = Boxing.OriginOf(value);
+        if (item != IntPtr.Zero)
+            try { if (Find(item) is var at and >= 0) return at; }
+            finally { Ccw.ComRelease(item); }
+        item = Boxing.Box(value);
         try { if (Find(item) is var at and >= 0) return at; }
         finally { if (item != IntPtr.Zero) Ccw.ComRelease(item); }
         /* A string or a number was boxed anew for the call, and a C++/CX vector of objects looks for the same object:
          * look for an equal value. */
         if (value is string or ValueType)
             for (int i = 0, n = Count; i < n; i++)
-                if (value.Equals(this[i])) return i;
+                if (value.Equals(Read(i, &Boxing.Unbox))) return i;
         return -1;
     }
 

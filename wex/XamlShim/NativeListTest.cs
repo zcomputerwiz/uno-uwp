@@ -112,6 +112,17 @@ static unsafe class NativeListTest
         reads = 0;
         int at0 = list.IndexOf(first), at1 = list.IndexOf(second);
         check(at0 == 0 && at1 == 1 && reads == 0, $"equal strings of a list are told apart, without reading it: {at0}, {at1}, {reads} reads");
+        var own = Boxing.BoxObject(second);
+        var boxed = Boxing.Box(second);
+        check(own == items[1] && boxed != items[1], "an item is given back as the application's own object, and as a reference only where one is expected");
+        Ccw.ComRelease(own);
+        Ccw.ComRelease(boxed);
+        var tagged = new Microsoft.UI.Xaml.Controls.ListView { Tag = Boxing.UnboxObject(items[0]) };
+        IntPtr tag = IntPtr.Zero, element = Ccw.Get(Shim.For(tagged), Iids.UI_Xaml_IFrameworkElement);
+        UI_Xaml_IFrameworkElement_Call.get_Tag(element, &tag);
+        check(tag == items[0], "a property gives back the object that was set");
+        Ccw.ComRelease(tag);
+        Ccw.ComRelease(element);
         items[0] = Boxing.Box(7);
         items[1] = Boxing.Box(7);
         (first, second) = (list[0], list[1]);

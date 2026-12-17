@@ -299,10 +299,16 @@ sealed class Generator
          * interface, as callers use the pointer as one without asking (C++/WinRT) */
         public Guid? Interface { get; init; }
 
+        /* Object itself, not a generic instance (IReference<T>, whose pointer must be that interface): a string or a number is
+         * the application's own object where it is known */
+        public bool Plain { get; init; }
+
         /* the expression that hands out an object value as a result of this type */
         public string Out(string value) => Interface is { } iid
             ? $"Boxing.BoxAs({value}, new Guid(\"{iid}\"))"
-            : $"Boxing.Box({value})";
+            : $"Boxing.{(Plain ? "BoxObject" : "Box")}({value})";
+
+        public string In(string name) => $"Boxing.{(Plain ? "UnboxObject" : "Unbox")}({name})";
     }
 
     sealed class SigProvider : ISignatureTypeProvider<AbiType, object?>
@@ -327,7 +333,7 @@ sealed class Generator
             _ => "IntPtr",                       // String (HSTRING), Object (IInspectable*)
         }) with { Kind = c switch { PrimitiveTypeCode.Void => "void", PrimitiveTypeCode.Boolean => "bool",
                                     PrimitiveTypeCode.String => "string", PrimitiveTypeCode.Object => "object",
-                                    PrimitiveTypeCode.Char => "other", _ => "prim" } };
+                                    PrimitiveTypeCode.Char => "other", _ => "prim" }, Plain = c == PrimitiveTypeCode.Object };
         public AbiType GetTypeFromDefinition(MetadataReader r, TypeDefinitionHandle h, byte kind) => Named(FullName(r, h), kind);
         public AbiType GetTypeFromReference(MetadataReader r, TypeReferenceHandle h, byte kind) => Named(FullName(r, h), kind);
         AbiType Named(string name, byte kind)
@@ -562,7 +568,7 @@ sealed class Generator
                 "bool" => $"{{ Reflect.Set(this, \"{prop}\", @value != 0); return 0; }}",
                 "prim" => $"{{ Reflect.Set(this, \"{prop}\", @value); return 0; }}",
                 "enum" => $"{{ Reflect.Set(this, \"{prop}\", (long)@value); return 0; }}",
-                "object" => $"{{ Reflect.Set(this, \"{prop}\", Boxing.Unbox(@value)); return 0; }}",
+                "object" => $"{{ Reflect.Set(this, \"{prop}\", {t.In("@value")}); return 0; }}",
                 "struct" => $"{{ Reflect.SetStruct(this, \"{prop}\", @value); return 0; }}",
                 _ => null,
             };
@@ -597,7 +603,7 @@ sealed class Generator
                 "bool" => "@value != 0",
                 "prim" => "@value",
                 "enum" => "(long)@value",
-                "object" => "Boxing.Unbox(@value)",
+                "object" => t.In("@value"),
                 "struct" => "@value",
                 _ => null,
             };
@@ -623,7 +629,7 @@ sealed class Generator
                 "bool" => $"{p.Name} != 0",
                 "prim" => $"(object){p.Name}",
                 "enum" => $"(long){p.Name}",
-                "object" => $"Boxing.Unbox({p.Name})",
+                "object" => p.Type.In(p.Name),
                 "struct" => $"(object){p.Name}",
                 _ => null,
             };
