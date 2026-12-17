@@ -129,6 +129,14 @@ public unsafe partial class UI_Xaml_Controls_ItemsControl
 
 static class CollectionViews
 {
+    static ScrollViewer? Scroller(Microsoft.UI.Xaml.DependencyObject o)
+    {
+        if (o is ScrollViewer found) return found;
+        for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(o); i++)
+            if (Scroller(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(o, i)) is { } inside) return inside;
+        return null;
+    }
+
     static readonly Type? viewType = typeof(CollectionViewSource).Assembly.GetType("Microsoft.UI.Xaml.Data.CollectionView");
     static readonly PropertyInfo? position = viewType?.GetProperty("CurrentPosition");
     static readonly FieldInfo? currentChanged = viewType?.GetField("CurrentChanged", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -154,6 +162,8 @@ static class CollectionViews
     public static void SetSource(ItemsControl list, object? source)
     {
         if (list is ListViewBase rows) rows.RefreshOnCollectionChanged = false;     /* Tracker.NewRows set it for the view before */
+        /* Windows shows a new source from its start; Uno keeps the scroll position */
+        if (list is ListViewBase && !ReferenceEquals(list.ItemsSource, source)) Scroller(list)?.ChangeView(0, 0, null, true);
         if (source is not ICollectionView view)
         {
             list.ItemsSource = source;
