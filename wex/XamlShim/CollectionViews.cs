@@ -153,6 +153,7 @@ static class CollectionViews
      *   view's current item; on Windows the view keeps it and the list selects it. */
     public static void SetSource(ItemsControl list, object? source)
     {
+        if (list is ListViewBase rows) rows.RefreshOnCollectionChanged = false;     /* Tracker.NewRows set it for the view before */
         if (source is not ICollectionView view)
         {
             list.ItemsSource = source;
@@ -273,13 +274,13 @@ static class CollectionViews
             if (index == sizes.Count) return;       /* the group has left the view */
             int at = view.CurrentPosition, start = sizes.Take(index).Sum(), before = sizes[index];
             sizes[index] = Size(group);
-            NewRows(start > 0);
+            NewRows(index > 0);     /* also when the groups before it are empty: the rows are kept by group */
             if (at < start) return;
             if (change == CollectionChange.ItemInserted && at >= start + item) SetPosition(view, at + 1);
             else if (change == CollectionChange.ItemRemoved && at > start + item) SetPosition(view, at - 1);
             else if (change == CollectionChange.Reset)
             {
-                /* Windows clears the selection of a list, whichever group it is; without a list the current item stays */
+                /* Windows clears the selection of a list, for a group before it or its own; without a list the current item stays */
                 if (Lists(view).Any()) view.MoveCurrentToPosition(-1);
                 else SetPosition(view, at >= start + before ? at - before + sizes[index] : view.Count > 0 ? 0 : -1);
             }

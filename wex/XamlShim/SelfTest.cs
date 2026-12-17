@@ -83,6 +83,16 @@ static unsafe class SelfTest
         var source = Mux.Markup.XamlReader.Load(view.ToString()) as Mux.Data.CollectionViewSource;
         Check(source is { IsSourceGrouped: true, ItemsPath.Path: "Items" }, $"a CollectionViewSource has its ItemsPath: {source?.ItemsPath?.Path}");
 
+        var second = new System.Collections.ObjectModel.ObservableCollection<string> { "b" };
+        var grouped = new Mux.Data.CollectionViewSource { IsSourceGrouped = true, Source = new List<object> { new List<string>(), second } }.View;
+        CollectionViews.Track(grouped);
+        var changing = new Mux.Controls.ListView();
+        CollectionViews.SetSource(changing, grouped);
+        second.Add("c");
+        bool anew = changing.RefreshOnCollectionChanged;
+        CollectionViews.SetSource(changing, new List<string> { "x" });
+        Check(anew && !changing.RefreshOnCollectionChanged, $"a list makes its rows anew for a change after the first group, and no longer with another source: {anew}, {changing.RefreshOnCollectionChanged}");
+
         var list = new Mux.Controls.ListView { ItemsSource = new List<string> { "x", "y", "z" }, SelectedIndex = 2 };
         var letters = new Mux.Data.CollectionViewSource { Source = new List<string> { "a", "b" } };
         CollectionViews.SetSource(list, letters.View);
