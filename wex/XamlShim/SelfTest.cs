@@ -91,6 +91,9 @@ static unsafe class SelfTest
         second.Add("c");
         bool anew = changing.RefreshOnCollectionChanged;
         CollectionViews.SetSource(changing, new List<string> { "x" });
+        var bound = new Mux.Controls.ListView { ItemsSource = grouped };
+        second.Add("d");
+        Check(bound.RefreshOnCollectionChanged, "also a list that got the view from a binding of its own");
         Check(anew && !changing.RefreshOnCollectionChanged, $"a list makes its rows anew for a change after the first group, and no longer with another source: {anew}, {changing.RefreshOnCollectionChanged}");
 
         var list = new Mux.Controls.ListView { ItemsSource = new List<string> { "x", "y", "z" }, SelectedIndex = 2 };

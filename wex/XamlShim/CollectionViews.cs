@@ -83,6 +83,7 @@ public sealed unsafe class UI_Xaml_Data_CollectionView : VectorShim, IUI_Xaml_Da
      * no position after the last (its lists would fail on it): for them there is no current item then. */
     int Move(int target, byte* result)
     {
+        CollectionViews.Chosen(View);
         int count = View.Count;
         target = Math.Clamp(target, -1, count);
         bool moved = target == View.CurrentPosition || View.MoveCurrentToPosition(target < count ? target : -1);
@@ -127,6 +128,24 @@ public unsafe partial class UI_Xaml_Controls_ItemsControl
     }
 }
 
+/* what the application selects while it is told of a change stays (Tracker.Settle) */
+public unsafe partial class UI_Xaml_Controls_Primitives_Selector
+{
+    int IUI_Xaml_Controls_Primitives_ISelector_Abi.put_SelectedIndex(int value)
+    {
+        CollectionViews.Chosen(((Selector)UnoObject!).ItemsSource);
+        ((Selector)UnoObject!).SelectedIndex = value;
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_Primitives_ISelector_Abi.put_SelectedItem(IntPtr value)
+    {
+        CollectionViews.Chosen(((Selector)UnoObject!).ItemsSource);
+        ((Selector)UnoObject!).SelectedItem = Boxing.UnboxObject(value);
+        return 0;
+    }
+}
+
 static class CollectionViews
 {
     static ScrollViewer? Scroller(Microsoft.UI.Xaml.DependencyObject o)
@@ -150,9 +169,12 @@ static class CollectionViews
 
     static bool SeveralItems(Selector list) => list is ListViewBase { SelectionMode: ListViewSelectionMode.Multiple or ListViewSelectionMode.Extended };
 
+    /* the lists that watch the view's current item: all that show it, but for those with IsSynchronizedWithCurrentItem="False" */
+    static IEnumerable<Selector> Watching(ICollectionView view) =>
+        (view.GetType() == viewType ? currentChanged?.GetValue(view) as Delegate : null)?.GetInvocationList().Select(d => d.Target).OfType<Selector>() ?? [];
+
     /* the lists whose selection is the view's current item */
-    static IEnumerable<Selector> Lists(ICollectionView view) =>
-        (view.GetType() == viewType ? currentChanged?.GetValue(view) as Delegate : null)?.GetInvocationList().Select(d => d.Target).OfType<Selector>().Where(l => !SeveralItems(l)) ?? [];
+    static IEnumerable<Selector> Lists(ICollectionView view) => Watching(view).Where(l => !SeveralItems(l));
 
     /* Gives a list its source. If that is a view, Uno selects its current item, with these corrections:
      * - a view without items has no current item (Uno's has 0, and the list selects the first item that comes);
@@ -207,6 +229,7 @@ static class CollectionViews
 
     /* the view was made over a list of the application; the list calls Settle after each of its changes */
     public static void Track(ICollectionView view) => trackers.GetValue(view, v => new Tracker(v));
+    public static void Chosen(object? source) { if (source is ICollectionView view && trackers.TryGetValue(view, out var tracker)) tracker.Chosen(); }
     public static void Settle(ICollectionView view) { if (trackers.TryGetValue(view, out var tracker)) tracker.Settle(); }
 
     /* Keeps the current item of a grouped view while groups and items come and go. Uno leaves that to the lists that show
@@ -240,6 +263,8 @@ static class CollectionViews
         {
             foreach (var w in shown)
                 if (w.TryGetTarget(out var list) && list.ItemsSource == view) list.RefreshOnCollectionChanged = all;
+            /* a list bound to a view in its data context has not come through SetSource */
+            foreach (var list in Watching(view).OfType<ListViewBase>()) list.RefreshOnCollectionChanged = all;
         }
 
         static int Size(object group) => ((ICollectionViewGroup)group).GroupItems.Count;
@@ -295,6 +320,8 @@ static class CollectionViews
                 else SetPosition(view, at >= start + before ? at - before + sizes[index] : view.Count > 0 ? 0 : -1);
             }
         }
+
+        public void Chosen() => expected = null;
 
         public void Settle()
         {
