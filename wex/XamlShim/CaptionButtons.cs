@@ -113,6 +113,15 @@ public static unsafe class TitleBarHost
         finally { live.SetValue(root, false); depth.SetValue(root, oldDepth); }
     }
 
+    static Mux.FrameworkElement? awaited;
+
+    static void ContentLoaded(object sender, Mux.RoutedEventArgs e)
+    {
+        ((Mux.FrameworkElement)sender).Loaded -= ContentLoaded;
+        if (awaited == sender) awaited = null;
+        Refresh();
+    }
+
     /* puts the overlay on Uno's root, or takes it off; called again when the window gets content */
     public static void Refresh()
     {
@@ -121,7 +130,16 @@ public static unsafe class TitleBarHost
             if (overlay != null && MuxMedia.VisualTreeHelper.GetParent(overlay) is MuxControls.Panel parent) AsLive(parent, () => parent.Children.Remove(overlay));
             return;
         }
-        if (Root() is not { } root) { Ccw.Log("caption buttons: the window has no content root yet"); return; }
+        if (Root() is not { } root)
+        {
+            /* content gets its place below the root when it is loaded */
+            if (Mux.Window.Current?.Content is Mux.FrameworkElement { IsLoaded: false } content && content != awaited)
+            {
+                awaited = content;
+                content.Loaded += ContentLoaded;
+            }
+            return;
+        }
         overlay ??= Build();
         if (!root.Children.Contains(overlay))
         {

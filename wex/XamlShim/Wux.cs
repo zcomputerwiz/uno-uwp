@@ -388,6 +388,14 @@ public unsafe partial class UI_Xaml_Window
         return 0;
     }
 
+    /* the CoreWindow's: Uno knows nothing of the window around its own */
+    int IUI_Xaml_IWindow_Abi.get_Bounds(Foundation_Rect* result)
+    {
+        if (FrameworkView.CoreWindow != IntPtr.Zero) return UI_Core_ICoreWindow_Call.get_Bounds(FrameworkView.CoreWindow, result);
+        *result = Reflect.GetStruct<Foundation_Rect>(this, "Bounds");
+        return 0;
+    }
+
     int IUI_Xaml_IWindow_Abi.get_Content(IntPtr* result)
     {
         var content = UnoWindow?.Content;
