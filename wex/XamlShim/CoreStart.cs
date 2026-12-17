@@ -883,7 +883,11 @@ public static unsafe class CoreWindowHost
         if (msg == TitleBarHost.Message && msg != 0 && TitleBarHost.Handle(w, l, out var answer)) return answer;
         var result = CallWindowProcW(oldProc, hwnd, msg, w, l);
         if (msg == WM_SIZE && child != IntPtr.Zero) { Fit(); TitleBarHost.SizeChanged(); }
-        if (msg == 0x0006 /* WM_ACTIVATE */) TitleBarHost.SetActive(((long)w & 0xffff) != 0);
+        if (msg == 0x0006 /* WM_ACTIVATE */)
+        {
+            TitleBarHost.SetActive(((long)w & 0xffff) != 0);
+            StartFocus.CoreActivated(((long)w & 0xffff) != 0);
+        }
         if (msg == WM_SETFOCUS && child != IntPtr.Zero) SetFocus(child);
         return result;
     }
