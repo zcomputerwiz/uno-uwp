@@ -247,6 +247,7 @@ public static unsafe class CoreWindowHost
         Fit();
         oldProc = SetWindowLongPtrW(core, GWLP_WNDPROC, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, IntPtr>)&CoreProc);
         childProc = SetWindowLongPtrW(child, GWLP_WNDPROC, (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, IntPtr, IntPtr>)&ChildProc);
+        TitleBarHost.Announce();   /* before the window is shown: an extended view starts without the frame */
         _ = ShowWindow(child, 5);
         SetFocus(child);
         int hr = UI_Core_ICoreWindow_Call.Activate(FrameworkView.CoreWindow);
@@ -772,11 +773,16 @@ public static unsafe class CoreWindowHost
         return (r[2] - r[0], r[3] - r[1]);
     }
 
+    [DllImport("user32.dll")] static extern int InvalidateRect(IntPtr hwnd, int* rect, int erase);
+
     static void Fit()
     {
         int* r = stackalloc int[4];
         _ = GetClientRect(FrameworkView.CoreHwnd, r);
         _ = MoveWindow(child, 0, 0, r[2] - r[0], r[3] - r[1], 1);
+        /* Uno presents a frame from inside WM_SIZE; once that was seen clipped to the old size, and an idle window
+         * asks for no other: one more when the message queue is empty again (WM_PAINT) */
+        _ = InvalidateRect(child, null, 0);
         if (Ccw.Tracing) Ccw.Log($"Fit: client {r[0]},{r[1]},{r[2]},{r[3]}; {Rects()}; origin {Origin(child)}");
     }
 
@@ -856,6 +862,7 @@ public static unsafe class CoreWindowHost
             if (pendingCharacters > 0) pendingCharacters--;
             else SendMessageW(FrameworkView.CoreHwnd, msg, w, l);
         }
+        if (msg == 0x0084 /* WM_NCHITTEST */ && TitleBarHost.HitTest(hwnd, l) is { } hit) return hit;
         if (msg == WM_WINDOWPOSCHANGING && l != IntPtr.Zero)
         {
             /* WINDOWPOS: hwnd, hwndInsertAfter, x, y, cx, cy, flags */
@@ -873,8 +880,10 @@ public static unsafe class CoreWindowHost
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static IntPtr CoreProc(IntPtr hwnd, uint msg, IntPtr w, IntPtr l)
     {
+        if (msg == TitleBarHost.Message && msg != 0 && TitleBarHost.Handle(w, l, out var answer)) return answer;
         var result = CallWindowProcW(oldProc, hwnd, msg, w, l);
-        if (msg == WM_SIZE && child != IntPtr.Zero) Fit();
+        if (msg == WM_SIZE && child != IntPtr.Zero) { Fit(); TitleBarHost.SizeChanged(); }
+        if (msg == 0x0006 /* WM_ACTIVATE */) TitleBarHost.SetActive(((long)w & 0xffff) != 0);
         if (msg == WM_SETFOCUS && child != IntPtr.Zero) SetFocus(child);
         return result;
     }

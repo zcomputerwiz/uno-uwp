@@ -39,6 +39,7 @@ static unsafe class SelfTest
             TemplateThemeResources();
             FocusOperations();
             AccentColors();
+            TitleBarButtons();
         }
         catch (Exception e)
         {
@@ -47,6 +48,29 @@ static unsafe class SelfTest
         lines.Add($"{lines.Count - failures} ok, {failures} failed");
         File.WriteAllLines(file, lines);
         return failures;
+    }
+
+    /* the extended title bar: what moves the window, the colours the application sets, and the overlay's layout */
+    static void TitleBarButtons()
+    {
+        var strip = new Windows.Foundation.Rect(0, 0, 300, 32);
+        Check(TitleBarHost.InDragArea(100, 10, 800, strip) && !TitleBarHost.InDragArea(400, 10, 800, strip), "only the title bar element moves the window");
+        Check(TitleBarHost.InDragArea(400, 10, 800, null) && !TitleBarHost.InDragArea(700, 10, 800, null), "without one all of the strip but the buttons does");
+        Check(TitleBarHost.InDragArea(620, 10, 800, strip) && !TitleBarHost.InDragArea(662, 10, 800, strip), "the gap beside the buttons always does");
+
+        TitleBarHost.Handle((IntPtr)(0x100 + 3), unchecked((IntPtr)(int)0x80102030), out _);
+        var set = TitleBarHost.Colors(false, false, false, true, true).back;
+        TitleBarHost.Handle((IntPtr)(0x200 + 3), IntPtr.Zero, out _);
+        Check(set is { A: 0x80, R: 0x10, G: 0x20, B: 0x30 } && TitleBarHost.Colors(false, false, false, true, true).back is { A: 255, R: 255 },
+            $"the application's button colour is used and dropped: {set}");
+        Check(TitleBarHost.Handle((IntPtr)1, IntPtr.Zero, out var host) && host != IntPtr.Zero && !TitleBarHost.Handle((IntPtr)2, IntPtr.Zero, out _),
+            "answers as the host and leaves Wine's own messages alone");
+
+        var overlay = TitleBarHost.Build();
+        overlay.Measure(new Windows.Foundation.Size(400, 300));
+        overlay.Arrange(new Windows.Foundation.Rect(0, 0, 400, 300));
+        var buttons = (overlay.Children[0] as Microsoft.UI.Xaml.Controls.StackPanel)!;
+        Check(buttons.ActualWidth == 138 && buttons.ActualHeight == 32 && overlay.Background == null, $"three buttons of 46x32: {buttons.ActualWidth}x{buttons.ActualHeight}");
     }
 
     /* the palette's colours are the application's accent resources, and a system brush made from one follows */

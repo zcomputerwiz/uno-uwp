@@ -384,6 +384,7 @@ public unsafe partial class UI_Xaml_Window
     {
         UnoWindow!.Content = Shim.UnoOf(value) as Mux.UIElement;
         Ccw.Log($"Window.Content = {UnoWindow.Content?.GetType().Name ?? "null"}");
+        TitleBarHost.Refresh();
         return 0;
     }
 
@@ -394,14 +395,11 @@ public unsafe partial class UI_Xaml_Window
         return 0;
     }
 
-    /* Window.SetTitleBar: the element would be the drag area of a view extended into the title bar; Wine's CoreWindow
-     * keeps its standard frame (CoreApplicationViewTitleBar is never extended), so it is only kept */
-    public Mux.UIElement? TitleBar;
-
+    /* Window.SetTitleBar: the element that moves the window when the view is extended into the title bar */
     int IUI_Xaml_IWindow2_Abi.SetTitleBar(IntPtr value)
     {
-        TitleBar = Shim.UnoOf(value) as Mux.UIElement;
-        Ccw.Log($"Window.SetTitleBar {TitleBar?.GetType().Name ?? "null"}: kept (the frame is the standard one)");
+        TitleBarHost.Element = Shim.UnoOf(value) as Mux.UIElement;
+        Ccw.Log($"Window.SetTitleBar {TitleBarHost.Element?.GetType().Name ?? "null"}");
         return 0;
     }
 
