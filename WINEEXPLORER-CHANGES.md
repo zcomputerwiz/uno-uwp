@@ -28,7 +28,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
      item index);
    - the extent estimate counts the remaining items' lines rounded up (it counted
      `remainingItems / itemsPerLine + remainingItems % itemsPerLine`, too many lines whenever the remainder is above 1).
-   With one item per line, as in `ItemsStackPanel`, both give the same results as before.
+   - the panel's breadth reaches the end of each line's last item, from its place across the line (it was the first
+     item's breadth).
+   With one item per line, as in `ItemsStackPanel`, all three give the same results as before.
 3. `WrapGridLayout` (new, internal, `src/Uno.UI/UI/Xaml/Controls/ListViewBase/WrapGridLayout.cs`): a
    `VirtualizingPanelLayout` that lays out an `ItemsWrapGrid`'s properties in rows (or columns) of equal cells, with
    rules ported from microsoft-ui-xaml's `WrappingLayoutStrategyImpl` (MIT). Uno's own `ItemsWrapGrid` is unchanged

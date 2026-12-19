@@ -1,6 +1,6 @@
 ﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused item container is
-// held instead of recycled; a large scroll and the extent estimate count several items per line. Changed lines are
-// marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+// held instead of recycled; a large scroll, the extent estimate and the panel's breadth count several items per
+// line. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 #nullable enable
 
 using System;
@@ -840,12 +840,18 @@ namespace Microsoft.UI.Xaml.Controls
 				? _materializedLines.Select(l => GetMeasuredExtent(l.FirstView)).Average()
 				: 0;
 
+		// WINEEXPLORER CHANGE: to the end of a line's last item, from its place across the line (was the first item's
+		// breadth, which is the whole line only with one item per line, where the result is the same)
 		private double CalculatePanelMeasureBreadth() =>
-			_materializedLines.Select(l => GetDesiredBreadth(l.FirstView)).MaxOrDefault();
+			_materializedLines.Select(l => GetBreadthStart(l.LastView) + GetDesiredBreadth(l.LastView)).MaxOrDefault();
+
+		private double GetBreadthStart(FrameworkElement view) => ScrollOrientation == Orientation.Vertical ?
+			GetBoundsForElement(view).Left :
+			GetBoundsForElement(view).Top;
 
 		private double CalculatePanelArrangeBreadth() => ShouldMeasuredBreadthStretch
 			? AvailableBreadth
-			: _materializedLines.Select(l => GetActualBreadth(l.FirstView)).MaxOrDefault();
+			: _materializedLines.Select(l => GetBreadthStart(l.LastView) + GetActualBreadth(l.LastView)).MaxOrDefault(); // WINEEXPLORER CHANGE: as above
 
 		internal void AddItems(int firstItem, int count, int section)
 		{
