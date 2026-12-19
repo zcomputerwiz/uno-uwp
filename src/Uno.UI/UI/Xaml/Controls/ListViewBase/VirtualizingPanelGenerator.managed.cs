@@ -71,7 +71,7 @@ namespace Microsoft.UI.Xaml.Controls
 
 		// WINEEXPLORER CHANGE (BXAML-36): containers whose item is being removed and that lost the focus just before;
 		// their LostFocus is still to be raised (see RecycleViewForItem)
-		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> s_lostFocusPending = new();
+		private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> s_lostFocusPending = new();
 		private static readonly object s_pending = new();
 
 		/// <summary>
