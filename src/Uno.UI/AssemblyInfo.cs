@@ -1,3 +1,5 @@
+// Modified by WineExplorer contributors, 2026 (Apache License 2.0, section 4(b)): InternalsVisibleTo("XamlShim") and
+// the WineExplorerChanges metadata at the end. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -46,3 +48,6 @@ using Uno.Foundation.Extensibility;
 // WINEEXPLORER CHANGE (wex/uno-ui-7.0.65, see WINEEXPLORER-CHANGES.md): WineExplorer's XamlShim builds its
 // virtualizing GridView panel on IVirtualizingPanel and WrapGridLayout
 [assembly: InternalsVisibleTo("XamlShim")]
+
+// WINEEXPLORER CHANGE: marks this build as modified, so that crash reports and tools do not take it for stock Uno
+[assembly: AssemblyMetadata("WineExplorerChanges", "wex/uno-ui-7.0.65")]

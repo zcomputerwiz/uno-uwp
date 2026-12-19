@@ -20,7 +20,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
      along with the scroll.
    - Now, as WinUI's `ModernCollectionBasePanel` does with its "garbage section", a container that has the focus
      stays a child of the panel, bound to its item, and is arranged far off screen:
-     - when its index is materialized again, `DequeueViewForItem` hands it back instead of making a second container;
+     - when its index is materialized again, `DequeueViewForItem` hands it back instead of making a second container,
+       only when its item is at that index both by the generator's count (updated in measure) and by the
+       container's `IndexForItemContainer` (which `ListViewBase` repairs at once): a materialization outside
+       measure, with a collection change pending, gets a new container while the held one stays held;
      - it is recycled when it loses the focus, when its item is removed, or when the items are reset;
      - its index follows collection changes.
 2. Several items per line (`VirtualizingPanelLayout.managed.cs`), for a layout whose `GetItemsPerLine()` is above 1:
@@ -29,12 +32,17 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - the extent estimate counts the remaining items' lines rounded up (it counted
      `remainingItems / itemsPerLine + remainingItems % itemsPerLine`, too many lines whenever the remainder is above 1).
    - the panel's breadth reaches the end of each line's last item, from its place across the line (it was the first
-     item's breadth).
-   With one item per line, as in `ItemsStackPanel`, all three give the same results as before.
+     item's breadth);
+   - `ScrollIntoView` to an item not materialized estimates the offset of its line (it multiplied the item index by
+     the line height).
+   With one item per line, as in `ItemsStackPanel`, all four give the same results as before.
 3. `WrapGridLayout` (new, internal, `src/Uno.UI/UI/Xaml/Controls/ListViewBase/WrapGridLayout.cs`): a
    `VirtualizingPanelLayout` that lays out an `ItemsWrapGrid`'s properties in rows (or columns) of equal cells, with
    rules ported from microsoft-ui-xaml's `WrappingLayoutStrategyImpl` (MIT). Uno's own `ItemsWrapGrid` is unchanged
    (still an empty panel): WineExplorer's XamlShim uses this layout for its GridView panel. It has to be inside
    Uno.UI because `CreateLine` takes Uno.Foundation's internal `IndexPath`.
-4. `InternalsVisibleTo("XamlShim")` (`src/Uno.UI/AssemblyInfo.cs`): the XamlShim panel implements `IVirtualizingPanel`
-   and creates `WrapGridLayout`.
+   The ported rules are under microsoft-ui-xaml's MIT licence (`WrapGridLayout.cs` carries its notice); a release of
+   this `Uno.UI.dll` carries that licence alongside Uno's.
+4. `src/Uno.UI/AssemblyInfo.cs`: `InternalsVisibleTo("XamlShim")` (the XamlShim panel implements `IVirtualizingPanel`
+   and creates `WrapGridLayout`), and `AssemblyMetadata("WineExplorerChanges", "wex/uno-ui-7.0.65")`, which marks the
+   build as modified for crash reports and tools.

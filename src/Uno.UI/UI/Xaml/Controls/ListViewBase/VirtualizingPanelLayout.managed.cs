@@ -904,7 +904,17 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			ClearLines(clearContainer: true);
-			Generator.ReleaseHeld(clearContainer: true); // WINEEXPLORER CHANGE: the items were reset
+			// WINEEXPLORER CHANGE: the items were reset, the held container goes too; under ClearLines' guard, as its
+			// removal from the visual tree can raise Unloaded and a forced layout there must not measure
+			_clearingLines = true;
+			try
+			{
+				Generator.ReleaseHeld(clearContainer: true);
+			}
+			finally
+			{
+				_clearingLines = false;
+			}
 
 			UpdateCompleted();
 			Generator.ClearIdCache();
@@ -1423,7 +1433,9 @@ namespace Microsoft.UI.Xaml.Controls
 			if (FindViewByIndexPath(path) is not { } targetView)
 			{
 				// skip to an estimate offset of where the target could be
-				adjustedOffset = index * _averageLineHeight;
+				// WINEEXPLORER CHANGE: the target's line (a line holds GetItemsPerLine() items; was index * line height)
+				var line = index / GetItemsPerLine();
+				adjustedOffset = line * _averageLineHeight;
 				SetDynamicSeed(Uno.UI.IndexPath.FromRowSection(index - 1, 0), adjustedOffset);
 				UpdateLayout(adjustedOffset - initialOffset, isScroll: true);
 
