@@ -181,6 +181,7 @@ namespace Microsoft.UI.Xaml.Controls
 			});
 			// WINEEXPLORER CHANGE: the row is in view already; the focus change does not scroll again with the focus
 			// padding (Windows 10: Down aligns the row with the viewport edge, BXAML-33)
+			var paddingSuppressed = Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding;
 			Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding = true;
 			try
 			{
@@ -188,7 +189,7 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 			finally
 			{
-				Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding = false;
+				Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding = paddingSuppressed;
 			}
 			return true;
 
@@ -1080,12 +1081,23 @@ namespace Microsoft.UI.Xaml.Controls
 				focusState = FocusState.Programmatic;
 			}
 
-			container.FocusSelfOrChild(focusState, false, out _, FocusNavigationDirection.None, Uno.UI.Xaml.Input.InputActivationBehavior.NoActivate);
+			// WINEEXPLORER CHANGE (BXAML-34, review S2): the panel has not laid the items out again yet, so the focus change
+			// would bring the container into view where it was; it does not scroll here, only after the layout (below)
+			var suppressed = Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView;
+			Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView = true;
+			try
+			{
+				container.FocusSelfOrChild(focusState, false, out _, FocusNavigationDirection.None, Uno.UI.Xaml.Input.InputActivationBehavior.NoActivate);
+			}
+			finally
+			{
+				Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView = suppressed;
+			}
 
-			// WINEEXPLORER CHANGE (BXAML-34): the focus moved before the panel laid the items out again, so the focus
-			// change brought the container into view where it was. Once the layout has placed it at its index, bring it
-			// into view again with the focus padding, as a keyboard focus change does (Windows 10: row 2 deleted at
-			// 100 px, the new row 2 at 80 px, the list goes to 60).
+			// WINEEXPLORER CHANGE (BXAML-34): once the layout has placed the container at its index, bring it into view
+			// with the focus padding, as a keyboard focus change does (Windows 10: row 2 deleted at 100 px, the new row 2
+			// at 80 px, the list goes to 60). Only while it is at an item's slot (review S1; WinUI skips a container in
+			// the garbage section the same way): a held or parked container is not where its item is.
 			if (focusState == FocusState.Keyboard)
 			{
 				void OnLayoutUpdated(object sender, object args)
@@ -1093,7 +1105,12 @@ namespace Microsoft.UI.Xaml.Controls
 					LayoutUpdated -= OnLayoutUpdated;
 					if (XamlRoot is { } root
 						&& FocusManager.GetFocusedElement(root) is UIElement now
-						&& IsWithin(now, container))
+						&& IsWithin(now, container)
+						&& IndexFromContainer(container) >= 0
+#if UNO_REFERENCE_API
+						&& !(VirtualizingPanel?.GetLayouter() is { } layouter && layouter.IsHeldContainer(container))
+#endif
+						&& MaterializedContainers.Contains(container))
 					{
 						now.StartBringIntoView(new BringIntoViewOptions
 						{

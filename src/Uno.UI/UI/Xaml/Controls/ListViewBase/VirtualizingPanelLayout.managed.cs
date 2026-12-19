@@ -46,6 +46,12 @@ namespace Microsoft.UI.Xaml.Controls
 			private set => _generator = value;
 		}
 
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-34, review S1): whether <paramref name="container"/> is the focused container held
+		/// off its item's slot.
+		/// </summary>
+		internal bool IsHeldContainer(DependencyObject container) => _generator?.HeldContainer is { } held && ReferenceEquals(held, container);
+
 		private ScrollViewer? ScrollViewer { get; set; }
 		internal ItemsControl? ItemsControl { get; set; }
 		internal ItemsControl? XamlParent => ItemsControl;

@@ -68,14 +68,20 @@ every other Uno assembly is the unchanged 7.0.65 package.
      last item when the removed one was last), keeping its focus state: one `LostFocus` and one `GotFocus`, as on
      Windows. `RecoverFocus` acts only on a focused element, so it has nothing to do. When the item now at that
      index has no container, or no item is left, Uno's behaviour is unchanged.
-   - With keyboard focus, once the panel has laid the items out again, the new container is brought into view
-     with the focus padding of item 7 (the focus moved before the layout, so the focus change saw the container
-     where it was).
-7. Focus padding (`src/Uno.UI/UI/Xaml/Internal/InputManager.cs`).
+   - That focus move does not bring the container into view (it is not laid out at its index yet). With keyboard
+     focus, once the panel has laid the items out again, the new container is brought into view with the focus
+     padding of item 7, and only while it is at an item's slot: not when it is the held container of item 1 or has
+     no item (as WinUI skips a container in its panel's garbage section).
+7. Focus padding (`src/Uno.UI/UI/Xaml/Internal/InputManager.cs`), ported from microsoft-ui-xaml (MIT),
+   `BringIntoViewHandler.cpp`.
    - Before: an element that got the keyboard focus was brought into view exactly at its bounds.
    - Now, as WinUI's `CBringIntoViewHandler::GetFocusedElementBoundingRectForPadding`: on each side the larger of
      20 px and the part of the focus visual outside the element, where the element and that padding still fit in
      the innermost scroller that scrolls in that direction. The visible-bounds adjustment (overscan, input pane) is
-     left out.
+     left out. WinUI pads in physical pixels; this pads in the element's own units, so a scale transform between
+     the element and its scroller mixes the two.
+   - Pointer and programmatic focus get no padding (they do not bring the element into view), as in WinUI.
    - A list's arrow keys (`ListViewBase`) still align the row with the viewport edge and move the focus without the
      padding, which is what Windows 10 shows (Down from row 0, the list at its end: the list goes to 40 px, not 20).
+     This is Windows 10's behaviour, kept on purpose: microsoft-ui-xaml at HEAD pads arrow keys too
+     (`ListViewBase::ScrollIntoViewWithFocusPadding`, added 2026-12-12), so a later port from it must not change it.

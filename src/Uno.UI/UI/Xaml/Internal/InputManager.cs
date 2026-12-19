@@ -1,6 +1,6 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
-// InputManager.h, InputManager.cpp
+// InputManager.h, InputManager.cpp, BringIntoViewHandler.cpp (the focus padding)
 // Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): an element that gets the
 // keyboard focus is brought into view with WinUI's padding. Changed lines are marked WINEEXPLORER CHANGE; see
 // WINEEXPLORER-CHANGES.md.
@@ -88,7 +88,8 @@ internal partial class InputManager : IInputInjectorTarget
 	internal void NotifyFocusChanged(DependencyObject focusedElement, bool bringIntoView, bool animateIfBringIntoView)
 	{
 		//TODO Uno: match WinUI
-		if (bringIntoView)
+		// WINEEXPLORER CHANGE (BXAML-34, review S2): a caller that brings the element into view itself, later
+		if (bringIntoView && !SuppressFocusBringIntoView)
 		{
 			// A Hyperlink is focusable without being a UIElement, so fall back to the element containing it.
 			var target = focusedElement as UIElement
@@ -125,11 +126,20 @@ internal partial class InputManager : IInputInjectorTarget
 	internal static bool SuppressFocusPadding;
 
 	/// <summary>
+	/// WINEEXPLORER CHANGE (BXAML-34, review S2): set while a caller moves the focus to an element that the layout has
+	/// not placed yet and brings it into view itself once it has (a list whose focused item was removed).
+	/// </summary>
+	[ThreadStatic]
+	internal static bool SuppressFocusBringIntoView;
+
+	/// <summary>
 	/// WINEEXPLORER CHANGE: the rectangle, in the element's coordinates, that a keyboard focus change brings into
 	/// view, as WinUI's CBringIntoViewHandler::GetFocusedElementBoundingRectForPadding computes it: on each side the
 	/// larger of 20 px and the part of the focus visual outside the element, added only where the element and that
 	/// padding still fit in the innermost scroller that scrolls in that direction. The visible-bounds adjustment
-	/// (overscan, input pane) is left out.
+	/// (overscan, input pane) is left out. Ported from microsoft-ui-xaml (MIT), BringIntoViewHandler.cpp. WinUI pads in
+	/// physical pixels and compares global sizes; this pads in the element's own units and compares them with the
+	/// scrollers' viewports, so a scale transform between them mixes the two.
 	/// </summary>
 	internal static Rect GetFocusBringIntoViewRect(UIElement element)
 	{
