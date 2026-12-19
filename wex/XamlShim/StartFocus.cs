@@ -21,6 +21,11 @@ static class StartFocus
     static readonly PropertyInfo? observer = typeof(FocusManager).GetProperty("FocusObserver", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly MethodInfo? process = observer?.PropertyType.GetMethod("ProcessNavigateFocusRequest",
         BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, [typeof(XamlSourceFocusNavigationRequest)]);
+    const BindingFlags Inner = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    static readonly PropertyInfo? contentRoot = typeof(FocusManager).GetProperty("ContentRoot", Inner);
+    static readonly PropertyInfo? inputManager = contentRoot?.PropertyType.GetProperty("InputManager", Inner);
+    static readonly PropertyInfo? lastDevice = inputManager?.PropertyType.GetProperty("LastInputDeviceType", Inner);
+    static readonly PropertyInfo? rootElement = typeof(Window).GetProperty("RootElement", Inner);
 
     /* Uno's internal members used here, as expected; Missing names those not found so (a self-test checks it) */
     internal static readonly string Missing = string.Join(", ", new[]
@@ -31,7 +36,48 @@ static class StartFocus
         observer == null ? "FocusManager.FocusObserver" : null,
         process == null || process.ReturnType != typeof(bool)
             ? "FocusObserver.ProcessNavigateFocusRequest(XamlSourceFocusNavigationRequest) as bool" : null,
+        lastDevice == null || !lastDevice.PropertyType.IsEnum || !lastDevice.CanWrite ||
+            !Enum.IsDefined(lastDevice.PropertyType, "None") || !Enum.IsDefined(lastDevice.PropertyType, "Keyboard")
+            ? "FocusManager.ContentRoot.InputManager.LastInputDeviceType, writable, with None and Keyboard" : null,
+        rootElement == null || rootElement.PropertyType != typeof(UIElement) ? "Window.RootElement as UIElement" : null,
     }.Where(m => m != null));
+
+    /* the activation's request (reason First) makes the keyboard the last input device even when it moves no focus,
+       because content has not loaded or has the focus already: a focus by code later (a dialog's) is a keyboard focus,
+       as on Windows. Uno starts with none, and such a focus was a pointer focus. */
+    static string LastDevice(UIElement element)
+    {
+        try
+        {
+            if (Missing.Length != 0) return "?";
+            var parameters = managerOf!.GetParameters();
+            var manager = managerOf.Invoke(null, parameters.Length == 2 ? [element, parameters[1].DefaultValue] : [element]);
+            return manager != null && contentRoot!.GetValue(manager) is { } root && inputManager!.GetValue(root) is { } input
+                ? lastDevice!.GetValue(input)?.ToString() ?? "?" : "?";
+        }
+        catch { return "?"; }
+    }
+
+    static void KeyboardFirst(Window window, UIElement content)
+    {
+        if (Missing.Length != 0) return;
+        try
+        {
+            /* the window's root: in the tree already when the content has not loaded */
+            var element = rootElement!.GetValue(window) as UIElement ?? content;
+            var parameters = managerOf!.GetParameters();
+            var manager = managerOf.Invoke(null, parameters.Length == 2 ? [element, parameters[1].DefaultValue] : [element]);
+            if (manager == null || contentRoot!.GetValue(manager) is not { } root || inputManager!.GetValue(root) is not { } input)
+            {
+                Ccw.Log($"focus at start: no input manager for the window's root ({element.GetType().Name}, focus manager {manager != null})");
+                return;
+            }
+            var was = lastDevice!.GetValue(input)?.ToString();
+            if (was == "None") lastDevice.SetValue(input, Enum.Parse(lastDevice.PropertyType, "Keyboard"));
+            Ccw.Log($"focus at start: last input device {was}{(was == "None" ? ", now Keyboard" : "")}");
+        }
+        catch (Exception e) { Ccw.Log($"focus at start: last input device not set: {e.GetType().Name} {e.Message}"); }
+    }
     static bool told;
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -71,6 +117,7 @@ static class StartFocus
         Ccw.Log($"focus at start: started, {turns} turns, content loaded {content.IsLoaded}");
         done = true;
         waiting = null;
+        KeyboardFirst(window, content);
         if (content.IsLoaded) { Queue(content, turns); return; }
         void Loaded(object sender, RoutedEventArgs e) { content.Loaded -= Loaded; Queue(content, turns); }
         content.Loaded += Loaded;
@@ -88,7 +135,7 @@ static class StartFocus
         {
             if (content.XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is { } had)
             {
-                Ccw.Log($"focus at start: not given (root {content.XamlRoot != null}, focused already {(content.XamlRoot == null ? "-" : FocusManager.GetFocusedElement(content.XamlRoot)?.GetType().Name)})");
+                Ccw.Log($"focus at start: not given (root {content.XamlRoot != null}, focused already {(content.XamlRoot == null ? "-" : FocusManager.GetFocusedElement(content.XamlRoot)?.GetType().Name)}, last input device {LastDevice(content)})");
                 return false;
             }
             if (Missing.Length != 0)

@@ -46,8 +46,8 @@ static unsafe class SelfTest
             NativeListTest.Run(Check);
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
-            Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.FocusObserver and " +
-                  "ProcessNavigateFocusRequest(XamlSourceFocusNavigationRequest): " + (StartFocus.Missing.Length == 0 ? "found" : "missing " + StartFocus.Missing));
+            Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.FocusObserver, " +
+                  "ProcessNavigateFocusRequest(XamlSourceFocusNavigationRequest) and InputManager.LastInputDeviceType: " + (StartFocus.Missing.Length == 0 ? "found" : "missing " + StartFocus.Missing));
             Rows();
             SourceBindings();
         }
