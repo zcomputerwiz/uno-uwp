@@ -29,5 +29,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - the extent estimate counts the remaining items' lines rounded up (it counted
      `remainingItems / itemsPerLine + remainingItems % itemsPerLine`, too many lines whenever the remainder is above 1).
    With one item per line, as in `ItemsStackPanel`, both give the same results as before.
-3. `InternalsVisibleTo("XamlShim")` (`src/Uno.UI/AssemblyInfo.cs`): WineExplorer's XamlShim derives its
-   virtualizing GridView panel from `IVirtualizingPanel` and `VirtualizingPanelLayout`.
+3. `WrapGridLayout` (new, internal, `src/Uno.UI/UI/Xaml/Controls/ListViewBase/WrapGridLayout.cs`): a
+   `VirtualizingPanelLayout` that lays out an `ItemsWrapGrid`'s properties in rows (or columns) of equal cells, with
+   rules ported from microsoft-ui-xaml's `WrappingLayoutStrategyImpl` (MIT). Uno's own `ItemsWrapGrid` is unchanged
+   (still an empty panel): WineExplorer's XamlShim uses this layout for its GridView panel. It has to be inside
+   Uno.UI because `CreateLine` takes Uno.Foundation's internal `IndexPath`.
+4. `InternalsVisibleTo("XamlShim")` (`src/Uno.UI/AssemblyInfo.cs`): the XamlShim panel implements `IVirtualizingPanel`
+   and creates `WrapGridLayout`.

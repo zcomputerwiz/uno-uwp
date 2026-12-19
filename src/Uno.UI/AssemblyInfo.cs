@@ -44,5 +44,5 @@ using Uno.Foundation.Extensibility;
 [assembly: InternalsVisibleTo("Uno.WinUI.SpellChecking")]
 
 // WINEEXPLORER CHANGE (wex/uno-ui-7.0.65, see WINEEXPLORER-CHANGES.md): WineExplorer's XamlShim builds its
-// virtualizing GridView panel on IVirtualizingPanel and VirtualizingPanelLayout
+// virtualizing GridView panel on IVirtualizingPanel and WrapGridLayout
 [assembly: InternalsVisibleTo("XamlShim")]
