@@ -48,6 +48,8 @@ static unsafe class SelfTest
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.FocusObserver, " +
                   "ProcessNavigateFocusRequest(XamlSourceFocusNavigationRequest) and InputManager.LastInputDeviceType: " + (StartFocus.Missing.Length == 0 ? "found" : "missing " + StartFocus.Missing));
+            Check(FocusRect.Missing.Length == 0, "focus rectangle, Uno's FocusManager.UpdateFocusRect(FocusNavigationDirection, bool): " +
+                  (FocusRect.Missing.Length == 0 ? "found" : "missing " + FocusRect.Missing));
             Rows();
             SourceBindings();
         }

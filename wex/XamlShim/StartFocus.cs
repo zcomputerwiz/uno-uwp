@@ -118,6 +118,7 @@ static class StartFocus
         done = true;
         waiting = null;
         KeyboardFirst(window, content);
+        FocusRect.Hook();
         if (content.IsLoaded) { Queue(content, turns); return; }
         void Loaded(object sender, RoutedEventArgs e) { content.Loaded -= Loaded; Queue(content, turns); }
         content.Loaded += Loaded;

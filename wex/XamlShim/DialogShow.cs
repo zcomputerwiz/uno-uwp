@@ -60,6 +60,9 @@ sealed unsafe class DialogOperation : ShimObject
 
     /* the dialog open on this thread */
     [ThreadStatic] internal static Mux.Controls.ContentDialog? Open;
+    /* the dialog whose operation is being canceled: Windows closes it without Closing (probe dialogcancel), Uno's cancel
+       goes through Hide, which raises it; Events holds it back from the application, so that its handler cannot keep it */
+    [ThreadStatic] internal static Mux.Controls.ContentDialog? Canceling;
 
     readonly uint id = Interlocked.Increment(ref ids);
     /* let go when the operation ends: a CCW block is never freed, and would keep every dialog shown and its content */
@@ -87,6 +90,7 @@ sealed unsafe class DialogOperation : ShimObject
         {
             sender.Closed -= Shut;
             if (Open == sender) Open = null;
+            if (Canceling == sender) Canceling = null;
         }
         dialog.Closed += Shut;
         /* the operation lives until the dialog ends and the application's handler, if any, has run */
@@ -141,7 +145,7 @@ sealed unsafe class DialogOperation : ShimObject
         else Tell();
     }
 
-    /* the application's handler, once there are both a handler and an end; queued on the dispatcher */
+    /* the application's handler, once there are both a handler and an end; queued, or run at once when set after the end */
     /* now: a handler set after the end runs in put_Completed, as WRL's AsyncBase does; never from Uno's events */
     void Tell(bool now = false)
     {
@@ -255,6 +259,7 @@ sealed unsafe class DialogOperation : ShimObject
             if (self.status != Started || self.uno is null) return 0;
             self.canceling = true;
             uno = self.uno;
+            Canceling = self.dialog;
         }
         try { uno.Cancel(); } catch (Exception e) { Ccw.Log($"dialog cancel: {e.Message}"); }
         return 0;

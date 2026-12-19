@@ -64,6 +64,8 @@ public static class Events
     static void Raise(IntPtr handler, ShimObject owner, string name, object? sender, object? args)
     {
         IntPtr s = IntPtr.Zero, a = IntPtr.Zero;
+        /* a dialog closed by its operation's Cancel: Windows raises no Closing (DialogShow.cs) */
+        if (name == "Closing" && sender != null && sender == DialogOperation.Canceling) return;
         try
         {
             /* Windows raises Loaded on the tick after the layout, so a control has its template's parts in the handler; Uno raises
