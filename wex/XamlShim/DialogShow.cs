@@ -62,9 +62,11 @@ sealed unsafe class DialogOperation : ShimObject
     [ThreadStatic] internal static Mux.Controls.ContentDialog? Open;
 
     readonly uint id = Interlocked.Increment(ref ids);
-    readonly Mux.Controls.ContentDialog dialog;
-    readonly Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult> uno;
+    /* let go when the operation ends: a CCW block is never freed, and would keep every dialog shown and its content */
+    Mux.Controls.ContentDialog? dialog;
+    Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult>? uno;
     readonly SynchronizationContext? context = SynchronizationContext.Current;
+    readonly Microsoft.UI.Dispatching.DispatcherQueue? queue;
     int status = Started, code, answer;
     IntPtr handler;
     bool assigned, told, canceling, keep = true;
@@ -78,7 +80,15 @@ sealed unsafe class DialogOperation : ShimObject
     {
         this.dialog = dialog;
         uno = shown;
+        queue = dialog.DispatcherQueue;
+        /* open until it really closes: a canceled operation ends before Closing, whose handler may keep it open */
         Open = dialog;
+        void Shut(Mux.Controls.ContentDialog sender, Mux.Controls.ContentDialogClosedEventArgs e)
+        {
+            sender.Closed -= Shut;
+            if (Open == sender) Open = null;
+        }
+        dialog.Closed += Shut;
         /* the operation lives until the dialog ends and the application's handler, if any, has run */
         Ccw.Get(this, Iid);
         dialog.Closed += Closed;
@@ -102,6 +112,7 @@ sealed unsafe class DialogOperation : ShimObject
     void End(int how, int result, int error)
     {
         bool release;
+        Mux.Controls.ContentDialog? shown;
         lock (this)
         {
             if (status != Started) return;
@@ -111,9 +122,16 @@ sealed unsafe class DialogOperation : ShimObject
             /* nobody to tell: the application holds the operation itself if it wants it */
             release = handler == IntPtr.Zero && keep;
             if (release) keep = false;
+            shown = dialog;
+            dialog = null;
+            uno = null;
         }
-        dialog.Closed -= Closed;
-        if (Open == dialog) Open = null;
+        if (shown != null)
+        {
+            shown.Closed -= Closed;
+            /* a dialog that failed to show never closes */
+            if (how == Error && Open == shown) Open = null;
+        }
         if (release)
         {
             var self = Ccw.Get(this, Iid);
@@ -124,7 +142,8 @@ sealed unsafe class DialogOperation : ShimObject
     }
 
     /* the application's handler, once there are both a handler and an end; queued on the dispatcher */
-    void Tell()
+    /* now: a handler set after the end runs in put_Completed, as WRL's AsyncBase does; never from Uno's events */
+    void Tell(bool now = false)
     {
         IntPtr h;
         bool held;
@@ -150,8 +169,9 @@ sealed unsafe class DialogOperation : ShimObject
             catch (Exception e) { Ccw.Log($"dialog completed handler: {e}"); }
             finally { Done(); }
         }
-        if (context != null) context.Post(_ => Run(), null);
-        else if (dialog.DispatcherQueue?.TryEnqueue(Run) != true)
+        if (now) Run();
+        else if (context != null) context.Post(_ => Run(), null);
+        else if (queue?.TryEnqueue(Run) != true)
         {
             Ccw.Log("ContentDialog: no dispatcher to run the completed handler on");
             Done();
@@ -186,6 +206,7 @@ sealed unsafe class DialogOperation : ShimObject
     static int PutCompleted(IntPtr block, IntPtr value)
     {
         var self = Self(block);
+        bool ended;
         lock (self)
         {
             if (self.assigned) return E_ILLEGAL_DELEGATE_ASSIGNMENT;
@@ -193,8 +214,9 @@ sealed unsafe class DialogOperation : ShimObject
             Ccw.ComAddRef(value);
             self.handler = value;
             self.assigned = true;
+            ended = self.status != Started;
         }
-        self.Tell();
+        self.Tell(ended);
         return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -213,7 +235,8 @@ sealed unsafe class DialogOperation : ShimObject
     {
         var self = Self(block);
         *value = self.answer;
-        return self.status switch { Completed => 0, Started => unchecked((int)0x8000000E), Canceled => unchecked((int)0x800704C7), _ => self.code };
+        /* Windows 10: a canceled dialog's operation answers None, without an error (probe focusdialogcancel) */
+        return self.status switch { Completed or Canceled => 0, Started => unchecked((int)0x8000000E), _ => self.code };
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int GetId(IntPtr block, uint* id) { *id = Self(block).id; return 0; }
@@ -226,9 +249,14 @@ sealed unsafe class DialogOperation : ShimObject
     static int Cancel(IntPtr block)
     {
         var self = Self(block);
-        if (self.status != Started) return 0;
-        self.canceling = true;
-        try { self.uno.Cancel(); } catch (Exception e) { Ccw.Log($"dialog cancel: {e.Message}"); }
+        Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult>? uno;
+        lock (self)
+        {
+            if (self.status != Started || self.uno is null) return 0;
+            self.canceling = true;
+            uno = self.uno;
+        }
+        try { uno.Cancel(); } catch (Exception e) { Ccw.Log($"dialog cancel: {e.Message}"); }
         return 0;
     }
     /* the handler is let go; not while started */
