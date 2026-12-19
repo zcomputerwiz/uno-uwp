@@ -1,0 +1,27 @@
+# WineExplorer changes to Uno.UI 7.0.65
+
+This branch, `wex/uno-ui-7.0.65`, is Uno Platform's `release/stable/7.0` at commit
+30034eefe42ecf5f3e3fff7d49a05340aaa0152e, the commit the Uno.WinUI 7.0.65 NuGet package was built from, with the
+changes below. Uno Platform is licensed under the Apache License 2.0 (`License.md`); these are the changes required
+by its section 4(b). Each changed file carries a notice at its top, and the changed lines are marked
+`WINEEXPLORER CHANGE`.
+
+WineExplorer builds only `Uno.UI.dll` (net10.0) from this branch and ships it in place of the package's `Uno.UI.dll`;
+every other Uno assembly is the unchanged 7.0.65 package.
+
+## Changes
+
+1. The focused item container is held instead of recycled
+   (`src/Uno.UI/UI/Xaml/Controls/ListViewBase/VirtualizingPanelGenerator.managed.cs`,
+   `src/Uno.UI/UI/Xaml/Controls/ListViewBase/VirtualizingPanelLayout.managed.cs`).
+   - Before: when a line left the extended viewport, its containers were recycled even if one had the keyboard focus.
+     That unloaded it, and `Control.OnUnloaded` moved the focus to the next focusable element and brought it into
+     view. A `ChangeView` to the end of a long list came back to the top, and the mouse wheel dragged the focus
+     along with the scroll.
+   - Now, as WinUI's `ModernCollectionBasePanel` does with its "garbage section", a container that has the focus
+     stays a child of the panel, bound to its item, and is arranged far off screen:
+     - when its index is materialized again, `DequeueViewForItem` hands it back instead of making a second container;
+     - it is recycled when it loses the focus, when its item is removed, or when the items are reset;
+     - its index follows collection changes.
+2. `InternalsVisibleTo("XamlShim")` (`src/Uno.UI/AssemblyInfo.cs`): WineExplorer's XamlShim derives its
+   virtualizing GridView panel from `IVirtualizingPanel` and `VirtualizingPanelLayout`.

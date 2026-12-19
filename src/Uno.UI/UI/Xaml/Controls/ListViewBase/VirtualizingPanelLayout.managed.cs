@@ -1,4 +1,6 @@
-﻿#nullable enable
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused item container is
+// held instead of recycled. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+#nullable enable
 
 using System;
 using System.Collections;
@@ -449,6 +451,12 @@ namespace Microsoft.UI.Xaml.Controls
 					item.container.Arrange(arrangedBounds);
 				}
 			}
+
+			// The held focused container is in no line: far off screen, where it is not drawn (WINEEXPLORER CHANGE)
+			if (Generator.HeldContainer is { } held)
+			{
+				held.Arrange(new Rect(-100000, -100000, held.DesiredSize.Width, held.DesiredSize.Height));
+			}
 		}
 
 		/// <summary>
@@ -886,6 +894,7 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			ClearLines(clearContainer: true);
+			Generator.ReleaseHeld(clearContainer: true); // WINEEXPLORER CHANGE: the items were reset
 
 			UpdateCompleted();
 			Generator.ClearIdCache();

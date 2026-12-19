@@ -1,4 +1,6 @@
-﻿#nullable enable
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused item container is
+// held instead of recycled. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -51,6 +53,21 @@ namespace Microsoft.UI.Xaml.Controls
 		/// </summary>
 		private readonly Dictionary<int, FrameworkElement> _scrapCache = new Dictionary<int, FrameworkElement>();
 
+		// WINEEXPLORER CHANGE (wex/uno-ui-7.0.65): the focused container is never recycled. As WinUI's
+		// ModernCollectionBasePanel does with its "garbage section", a container that holds the focus when its line
+		// leaves the extended viewport stays a child of the panel, bound to its item, and is arranged off screen until
+		// it loses the focus or its item is removed; when its index is materialized again it is handed back instead of a
+		// second container. Recycling it unloaded it, and Control.OnUnloaded moved the focus to the next focusable
+		// element and brought that into view, which undid the scroll that had recycled it.
+		private FrameworkElement? _held;
+		private int _heldIndex = -1;
+		private RoutedEventHandler? _heldLostFocus;
+
+		/// <summary>
+		/// The focused container kept out of the materialized lines, if any; the layout arranges it off screen.
+		/// </summary>
+		internal FrameworkElement? HeldContainer => _held;
+
 		private ItemsControl? ItemsControl => _owner.ItemsControl;
 
 		public VirtualizingPanelGenerator(_VirtualizingPanelLayout owner)
@@ -88,6 +105,13 @@ namespace Microsoft.UI.Xaml.Controls
 		/// </summary>
 		public FrameworkElement? DequeueViewForItem(int index)
 		{
+			// The held focused container is still bound to its item: hand it back as it is (WINEEXPLORER CHANGE)
+			if (_held is { } held && _heldIndex == index)
+			{
+				Unhold();
+				return held;
+			}
+
 			//Try scrap first to save rebinding view
 			var scrapped = TryGetScrappedContainer(index);
 			if (scrapped != null)
@@ -174,6 +198,13 @@ namespace Microsoft.UI.Xaml.Controls
 		/// <param name="clearContainer">Clears the container DataContext, used when the container is associated when an item is removed</param>
 		public void RecycleViewForItem(FrameworkElement container, int index, bool clearContainer)
 		{
+			// The item is still there and its container holds the focus: keep it (WINEEXPLORER CHANGE)
+			if (!clearContainer && container != _held && HasFocus(container))
+			{
+				Hold(container, index);
+				return;
+			}
+
 			var id = GetItemId(index);
 
 			if (id != IsOwnContainerItemId) //If container was the item, it shouldn't be reycled
@@ -221,6 +252,81 @@ namespace Microsoft.UI.Xaml.Controls
 				}
 
 				DiscardContainer(container);
+			}
+		}
+
+		/// <summary>
+		/// True if the focused element is <paramref name="container"/> or inside it.
+		/// </summary>
+		private static bool HasFocus(FrameworkElement container)
+		{
+			if (container.XamlRoot is not { } root)
+			{
+				return false;
+			}
+
+			for (var element = Input.FocusManager.GetFocusedElement(root) as DependencyObject; element != null; element = Media.VisualTreeHelper.GetParent(element))
+			{
+				if (ReferenceEquals(element, container))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		private void Hold(FrameworkElement container, int index)
+		{
+			// Only one element has the focus; a container still held lost it, and its LostFocus is not handled yet
+			ReleaseHeld();
+
+			if (this.Log().IsEnabled(LogLevel.Debug))
+			{
+				this.Log().LogDebug($"{GetMethodTag()} holding the focused container={container} index={index}");
+			}
+
+			_held = container;
+			_heldIndex = index;
+			_heldLostFocus = (s, e) =>
+			{
+				if (_held == container && !HasFocus(container))
+				{
+					ReleaseHeld();
+				}
+			};
+			container.LostFocus += _heldLostFocus;
+		}
+
+		private void Unhold()
+		{
+			if (_held is { } held && _heldLostFocus is { } handler)
+			{
+				held.LostFocus -= handler;
+			}
+
+			_held = null;
+			_heldIndex = -1;
+			_heldLostFocus = null;
+		}
+
+		/// <summary>
+		/// Recycles the held container, if any: it lost the focus, or the panel is rebuilt.
+		/// </summary>
+		internal void ReleaseHeld(bool clearContainer = false)
+		{
+			if (_held is { } held)
+			{
+				var index = _heldIndex;
+				Unhold();
+
+				if (this.Log().IsEnabled(LogLevel.Debug))
+				{
+					this.Log().LogDebug($"{GetMethodTag()} container={held} index={index} clearContainer={clearContainer}");
+				}
+
+				// Without clearContainer, one that has the focus again is held again by the focus check
+				RecycleViewForItem(held, index, clearContainer);
 			}
 		}
 
@@ -302,6 +408,20 @@ namespace Microsoft.UI.Xaml.Controls
 					// Note: we update scrap before _idCache, so we can access the correct, cached template id in RecycleViewForItem()
 					// We also ensure that the container is cleared up so that we don't leak references
 					RecycleViewForItem(kvp.Value, kvp.Key, clearContainer: true);
+				}
+			}
+
+			// The held focused container follows its item; if the item was removed, the container goes, as a visible one
+			// would (WINEEXPLORER CHANGE). Before _idCache, so that RecycleViewForItem() finds its template id.
+			if (_held != null)
+			{
+				if (CollectionChangedOperation.Offset(_heldIndex, collectionChanges) is int heldNewIndex)
+				{
+					_heldIndex = heldNewIndex;
+				}
+				else
+				{
+					ReleaseHeld(clearContainer: true);
 				}
 			}
 
