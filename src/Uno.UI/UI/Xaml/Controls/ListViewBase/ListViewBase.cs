@@ -1050,7 +1050,7 @@ namespace Microsoft.UI.Xaml.Controls
 				return;
 			}
 
-			FrameworkElement? removedFocused = null;
+			FrameworkElement removedFocused = null;
 			for (var element = focused; element is not null && element != this; element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
 			{
 				if (removedContainers.Contains(element))
