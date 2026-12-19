@@ -122,7 +122,7 @@ public static class Reflect
             /* FocusManager.GetFocusedElement(): Uno's asks a CoreWindow content root, which a window of the desktop has not, and
                always answers null; on Windows it is the focused element of the application's window */
             if (name == "GetFocusedElement" && args.Length == 0 && factory.ClassName == "Windows.UI.Xaml.Input.FocusManager" &&
-                UI_Xaml_Window.Activated?.Content?.XamlRoot is { } root)
+                UI_Xaml_Window.Current?.Content?.XamlRoot is { } root)
                 return Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root);
             type = ShimFactory.UnoTypeOf(factory.ClassName);
             flags |= BindingFlags.Static;

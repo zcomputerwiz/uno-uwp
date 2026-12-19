@@ -19,6 +19,20 @@ static class StartFocus
     static readonly MethodInfo? managerOf = typeof(UIElement).Assembly.GetType("Uno.UI.Xaml.Core.VisualTree")?
         .GetMethod("GetFocusManagerForElement", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
     static readonly PropertyInfo? observer = typeof(FocusManager).GetProperty("FocusObserver", BindingFlags.Instance | BindingFlags.NonPublic);
+    static readonly MethodInfo? process = observer?.PropertyType.GetMethod("ProcessNavigateFocusRequest",
+        BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, [typeof(XamlSourceFocusNavigationRequest)]);
+
+    /* Uno's internal members used here, as expected; Missing names those not found so (a self-test checks it) */
+    internal static readonly string Missing = string.Join(", ", new[]
+    {
+        managerOf == null || managerOf.ReturnType != typeof(FocusManager) || managerOf.GetParameters() is not { Length: 1 or 2 } p ||
+            !p[0].ParameterType.IsAssignableFrom(typeof(UIElement)) || (p.Length == 2 && !p[1].HasDefaultValue)
+            ? "VisualTree.GetFocusManagerForElement(DependencyObject[, optional]) as FocusManager" : null,
+        observer == null ? "FocusManager.FocusObserver" : null,
+        process == null || process.ReturnType != typeof(bool)
+            ? "FocusObserver.ProcessNavigateFocusRequest(XamlSourceFocusNavigationRequest) as bool" : null,
+    }.Where(m => m != null));
+    static bool told;
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
@@ -77,12 +91,16 @@ static class StartFocus
                 Ccw.Log($"focus at start: not given (root {content.XamlRoot != null}, focused already {(content.XamlRoot == null ? "-" : FocusManager.GetFocusedElement(content.XamlRoot)?.GetType().Name)})");
                 return false;
             }
-            if (managerOf == null || observer == null) { Ccw.Log("focus at start: Uno's focus observer not found"); return false; }
-            var parameters = managerOf.GetParameters();
+            if (Missing.Length != 0)
+            {
+                if (!told) Ccw.Log($"focus at start: Uno's members not found: {Missing}");
+                told = true;
+                return false;
+            }
+            var parameters = managerOf!.GetParameters();
             var manager = managerOf.Invoke(null, parameters.Length == 2 ? [content, parameters[1].DefaultValue] : [content]);
-            if (manager == null || observer.GetValue(manager) is not { } focusObserver) return false;
-            var process = focusObserver.GetType().GetMethod("ProcessNavigateFocusRequest", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            process?.Invoke(focusObserver, [new XamlSourceFocusNavigationRequest(XamlSourceFocusNavigationReason.First)]);
+            if (manager == null || observer!.GetValue(manager) is not { } focusObserver) return false;
+            process!.Invoke(focusObserver, [new XamlSourceFocusNavigationRequest(XamlSourceFocusNavigationReason.First)]);
             var now = FocusManager.GetFocusedElement(root);
             Ccw.Log($"focus at start: {now?.GetType().Name ?? "none"}");
             return now != null;

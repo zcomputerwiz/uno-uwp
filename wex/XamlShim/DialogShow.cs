@@ -12,14 +12,22 @@ namespace XamlShim.Abi;
 
 public unsafe partial class UI_Xaml_Controls_ContentDialog
 {
+    const int E_ASYNC_OPERATION_NOT_STARTED = unchecked((int)0x80000019);
+
     int Show(Mux.Controls.ContentDialogPlacement? placement, IntPtr* result)
     {
         *result = IntPtr.Zero;
         if (UnoObject is not Mux.Controls.ContentDialog dialog) return unchecked((int)0x80004005);
+        /* Windows: one dialog open on a thread; another ShowAsync, of this dialog or another, fails */
+        if (DialogOperation.Open != null)
+        {
+            Ccw.Log("ContentDialog.ShowAsync: a dialog is open already");
+            return E_ASYNC_OPERATION_NOT_STARTED;
+        }
         try
         {
-            /* a UWP application never sets it (its dialogs belong to the window); Uno's dialog needs it */
-            if (dialog.XamlRoot == null && UI_Xaml_Window.Activated?.Content?.XamlRoot is { } root) dialog.XamlRoot = root;
+            /* a UWP application never sets it (its dialogs belong to the thread's window); Uno's dialog needs it */
+            if (dialog.XamlRoot == null && UI_Xaml_Window.Current?.Content?.XamlRoot is { } root) dialog.XamlRoot = root;
             var shown = placement is { } p ? dialog.ShowAsync(p) : dialog.ShowAsync();
             var operation = new DialogOperation(dialog, shown);
             *result = Ccw.Get(operation, DialogOperation.Iid);
@@ -28,8 +36,7 @@ public unsafe partial class UI_Xaml_Controls_ContentDialog
         catch (Exception e)
         {
             Ccw.Log($"ContentDialog.ShowAsync failed: {e.GetType().Name} {e.Message}");
-            /* Windows: another dialog is open already */
-            return unchecked((int)0x80000019);
+            return E_ASYNC_OPERATION_NOT_STARTED;
         }
     }
 
@@ -39,20 +46,28 @@ public unsafe partial class UI_Xaml_Controls_ContentDialog
         Show((Mux.Controls.ContentDialogPlacement)placement, result);
 }
 
-/* Windows.Foundation.IAsyncOperation<ContentDialogResult>: started until the dialog closes; the handler set runs then */
+/* Windows.Foundation.IAsyncOperation<ContentDialogResult>: started until the dialog closes. It ends with the dialog's
+   Closed (its result; Uno's GetResults, called from its own Completed, blocks the dispatcher), or with Uno's Completed
+   when that is Canceled or an error. The application's handler runs on the dispatcher, never inside Uno's events:
+   a dialog shown from it would meet Uno's dialog half closed. */
 sealed unsafe class DialogOperation : ShimObject
 {
     public static readonly Guid Iid = PInterface.Iid("pinterface({9fc2b0bb-e446-44e2-aa61-9cab8f636af2};enum(Windows.UI.Xaml.Controls.ContentDialogResult;i4))");
     static readonly Guid IID_IAsyncInfo = new("00000036-0000-0000-c000-000000000046");
-    const int Started = 0, Completed = 1, Canceled = 2, Error = 3, E_ILLEGAL_DELEGATE_ASSIGNMENT = unchecked((int)0x80000018);
+    const int Started = 0, Completed = 1, Canceled = 2, Error = 3;
+    const int E_ILLEGAL_DELEGATE_ASSIGNMENT = unchecked((int)0x80000018), E_ILLEGAL_STATE_CHANGE = unchecked((int)0x8000000D);
     static uint ids;
 
+    /* the dialog open on this thread */
+    [ThreadStatic] internal static Mux.Controls.ContentDialog? Open;
+
     readonly uint id = Interlocked.Increment(ref ids);
+    readonly Mux.Controls.ContentDialog dialog;
     readonly Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult> uno;
     readonly SynchronizationContext? context = SynchronizationContext.Current;
     int status = Started, code, answer;
     IntPtr handler;
-    bool told;
+    bool assigned, told, canceling, keep = true;
 
     public override string RuntimeClassName => "Windows.Foundation.IAsyncOperation`1<Windows.UI.Xaml.Controls.ContentDialogResult>";
 
@@ -61,49 +76,86 @@ sealed unsafe class DialogOperation : ShimObject
 
     public DialogOperation(Mux.Controls.ContentDialog dialog, Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult> shown)
     {
+        this.dialog = dialog;
         uno = shown;
-        /* the result from Closed: Uno's GetResults, called from its own Completed, blocks the dispatcher */
-        void Closed(Mux.Controls.ContentDialog sender, Mux.Controls.ContentDialogClosedEventArgs e) { dialog.Closed -= Closed; answer = (int)e.Result; }
-        dialog.Closed += Closed;
-        /* the operation lives until the dialog closes and its handler has run (released in Tell) */
+        Open = dialog;
+        /* the operation lives until the dialog ends and the application's handler, if any, has run */
         Ccw.Get(this, Iid);
+        dialog.Closed += Closed;
         shown.Completed = (operation, state) =>
         {
-            Ccw.Log($"ContentDialog closed: {state}");
-            status = state switch
+            if (state == Windows.Foundation.AsyncStatus.Canceled) End(Canceled, 0, 0);
+            else if (state == Windows.Foundation.AsyncStatus.Error)
             {
-                Windows.Foundation.AsyncStatus.Completed => Completed,
-                Windows.Foundation.AsyncStatus.Canceled => Canceled,
-                _ => Error,
-            };
-            if (status == Error)
-            {
-                code = operation.ErrorCode?.HResult ?? unchecked((int)0x80004005);
                 Ccw.Log($"ContentDialog.ShowAsync ended with an error: {operation.ErrorCode?.GetType().Name} {operation.ErrorCode?.Message}");
+                End(Error, 0, operation.ErrorCode?.HResult ?? unchecked((int)0x80004005));
             }
-            Tell();
+            /* Completed: told by Closed already, with the result; else (no Closed) the result None */
+            else End(Completed, 0, 0);
         };
     }
 
-    /* the application's handler, once there are both a handler and an end; on the dispatcher as Windows does */
+    void Closed(Mux.Controls.ContentDialog sender, Mux.Controls.ContentDialogClosedEventArgs e) =>
+        End(canceling ? Canceled : Completed, (int)e.Result, 0);
+
+    /* the dialog's end, once: the result, no more dialog open, the application told */
+    void End(int how, int result, int error)
+    {
+        bool release;
+        lock (this)
+        {
+            if (status != Started) return;
+            status = how;
+            answer = result;
+            code = error;
+            /* nobody to tell: the application holds the operation itself if it wants it */
+            release = handler == IntPtr.Zero && keep;
+            if (release) keep = false;
+        }
+        dialog.Closed -= Closed;
+        if (Open == dialog) Open = null;
+        if (release)
+        {
+            var self = Ccw.Get(this, Iid);
+            Ccw.ComRelease(self);
+            Ccw.ComRelease(self);
+        }
+        else Tell();
+    }
+
+    /* the application's handler, once there are both a handler and an end; queued on the dispatcher */
     void Tell()
     {
         IntPtr h;
+        bool held;
         lock (this)
         {
             if (told || handler == IntPtr.Zero || status == Started) return;
             told = true;
             h = handler;
+            held = keep;
+            keep = false;
         }
         var self = Ccw.Get(this, Iid);
+        void Done()
+        {
+            lock (this) handler = IntPtr.Zero;
+            Ccw.ComRelease(h);
+            Ccw.ComRelease(self);
+            if (held) Ccw.ComRelease(self);
+        }
         void Run()
         {
             try { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int>)(*(IntPtr**)h)[3])(h, self, status); }
             catch (Exception e) { Ccw.Log($"dialog completed handler: {e}"); }
-            finally { Ccw.ComRelease(self); Ccw.ComRelease(self); }
+            finally { Done(); }
         }
         if (context != null) context.Post(_ => Run(), null);
-        else Run();
+        else if (dialog.DispatcherQueue?.TryEnqueue(Run) != true)
+        {
+            Ccw.Log("ContentDialog: no dispatcher to run the completed handler on");
+            Done();
+        }
     }
 
     static DialogOperation Self(IntPtr block) => (DialogOperation)Ccw.Target(block);
@@ -136,10 +188,11 @@ sealed unsafe class DialogOperation : ShimObject
         var self = Self(block);
         lock (self)
         {
-            if (self.handler != IntPtr.Zero) return E_ILLEGAL_DELEGATE_ASSIGNMENT;
+            if (self.assigned) return E_ILLEGAL_DELEGATE_ASSIGNMENT;
             if (value == IntPtr.Zero) return 0;
             Ccw.ComAddRef(value);
             self.handler = value;
+            self.assigned = true;
         }
         self.Tell();
         return 0;
@@ -147,9 +200,12 @@ sealed unsafe class DialogOperation : ShimObject
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int GetCompleted(IntPtr block, IntPtr* value)
     {
-        var h = Self(block).handler;
-        if (h != IntPtr.Zero) Ccw.ComAddRef(h);
-        *value = h;
+        var self = Self(block);
+        lock (self)
+        {
+            if (self.handler != IntPtr.Zero) Ccw.ComAddRef(self.handler);
+            *value = self.handler;
+        }
         return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -165,13 +221,30 @@ sealed unsafe class DialogOperation : ShimObject
     static int GetStatus(IntPtr block, int* status) { *status = Self(block).status; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int GetErrorCode(IntPtr block, int* code) { *code = Self(block).status == Error ? Self(block).code : 0; return 0; }
-    /* Windows hides the dialog; its result is None then */
+    /* Windows hides the dialog; the operation ends Canceled */
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int Cancel(IntPtr block)
     {
-        try { Self(block).uno.Cancel(); } catch (Exception e) { Ccw.Log($"dialog cancel: {e.Message}"); }
+        var self = Self(block);
+        if (self.status != Started) return 0;
+        self.canceling = true;
+        try { self.uno.Cancel(); } catch (Exception e) { Ccw.Log($"dialog cancel: {e.Message}"); }
         return 0;
     }
+    /* the handler is let go; not while started */
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int Close(IntPtr block) => 0;
+    static int Close(IntPtr block)
+    {
+        var self = Self(block);
+        IntPtr h;
+        lock (self)
+        {
+            if (self.status == Started) return E_ILLEGAL_STATE_CHANGE;
+            if (self.told) return 0;
+            h = self.handler;
+            self.handler = IntPtr.Zero;
+        }
+        if (h != IntPtr.Zero) Ccw.ComRelease(h);
+        return 0;
+    }
 }
