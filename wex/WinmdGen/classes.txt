@@ -550,3 +550,7 @@ Windows.UI.Xaml.Data.CollectionViewSource
 Windows.UI.Xaml.Data.ICollectionView
 --interface
 Windows.UI.Xaml.Data.ICollectionViewGroup
+--class
+Windows.UI.Xaml.Media.CompositionTarget
+--class
+Windows.UI.Xaml.Media.RenderingEventArgs

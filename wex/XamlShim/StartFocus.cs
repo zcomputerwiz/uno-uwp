@@ -37,6 +37,7 @@ static class StartFocus
     public static void After(Window window)
     {
         if (done) return;
+        Ccw.Log($"focus at start: Window.Activate, CoreWindow activated before {active}, in front {FrameworkView.CoreHwnd != IntPtr.Zero && GetForegroundWindow() == FrameworkView.CoreHwnd}");
         if (active || (FrameworkView.CoreHwnd != IntPtr.Zero && GetForegroundWindow() == FrameworkView.CoreHwnd)) { Start(window, 2); return; }
         waiting = window;
         void Activated(object sender, WindowActivatedEventArgs e)
@@ -52,7 +53,8 @@ static class StartFocus
        Window.Activate takes one more turn) and after a Page's own focus */
     static void Start(Window window, int turns)
     {
-        if (done || window.Content is not FrameworkElement content) return;
+        if (done || window.Content is not FrameworkElement content) { Ccw.Log($"focus at start: not started (done {done}, content {window.Content?.GetType().Name ?? "none"})"); return; }
+        Ccw.Log($"focus at start: started, {turns} turns, content loaded {content.IsLoaded}");
         done = true;
         waiting = null;
         if (content.IsLoaded) { Queue(content, turns); return; }
@@ -70,8 +72,12 @@ static class StartFocus
     {
         try
         {
-            if (content.XamlRoot is not { } root || FocusManager.GetFocusedElement(root) != null) return false;
-            if (managerOf == null || observer == null) return false;
+            if (content.XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is { } had)
+            {
+                Ccw.Log($"focus at start: not given (root {content.XamlRoot != null}, focused already {(content.XamlRoot == null ? "-" : FocusManager.GetFocusedElement(content.XamlRoot)?.GetType().Name)})");
+                return false;
+            }
+            if (managerOf == null || observer == null) { Ccw.Log("focus at start: Uno's focus observer not found"); return false; }
             var parameters = managerOf.GetParameters();
             var manager = managerOf.Invoke(null, parameters.Length == 2 ? [content, parameters[1].DefaultValue] : [content]);
             if (manager == null || observer.GetValue(manager) is not { } focusObserver) return false;
