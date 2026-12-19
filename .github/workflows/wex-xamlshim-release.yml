@@ -6,7 +6,8 @@
 # the release description. A push to wex/xamlshim that touches wex/ only builds (version 0.0.0, an artifact). Run by hand (Actions, "wex XamlShim release") to build a version as an artifact only, or
 # with "publish" to also create the release and its tag at the commit that was built.
 # The build itself is wex/packaging/build-release.ps1, which works the same on a developer's machine; ICU 77.1 for
-# win-x86 is built from source there (build-icu.ps1) with the runner image's Visual Studio C++ tools.
+# win-x86 is built from source there (build-icu.ps1) with the runner image's Visual Studio C++ tools. The modified
+# Uno.UI.dll it builds against is downloaded from this fork's release named by wex/packaging/uno-ui.pin.props.
 
 name: wex XamlShim release
 
@@ -90,6 +91,27 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+
+      # the modified Uno.UI.dll the shim builds against (wex/packaging/uno-ui.pin.props): the fork's release
+      # wex-uno-ui-<version>-<commit>, published by wex/packaging/publish-uno-ui.ps1; its SHA-256 is checked here and
+      # again by XamlShim.csproj
+      - name: Modified Uno.UI.dll
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $pin = ([xml](Get-Content -Raw wex/packaging/uno-ui.pin.props)).Project.PropertyGroup
+          $commit = $pin.WexUnoUiCommit
+          $tag = "wex-uno-ui-$($pin.WexUnoUiVersion)-$($commit.Substring(0, 8))"
+          $cache = Join-Path $env:RUNNER_TEMP 'uno-ui'
+          $dir = New-Item -ItemType Directory -Force (Join-Path $cache $commit)
+          gh release download $tag --pattern Uno.UI.dll --dir $dir.FullName
+          if ($LASTEXITCODE) { throw "no release $tag with Uno.UI.dll (publish-uno-ui.ps1)" }
+          $sha = (Get-FileHash -Algorithm SHA256 (Join-Path $dir.FullName 'Uno.UI.dll')).Hash.ToLowerInvariant()
+          if ($sha -ne $pin.WexUnoUiSha256) { throw "Uno.UI.dll of $tag has SHA-256 $sha, the pin $($pin.WexUnoUiSha256)" }
+          "WEX_UNO_UI_CACHE=$cache" >> $env:GITHUB_ENV
+          "$tag, SHA-256 $sha"
 
       - name: Build
         shell: pwsh
