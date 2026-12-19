@@ -20,10 +20,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
      along with the scroll.
    - Now, as WinUI's `ModernCollectionBasePanel` does with its "garbage section", a container that has the focus
      stays a child of the panel, bound to its item, and is arranged far off screen:
-     - when its index is materialized again, `DequeueViewForItem` hands it back instead of making a second container,
-       only when its item is at that index both by the generator's count (updated in measure) and by the
-       container's `IndexForItemContainer` (which `ListViewBase` repairs at once): a materialization outside
-       measure, with a collection change pending, gets a new container while the held one stays held;
+     - when its item's index is materialized again, `DequeueViewForItem` hands it back instead of making a second
+       container. The index is the container's `IndexForItemContainer`, which `ListViewBase` repairs as soon as the
+       collection changes, so this holds outside measure too (scrolling, `ScrollIntoView` with a change pending);
+       the generator's own count of the index (updated in measure) serves only removals and release;
      - it is recycled when it loses the focus, when its item is removed, or when the items are reset;
      - its index follows collection changes.
 2. Several items per line (`VirtualizingPanelLayout.managed.cs`), for a layout whose `GetItemsPerLine()` is above 1:
@@ -46,3 +46,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
 4. `src/Uno.UI/AssemblyInfo.cs`: `InternalsVisibleTo("XamlShim")` (the XamlShim panel implements `IVirtualizingPanel`
    and creates `WrapGridLayout`), and `AssemblyMetadata("WineExplorerChanges", "wex/uno-ui-7.0.65")`, which marks the
    build as modified for crash reports and tools.
+5. The focused index follows collection changes (`src/Uno.UI/UI/Xaml/Controls/Primitives/Selector.cs`), for every
+   `Selector` (`ListView`, `GridView`, `ComboBox`, `ListBox`, `FlipView`).
+   - Before: inserting or removing items before the focused item, or moving items, left the selector's focused index
+     where it was, so the next container prepared for that index (scrolling back, `ScrollIntoView`) took the focus
+     from the item that had it.
+   - Now the focused and last-focused indexes move with the insertion, removal or move, as `SelectedIndex` already
+     did. The removal of the focused item itself leaves the index as it is.

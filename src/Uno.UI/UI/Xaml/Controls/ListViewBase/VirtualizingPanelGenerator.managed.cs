@@ -105,11 +105,12 @@ namespace Microsoft.UI.Xaml.Controls
 		/// </summary>
 		public FrameworkElement? DequeueViewForItem(int index)
 		{
-			// The held focused container is still bound to its item: hand it back as it is (WINEEXPLORER CHANGE). Only
-			// for its item's index now: _heldIndex follows the collection changes in measure, but this also runs outside
-			// it (OnScrollChanged, ScrollIntoView with a change pending), where ListViewBase has already repaired the
-			// container's IndexForItemContainer; until both agree it stays held
-			if (_held is { } held && _heldIndex == index
+			// The held focused container is still bound to its item: hand it back as it is (WINEEXPLORER CHANGE), for
+			// the index its item has now. That is the container's IndexForItemContainer, which ListViewBase repairs as
+			// soon as the collection changes; _heldIndex follows the changes only in measure, and this also runs outside
+			// it (OnScrollChanged, ScrollIntoView with a change pending), so _heldIndex serves only the bookkeeping of
+			// removals and release
+			if (_held is { } held
 				&& held.GetValue(ItemsControl.IndexForItemContainerProperty) is int boundIndex && boundIndex == index)
 			{
 				Unhold();

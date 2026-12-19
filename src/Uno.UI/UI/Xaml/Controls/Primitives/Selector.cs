@@ -1,4 +1,6 @@
-﻿using System;
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused index follows
+// collection changes. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
@@ -589,6 +591,7 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 					break;
 			}
 
+			OffsetFocusedIndexes(c, section);
 			OnItemsChanged(c);
 		}
 
@@ -729,6 +732,54 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 			{
 				SelectedIndex = -1;
 			}
+		}
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE: the focused index follows the focused item when items are inserted or removed before it,
+		/// or moved, as SelectedIndex does above. Otherwise a container prepared later for the old index (scrolling back,
+		/// ScrollIntoView) takes the focus (PrepareContainerForItemOverride) from the item that has it. The removal of
+		/// the focused item itself leaves the index as it is: the item now at that index takes the focus, as on Windows.
+		/// </summary>
+		private void OffsetFocusedIndexes(NotifyCollectionChangedEventArgs c, int section)
+		{
+			int Flat(int row) => GetIndexFromIndexPath(Uno.UI.IndexPath.FromRowSection(row, section));
+
+			int Offset(int index)
+			{
+				if (index < 0)
+				{
+					return index;
+				}
+
+				switch (c.Action)
+				{
+					case NotifyCollectionChangedAction.Add when c.NewStartingIndex >= 0 && c.NewItems is { Count: > 0 }:
+						return index >= Flat(c.NewStartingIndex) ? index + c.NewItems.Count : index;
+					case NotifyCollectionChangedAction.Remove when c.OldStartingIndex >= 0 && c.OldItems is { Count: > 0 }:
+						return index >= Flat(c.OldStartingIndex) + c.OldItems.Count ? index - c.OldItems.Count : index;
+					case NotifyCollectionChangedAction.Move when c.OldStartingIndex >= 0 && c.NewStartingIndex >= 0 && c.OldItems is { Count: 1 }:
+						var from = Flat(c.OldStartingIndex);
+						var to = Flat(c.NewStartingIndex);
+						if (index == from)
+						{
+							return to;
+						}
+						if (from < index && index <= to)
+						{
+							return index - 1;
+						}
+						if (to <= index && index < from)
+						{
+							return index + 1;
+						}
+						return index;
+					default:
+						return index;
+				}
+			}
+
+			SetFocusedIndex(Offset(GetFocusedIndex()));
+			SetLastFocusedIndex(Offset(m_lastFocusedIndex));
 		}
 
 		// Check if the root of the resolved item template qualifies as a container, and if so return it as the container.
