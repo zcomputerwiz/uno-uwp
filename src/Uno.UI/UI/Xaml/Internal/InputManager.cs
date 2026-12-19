@@ -100,11 +100,16 @@ internal partial class InputManager : IInputInjectorTarget
 			}
 
 			// WINEEXPLORER CHANGE: WinUI's padding around the focused element (BXAML-33)
-			target.StartBringIntoView(new BringIntoViewOptions
+			var options = new BringIntoViewOptions
 			{
-				AnimationDesired = animateIfBringIntoView,
-				TargetRect = SuppressFocusPadding ? null : GetFocusBringIntoViewRect(target),
-			});
+				AnimationDesired = animateIfBringIntoView
+			};
+			if (!SuppressFocusPadding)
+			{
+				options.TargetRect = GetFocusBringIntoViewRect(target);
+			}
+
+			target.StartBringIntoView(options);
 		}
 	}
 
