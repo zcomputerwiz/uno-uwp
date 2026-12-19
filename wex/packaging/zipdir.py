@@ -12,6 +12,10 @@ for base, dirs, files in os.walk(src):
     for name in sorted(files):
         full = os.path.join(base, name)
         entries.append((top + '/' + os.path.relpath(full, src).replace(os.sep, '/'), full))
+# lab-only switches that must never ship: unolog.txt turns on Uno's logs with stacks (UnoLog.cs)
+lab_only = [arcname for arcname, _ in entries if os.path.basename(arcname).lower() in ('unolog.txt',)]
+if lab_only:
+    sys.exit('zipdir.py: lab-only file in the package, not zipped: ' + ', '.join(lab_only))
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for arcname, full in entries:
         info = zipfile.ZipInfo(arcname, date_time=(2026, 11, 14, 0, 0, 0))

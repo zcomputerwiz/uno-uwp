@@ -73,3 +73,27 @@ side; the ContentPresenter one is left out meanwhile), `ActualWidth` with a marg
 desired size), object lifetimes beyond "the framework holds what the application created", most members (each
 logs "not implemented" when called). Since 2026-12-06 the Win32 build of the same probe runs through the win-x86
 component on WoW64 Wine, registered in the 32-bit registry view.
+
+## Diagnostic switches
+
+Environment variables the shim reads at start; unset, none changes anything. They are user opt-ins and work on
+release builds too. Everything they produce goes only to the local log, `%TEMP%\xamlshim.txt` (lab runs copy it as
+`shim.txt`); nothing is sent anywhere.
+
+* `XAMLSHIM_TRACE=1`: routine lines (focus at start, draw checks) besides the failures, which are always logged.
+* `XAMLSHIM_CALLS=1`: every call into a generated interface, by name.
+* `XAMLSHIM_FIRSTCHANCE=1`: every managed exception where it is thrown, with its stack.
+* `XAMLSHIM_UNOLOG=Category,Category`: Uno's own log messages of these categories (type names, such as
+  `Microsoft.UI.Xaml.Controls.ScrollViewer`), at every level; `XAMLSHIM_UNOLOG_STACK=1` adds the managed stack to each.
+  A packaged application started by activation does not see the environment of the script that prepared the run:
+  for it, a `unolog.txt` beside `XamlShim.dll` says the same (the categories on its first line, `stack` on the
+  second). That file is for lab copies only: `packaging/zipdir.py` refuses to package it, so the release build stops.
+* `XAMLSHIM_RENDER=software|opengl|vulkan`: forces Uno's rendering backend.
+* `XAMLSHIM_CHECKS=N`: how many draw checks `XAMLSHIM_TRACE` runs (8).
+* `XAMLSHIM_HITTEST="x,y;x,y"`, `XAMLSHIM_THEMEKEYS="Key,Key"`, `XAMLSHIM_WATCH="Name,Name"`, `XAMLSHIM_DUMP="Name,Name"`,
+  `XAMLSHIM_LATE_TREE=seconds`: what the hit test finds at these points, where these theme resources are defined, the
+  visibility of these named elements, a dump of these named elements, the element tree once more that late.
+* `XAMLSHIM_PROBE_MEMBERS=Member,Member` (with `XAMLSHIM_PROBE_TYPE` for .NET Native): these members of an
+  application object, read through its XAML metadata.
+* `XAMLSHIM_SBSDUMP=path`: the pixels a `SoftwareBitmapSource` shows, as a BMP.
+* `XAMLSHIM_MANAGEDREFS=1` (x64): reference counting in managed code instead of the native thunks.
