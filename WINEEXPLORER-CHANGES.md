@@ -68,3 +68,14 @@ every other Uno assembly is the unchanged 7.0.65 package.
      last item when the removed one was last), keeping its focus state: one `LostFocus` and one `GotFocus`, as on
      Windows. `RecoverFocus` acts only on a focused element, so it has nothing to do. When the item now at that
      index has no container, or no item is left, Uno's behaviour is unchanged.
+   - With keyboard focus, once the panel has laid the items out again, the new container is brought into view
+     with the focus padding of item 7 (the focus moved before the layout, so the focus change saw the container
+     where it was).
+7. Focus padding (`src/Uno.UI/UI/Xaml/Internal/InputManager.cs`).
+   - Before: an element that got the keyboard focus was brought into view exactly at its bounds.
+   - Now, as WinUI's `CBringIntoViewHandler::GetFocusedElementBoundingRectForPadding`: on each side the larger of
+     20 px and the part of the focus visual outside the element, where the element and that padding still fit in
+     the innermost scroller that scrolls in that direction. The visible-bounds adjustment (overscan, input pane) is
+     left out.
+   - A list's arrow keys (`ListViewBase`) still align the row with the viewport edge and move the focus without the
+     padding, which is what Windows 10 shows (Down from row 0, the list at its end: the list goes to 40 px, not 20).

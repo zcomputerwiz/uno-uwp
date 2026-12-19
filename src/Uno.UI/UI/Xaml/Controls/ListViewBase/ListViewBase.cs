@@ -1,5 +1,6 @@
 // Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focus leaves a removed
-// item's container before it is cleaned up. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+// item's container before it is cleaned up and is then brought into view; the arrow keys move the focus without the
+// focus padding. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -178,7 +179,17 @@ namespace Microsoft.UI.Xaml.Controls
 			{
 				AnimationDesired = false
 			});
-			newContainer?.Focus(FocusState.Keyboard);
+			// WINEEXPLORER CHANGE: the row is in view already; the focus change does not scroll again with the focus
+			// padding (Windows 10: Down aligns the row with the viewport edge, BXAML-33)
+			Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding = true;
+			try
+			{
+				newContainer?.Focus(FocusState.Keyboard);
+			}
+			finally
+			{
+				Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding = false;
+			}
 			return true;
 
 			void ExtendedSelectionCase()
@@ -1070,6 +1081,43 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			container.FocusSelfOrChild(focusState, false, out _, FocusNavigationDirection.None, Uno.UI.Xaml.Input.InputActivationBehavior.NoActivate);
+
+			// WINEEXPLORER CHANGE (BXAML-34): the focus moved before the panel laid the items out again, so the focus
+			// change brought the container into view where it was. Once the layout has placed it at its index, bring it
+			// into view again with the focus padding, as a keyboard focus change does (Windows 10: row 2 deleted at
+			// 100 px, the new row 2 at 80 px, the list goes to 60).
+			if (focusState == FocusState.Keyboard)
+			{
+				void OnLayoutUpdated(object sender, object args)
+				{
+					LayoutUpdated -= OnLayoutUpdated;
+					if (XamlRoot is { } root
+						&& FocusManager.GetFocusedElement(root) is UIElement now
+						&& IsWithin(now, container))
+					{
+						now.StartBringIntoView(new BringIntoViewOptions
+						{
+							AnimationDesired = false,
+							TargetRect = Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(now),
+						});
+					}
+				}
+
+				LayoutUpdated += OnLayoutUpdated;
+			}
+
+			static bool IsWithin(DependencyObject element, DependencyObject ancestor)
+			{
+				for (var current = element; current is not null; current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+				{
+					if (current == ancestor)
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
 		}
 
 		private void CleanUpContainers(ICollection<DependencyObject> containersToCleanup)
