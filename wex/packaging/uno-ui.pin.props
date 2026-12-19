@@ -1,0 +1,15 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright 2026 WineExplorer contributors
+The modified Uno.UI.dll XamlShim ships in place of the Uno.WinUI package's (build-uno-ui.ps1, WINEEXPLORER-CHANGES.md
+on the branch): the commit it is built from, the package version and release commit it is based on, and the SHA-256
+of the cached build. Imported by XamlShim.csproj.
+-->
+<Project>
+  <PropertyGroup>
+    <WexUnoUiVersion>7.0.65</WexUnoUiVersion>
+    <WexUnoUiBase>30034eefe42ecf5f3e3fff7d49a05340aaa0152e</WexUnoUiBase>
+    <WexUnoUiCommit>b5b7964c0d8dab9b1507b7dbea322f785b88ffa5</WexUnoUiCommit>
+    <WexUnoUiSha256>4aa5a772a4428992162bece066f7c793b06ee91b7128553a2d28cf9863a1b92a</WexUnoUiSha256>
+  </PropertyGroup>
+</Project>

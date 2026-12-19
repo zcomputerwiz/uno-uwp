@@ -10,7 +10,9 @@
 #   SHA256SUMS, notes.md          hashes, and the release description (NOTES_FILE, if given, then sizes and hashes)
 # usage: build-release.ps1 -Version 0.2.0 -OutDir DIR [-Commit SHA] [-NotesFile FILE] [-WinMd PATH] [-IcuSourceZip FILE]
 # Used by .github/workflows/wex-xamlshim-release.yml; runs the same on a developer's machine (Windows, .NET 10 SDK,
-# Windows SDK 10.0.26100, Visual Studio 2022 C++ build tools for ICU, Python 3).
+# Windows SDK 10.0.26100, Visual Studio 2022 C++ build tools for ICU, Python 3). Needs the modified Uno.UI.dll of
+# uno-ui.pin.props in the cache (build-uno-ui.ps1; WexUnoUiCache or WEX_UNO_UI_CACHE names it); fails without it,
+# and if a build ships another Uno.UI.dll.
 param(
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$OutDir,
@@ -40,12 +42,17 @@ $icu = Join-Path $work 'icu-x86'
 if ($IcuSourceZip) { & (Join-Path $PSScriptRoot 'build-icu.ps1') -OutDir $icu -SourceZip $IcuSourceZip }
 else { & (Join-Path $PSScriptRoot 'build-icu.ps1') -OutDir $icu }
 $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
+# the modified Uno.UI.dll (build-uno-ui.ps1): XamlShim.csproj takes it from the cache and checks it against the pin
+$unoUi = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'uno-ui.pin.props'))).Project.PropertyGroup
+$unoUiLine = "Uno.UI.dll is modified: Uno Platform $($unoUi.WexUnoUiVersion) with WineExplorer's changes, built from https://github.com/zcomputerwiz/uno-uwp commit $($unoUi.WexUnoUiCommit) (WINEEXPLORER-CHANGES.md there lists them); the other Uno assemblies are the Uno.WinUI $($unoUi.WexUnoUiVersion) package's."
 $notice = Join-Path $OutDir 'NOTICE.txt'
 foreach ($rid in $rids) {
     $dir = Join-Path $work "$rid\XamlShim"   # zipdir.py names the entries after this directory: XamlShim/...
     dotnet publish (Join-Path $wex 'XamlShim') -c Release -f net10.0-desktop -r $rid --self-contained -o $dir -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish $rid failed" }
     Get-ChildItem $dir -Recurse -Filter *.pdb | Remove-Item
+    $shipped = (Get-FileHash (Join-Path $dir 'Uno.UI.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($shipped -ne $unoUi.WexUnoUiSha256) { throw "the $rid build ships Uno.UI.dll $shipped, not the pinned modified one $($unoUi.WexUnoUiSha256)" }
     # uno.icu-win has win-x64 and win-arm64 libraries only
     if ($rid -eq 'win-x86') { Copy-Item (Join-Path $icu 'icuuc77.dll'), (Join-Path $icu 'icudt77.dll') $dir }
     # NOTICE.txt from the packages of this build (the same packages for both; written once, from the first restore)
@@ -85,7 +92,8 @@ foreach ($rid in $rids) {
         "XamlShim $Version ($rid): Windows.UI.Xaml on the Uno Platform, for $bits UWP applications on Wine (WineExplorer).",
         '',
         "Source: https://github.com/zcomputerwiz/uno-uwp, commit $Commit, folder wex/",
-        'Licence: Apache License 2.0 (LICENSE.txt); third-party software and its licences: NOTICE.txt.'
+        'Licence: Apache License 2.0 (LICENSE.txt); third-party software and its licences: NOTICE.txt.',
+        $unoUiLine
     ) + @($icuLine | Where-Object { $_ }) + @(
         '',
         "Wine's windows.ui.xaml.dll loads this directory when HKLM\Software\Wine\Xaml ComponentPath, in $view, names it,",
@@ -117,6 +125,8 @@ Write-Text (Join-Path $OutDir 'notes.md') ((@(
     '',
     "Source: folder ``wex/`` at commit $Commit. The win-x86 archive carries ICU 77.1 built from the official source",
     'release (`wex/packaging/build-icu.ps1`), as uno.icu builds its win-x64 libraries.',
+    '',
+    $unoUiLine,
     '',
     'Licence: Apache License 2.0 (`LICENSE.txt`); third-party software and its licences, including the .NET runtime,',
     'SkiaSharp, HarfBuzz and ICU: `NOTICE.txt`. WineExplorer setup shows `TERMS.txt` before it downloads the component.',

@@ -27,8 +27,23 @@ Build (Windows, .NET 10 SDK, Windows SDK 10.0.26100):
 For 32-bit applications publish `-r win-x86` as well and add ICU 77.1 for x86 (`packaging/build-icu.ps1 -OutDir
 <component directory>`, needs the Visual Studio 2022 C++ tools): uno.icu-win has only win-x64 and win-arm64 libraries.
 
-For now the projects build against the released `Uno.Sdk` (`XamlShim/global.json`); changes to Uno itself, when
-needed, go to `../src` and the projects then build against it.
+The projects build against the released `Uno.Sdk` (`XamlShim/global.json`), with one exception: `Uno.UI.dll` is
+modified. Its changes are on this repository's branch `wex/uno-ui-7.0.65`: Uno's release commit for 7.0.65 plus the
+changes listed in `WINEEXPLORER-CHANGES.md` there (the focused list item is held instead of recycled, several items
+per line, `WrapGridLayout` for the virtualizing GridView panel `XamlShim/WrapGridPanel.cs`,
+`InternalsVisibleTo("XamlShim")`).
+- **Built once per pin:** `packaging/build-uno-ui.ps1` builds it (AnyCPU, one dll for both architectures) and puts it
+  in a cache, `CACHE\COMMIT\Uno.UI.dll`.
+- **Pinned:** `packaging/uno-ui.pin.props` holds the commit, the Uno version and the dll's SHA-256.
+- **Cache location:** `WexUnoUiCache`, else `WEX_UNO_UI_CACHE`, else `D:\WSL\wex-iso\component-cache\uno-ui`, the
+  host's frozen component cache.
+- **The build:** `XamlShim.csproj` (target `WexUnoUi`) compiles and publishes with the cached dll in place of the
+  package's. It fails if the dll is missing, if its hash differs from the pin, or if the build resolves a Uno.UI package
+  other than the pinned version.
+- **Releases:** `build-release.ps1` checks the shipped dll again, and states in each zip's README and in the release
+  notes that it is modified, with the commit.
+- **A new Uno version:** rebase the changes on that version's release commit into a new branch, build it, and update
+  the pin.
 
 Self-test: `XamlShim.exe --selftest FILE` checks shim rules through the native vtables an application calls (on
 Windows and under Wine; one line per check, exit code = failures): the mutable-setter rule below, and that the

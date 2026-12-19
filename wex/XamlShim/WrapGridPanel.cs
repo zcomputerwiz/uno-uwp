@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 WineExplorer contributors
 //
-// Layout rules ported from microsoft-ui-xaml (dxaml/xcp/components/moco/lib/WrappingLayoutStrategyImpl.cpp):
+// Arrow-key rules ported from microsoft-ui-xaml (dxaml/xcp/components/moco/lib/WrappingLayoutStrategyImpl.cpp):
 // Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 //
 // ItemsWrapGrid, which Uno has as an empty class: its items get no size and no place, and a GridView shows nothing
-// (BXAML-23). This one lays them out as Windows does, without virtualization and without group headers:
-//  - every item has the same cell: ItemWidth and ItemHeight where set, the rest from the first item, measured with the
-//    room across the lines (less GroupPadding) and no limit along them;
-//  - Orientation is the direction items are stacked in a line: Horizontal fills a row, then the next row below;
-//  - items per line: the room across divided by the cell, at least 1, at most MaximumRowsOrColumns when that is set;
-//  - the desired size is that of the lines used, with GroupPadding around them;
+// (BXAML-23). This one lays them out as Windows does, without group headers:
+//  - the layout is WrapGridLayout in the modified Uno.UI.dll (packaging/build-uno-ui.ps1, branch wex/uno-ui-7.0.65):
+//    one cell for all items, items per line from the room across, rows for Orientation Horizontal (its header has
+//    the rules). It is a VirtualizingPanelLayout (BXAML-29): only the lines in and near the viewport have containers,
+//    and the focused container is kept while it is out of view, as WinUI does;
 //  - arrow keys (GetTargetIndexFromNavigationAction): along a line the next or previous item, held at the first and
 //    the last; across the lines the item a line further, or none at the first and the last line. Uno moves the focus
 //    and the selection (ListViewBase.TryMoveKeyboardFocusAndSelection); left to it, it would take this panel's lines
@@ -27,16 +26,66 @@ using Windows.System;
 
 namespace XamlShim.Abi;
 
-public sealed class WrapGridPanel : ItemsWrapGrid
+public sealed class WrapGridPanel : ItemsWrapGrid, IVirtualizingPanel
 {
-    Size cell = new(1, 1);
-    int lines = 1;
+    readonly WrapGridLayout layout;
 
     public WrapGridPanel()
     {
+        layout = new WrapGridLayout(this);
+        layout.Initialize(this);
         foreach (var property in new[] { OrientationProperty, ItemWidthProperty, ItemHeightProperty, MaximumRowsOrColumnsProperty, GroupPaddingProperty })
-            RegisterPropertyChangedCallback(property, (o, _) => ((UIElement)o).InvalidateMeasure());
+            RegisterPropertyChangedCallback(property, (o, _) => ((WrapGridPanel)o).Relayout());
         KeyDown += OnKeyDown;
+    }
+
+    VirtualizingPanelLayout IVirtualizingPanel.GetLayouter() => layout;
+
+    /* a new cell and new lines: the containers are made again */
+    void Relayout()
+    {
+        layout.ForgetCell();
+        settled = false;
+        layout.Refresh();
+        InvalidateMeasure();
+    }
+
+    /* the cell is taken from the first item, but a container's first measure may come before its template's content
+       (a GridViewItem's minimum, 44x44): until a measure ran with all containers loaded, the cell is taken again in
+       each measure, and a measure follows the first container's Loaded. Then it stays (as Windows' cell does), so
+       containers made after a large scroll cannot change it and the lines under the offset */
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!settled)
+            layout.ForgetCell();
+        var desired = layout.MeasureOverride(availableSize);
+        Ccw.Trace($"wrap grid measure {availableSize}: desired {desired}, cell {layout.Cell}, {layout.PerLine} per line, {Children.Count} children, settled {settled}");
+        if (!settled && Children.Count > 0)
+        {
+            if (Children.OfType<FrameworkElement>().FirstOrDefault(c => !c.IsLoaded) is not { } pending)
+                settled = true;
+            else if (!waiting)
+            {
+                waiting = true;
+                void Loaded(object sender, RoutedEventArgs e)
+                {
+                    pending.Loaded -= Loaded;
+                    waiting = false;
+                    InvalidateMeasure();
+                }
+                pending.Loaded += Loaded;
+            }
+        }
+        return desired;
+    }
+    bool settled, waiting;
+
+    /* the lines from the start across, in all the room given, as Windows' panel: the layout's own size (the lines'
+       breadth) would be centred in it */
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        layout.ArrangeOverride(finalSize);
+        return finalSize;
     }
 
     /* Uno's internal members the arrow keys need; Missing names those not found as expected (a self-test checks it) */
@@ -56,13 +105,15 @@ public sealed class WrapGridPanel : ItemsWrapGrid
     static bool told;
 
     /* the index an arrow key leads to from index, or -1 */
-    public int Target(VirtualKey key, int index, int count)
+    public int Target(VirtualKey key, int index, int count) => Target(key, index, count, layout.PerLine, Rows);
+
+    internal static int Target(VirtualKey key, int index, int count, int perLine, bool rows)
     {
         if (key is not (VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down) || index < 0 || index >= count) return -1;
         int step = key is VirtualKey.Left or VirtualKey.Up ? -1 : 1;
-        bool alongLine = Rows ? key is VirtualKey.Left or VirtualKey.Right : key is VirtualKey.Up or VirtualKey.Down;
+        bool alongLine = rows ? key is VirtualKey.Left or VirtualKey.Right : key is VirtualKey.Up or VirtualKey.Down;
         if (alongLine) return Math.Clamp(index + step, 0, count - 1);
-        int next = index + step * lines;
+        int next = index + step * perLine;
         return next >= 0 && next < count ? next : index;
     }
 
@@ -86,68 +137,20 @@ public sealed class WrapGridPanel : ItemsWrapGrid
         move.Invoke(owner, [target - index, modifiers?.GetValue(e) is VirtualKeyModifiers m ? m : VirtualKeyModifiers.None]);
     }
 
-    static bool IsSet(double value) => !double.IsNaN(value) && value > 0;
-
-    /* across: the direction items are stacked in a line; along: the direction the lines follow each other */
+    /* rows: items stacked left to right, the lines below each other; along: the direction the lines follow each other */
     bool Rows => Orientation == Orientation.Horizontal;
-    double Across(Size s) => Rows ? s.Width : s.Height;
     double Along(Size s) => Rows ? s.Height : s.Width;
-    Size Make(double across, double along) => Rows ? new(across, along) : new(along, across);
-    (double Start, double End) PaddingAcross => Rows ? (GroupPadding.Left, GroupPadding.Right) : (GroupPadding.Top, GroupPadding.Bottom);
-    (double Start, double End) PaddingAlong => Rows ? (GroupPadding.Top, GroupPadding.Bottom) : (GroupPadding.Left, GroupPadding.Right);
 
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        var children = Children;
-        var (acrossStart, acrossEnd) = PaddingAcross;
-        var (alongStart, alongEnd) = PaddingAlong;
-        double room = Math.Max(0, Across(availableSize) - acrossStart - acrossEnd);
-        if (children.Count == 0)
-        {
-            lines = 1;
-            return new(0, 0);
-        }
-
-        double width = ItemWidth, height = ItemHeight;
-        var first = Make(room, double.PositiveInfinity);
-        if (IsSet(width)) first.Width = width;
-        if (IsSet(height)) first.Height = height;
-        children[0].Measure(first);
-        var desired = children[0].DesiredSize;
-        cell = new(IsSet(width) ? width : Math.Max(1, desired.Width), IsSet(height) ? height : Math.Max(1, desired.Height));
-        for (int i = 1; i < children.Count; i++) children[i].Measure(cell);
-
-        /* in floating point, as the room may be infinite; then cut to a whole number */
-        double fit = Math.Max(1.0, room / Across(cell));
-        if (!(fit >= 1)) fit = 1;
-        if (MaximumRowsOrColumns > 0) fit = Math.Min(fit, MaximumRowsOrColumns);
-        lines = (int)Math.Min(50000.0, fit);
-
-        int count = children.Count, along = (count + lines - 1) / lines;
-        return Make(acrossStart + Math.Min(lines, count) * Across(cell) + acrossEnd, alongStart + along * Along(cell) + alongEnd);
-    }
-
-    protected override Size ArrangeOverride(Size finalSize)
-    {
-        var (acrossStart, _) = PaddingAcross;
-        var (alongStart, _) = PaddingAlong;
-        var children = Children;
-        for (int i = 0; i < children.Count; i++)
-        {
-            var at = Make(acrossStart + i % lines * Across(cell), alongStart + i / lines * Along(cell));
-            children[i].Arrange(new Rect(at.Width, at.Height, cell.Width, cell.Height));
-        }
-        return finalSize;
-    }
-
-    /* Uno's are stubs that throw; with every item made and one cell, the items in the scroll viewer's viewport follow from
-       its offset: an application reads them for its scroll position and to load more items */
+    /* Uno's are stubs that throw; with one cell, the items in the scroll viewer's viewport follow from its offset: an
+       application reads them for its scroll position and to load more items */
     public new int FirstVisibleIndex => Visible().First;
     public new int LastVisibleIndex => Visible().Last;
 
+    int Count => ItemsControl.GetItemsOwner(this)?.Items.Count ?? Children.Count;
+
     (int First, int Last) Visible()
     {
-        if (Children.Count == 0) return (-1, -1);
+        if (Count == 0) return (-1, -1);
         DependencyObject? up = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(this);
         while (up != null && up is not ScrollViewer) up = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(up);
         if (up is ScrollViewer scroller)
@@ -164,13 +167,13 @@ public sealed class WrapGridPanel : ItemsWrapGrid
     }
 
     /* the first and the last item at least partly between start and end along the lines, in the panel's coordinates */
-    internal (int First, int Last) VisibleRange(double start, double end)
+    internal (int First, int Last) VisibleRange(double start, double end) => VisibleRange(start, end, Count, layout.PerLine, Along(layout.Cell));
+
+    internal static (int First, int Last) VisibleRange(double start, double end, int count, int lines, double size)
     {
-        int count = Children.Count, used = (count + lines - 1) / lines;
-        if (count == 0 || double.IsNaN(start) || double.IsNaN(end) || !(end > start)) return (-1, -1);
-        var (alongStart, _) = PaddingAlong;
-        double size = Along(cell);
-        double firstLine = Math.Clamp(Math.Floor((start - alongStart) / size), 0, used), lastLine = Math.Clamp(Math.Ceiling((end - alongStart) / size) - 1, -1, used - 1);
+        int used = (count + lines - 1) / lines;
+        if (count == 0 || double.IsNaN(start) || double.IsNaN(end) || !(end > start) || !(size > 0)) return (-1, -1);
+        double firstLine = Math.Clamp(Math.Floor(start / size), 0, used), lastLine = Math.Clamp(Math.Ceiling(end / size) - 1, -1, used - 1);
         if (firstLine > lastLine) return (-1, -1);
         return ((int)firstLine * lines, Math.Min(count - 1, ((int)lastLine + 1) * lines - 1));
     }

@@ -30,4 +30,46 @@ self-contained; the native proxy (xamlshim.dll) starts it with hostfxr and calls
     <!-- Selawik (OFL-1.1): UWP's default font, Segoe UI, is Windows-only -->
     <Content Include="Assets\Fonts\*.ttf;Assets\Fonts\*.manifest;Assets\Fonts\Selawik-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- The modified Uno.UI.dll (packaging/build-uno-ui.ps1, uno-ui.pin.props) in place of the package's, for compiling
+       and in the output: from the cache (WexUnoUiCache, else WEX_UNO_UI_CACHE, else the host's component cache), only
+       with the pinned SHA-256 and only over the Uno.UI package version it was built from -->
+  <Import Project="..\packaging\uno-ui.pin.props" />
+  <PropertyGroup>
+    <WexUnoUiCache Condition="'$(WexUnoUiCache)' == ''">$(WEX_UNO_UI_CACHE)</WexUnoUiCache>
+    <WexUnoUiCache Condition="'$(WexUnoUiCache)' == ''">D:\WSL\wex-iso\component-cache\uno-ui</WexUnoUiCache>
+    <WexUnoUiDll>$(WexUnoUiCache)\$(WexUnoUiCommit)\Uno.UI.dll</WexUnoUiDll>
+  </PropertyGroup>
+  <Target Name="WexUnoUi" AfterTargets="ResolvePackageAssets">
+    <Error Condition="!Exists('$(WexUnoUiDll)')" Text="No modified Uno.UI.dll at $(WexUnoUiDll): build it with wex/packaging/build-uno-ui.ps1, or set WexUnoUiCache." />
+    <GetFileHash Files="$(WexUnoUiDll)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_WexUnoUiHash" />
+    </GetFileHash>
+    <Error Condition="'$(_WexUnoUiHash.ToLowerInvariant())' != '$(WexUnoUiSha256)'" Text="$(WexUnoUiDll) has SHA-256 $(_WexUnoUiHash.ToLowerInvariant()), the pin $(WexUnoUiSha256)." />
+    <ItemGroup>
+      <_WexUnoUiCompile Include="@(ResolvedCompileFileDefinitions)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
+      <_WexUnoUiRuntime Include="@(RuntimeCopyLocalItems)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
+      <_WexUnoUiWrongVersion Include="@(_WexUnoUiCompile);@(_WexUnoUiRuntime)" Condition="'%(NuGetPackageVersion)' != '$(WexUnoUiVersion)'" />
+    </ItemGroup>
+    <Error Condition="'@(_WexUnoUiCompile)' == '' or '@(_WexUnoUiRuntime)' == ''" Text="No Uno.UI.dll among the package assets to replace." />
+    <Error Condition="'@(_WexUnoUiWrongVersion)' != ''" Text="The modified Uno.UI.dll is built over Uno $(WexUnoUiVersion); this build resolves Uno.UI from @(_WexUnoUiWrongVersion->'%(NuGetPackageId) %(NuGetPackageVersion)')." />
+    <ItemGroup>
+      <ResolvedCompileFileDefinitions Remove="@(_WexUnoUiCompile)" />
+      <ResolvedCompileFileDefinitions Include="@(_WexUnoUiCompile->'$(WexUnoUiDll)')" />
+      <RuntimeCopyLocalItems Remove="@(_WexUnoUiRuntime)" />
+      <RuntimeCopyLocalItems Include="@(_WexUnoUiRuntime->'$(WexUnoUiDll)')" />
+    </ItemGroup>
+  </Target>
+  <!-- the references the compiler and the copy to the output take, resolved from the package's assets -->
+  <Target Name="WexUnoUiReferences" AfterTargets="ResolveAssemblyReferences" DependsOnTargets="WexUnoUi">
+    <ItemGroup>
+      <_WexUnoUiReference Include="@(ReferencePath)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
+      <ReferencePath Remove="@(_WexUnoUiReference)" />
+      <ReferencePath Include="@(_WexUnoUiReference->'$(WexUnoUiDll)')" />
+      <_WexUnoUiCopy Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
+      <ReferenceCopyLocalPaths Remove="@(_WexUnoUiCopy)" />
+      <ReferenceCopyLocalPaths Include="@(_WexUnoUiCopy->'$(WexUnoUiDll)')" />
+    </ItemGroup>
+    <Error Condition="'@(_WexUnoUiReference)' == ''" Text="No Uno.UI.dll among the resolved references to replace." />
+  </Target>
 </Project>
