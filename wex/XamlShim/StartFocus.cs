@@ -74,7 +74,7 @@ static class StartFocus
             }
             var was = lastDevice!.GetValue(input)?.ToString();
             if (was == "None") lastDevice.SetValue(input, Enum.Parse(lastDevice.PropertyType, "Keyboard"));
-            Ccw.Log($"focus at start: last input device {was}{(was == "None" ? ", now Keyboard" : "")}");
+            Ccw.Trace($"focus at start: last input device {was}{(was == "None" ? ", now Keyboard" : "")}");
         }
         catch (Exception e) { Ccw.Log($"focus at start: last input device not set: {e.GetType().Name} {e.Message}"); }
     }
@@ -97,7 +97,7 @@ static class StartFocus
     public static void After(Window window)
     {
         if (done) return;
-        Ccw.Log($"focus at start: Window.Activate, CoreWindow activated before {active}, in front {FrameworkView.CoreHwnd != IntPtr.Zero && GetForegroundWindow() == FrameworkView.CoreHwnd}");
+        Ccw.Trace($"focus at start: Window.Activate, CoreWindow activated before {active}, in front {FrameworkView.CoreHwnd != IntPtr.Zero && GetForegroundWindow() == FrameworkView.CoreHwnd}");
         if (active || (FrameworkView.CoreHwnd != IntPtr.Zero && GetForegroundWindow() == FrameworkView.CoreHwnd)) { Start(window, 2); return; }
         waiting = window;
         void Activated(object sender, WindowActivatedEventArgs e)
@@ -113,8 +113,8 @@ static class StartFocus
        Window.Activate takes one more turn) and after a Page's own focus */
     static void Start(Window window, int turns)
     {
-        if (done || window.Content is not FrameworkElement content) { Ccw.Log($"focus at start: not started (done {done}, content {window.Content?.GetType().Name ?? "none"})"); return; }
-        Ccw.Log($"focus at start: started, {turns} turns, content loaded {content.IsLoaded}");
+        if (done || window.Content is not FrameworkElement content) { Ccw.Trace($"focus at start: not started (done {done}, content {window.Content?.GetType().Name ?? "none"})"); return; }
+        Ccw.Trace($"focus at start: started, {turns} turns, content loaded {content.IsLoaded}");
         done = true;
         waiting = null;
         KeyboardFirst(window, content);
@@ -136,7 +136,7 @@ static class StartFocus
         {
             if (content.XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is { } had)
             {
-                Ccw.Log($"focus at start: not given (root {content.XamlRoot != null}, focused already {(content.XamlRoot == null ? "-" : FocusManager.GetFocusedElement(content.XamlRoot)?.GetType().Name)}, last input device {LastDevice(content)})");
+                Ccw.Trace($"focus at start: not given (root {content.XamlRoot != null}, focused already {(content.XamlRoot == null ? "-" : FocusManager.GetFocusedElement(content.XamlRoot)?.GetType().Name)}, last input device {LastDevice(content)})");
                 return false;
             }
             if (Missing.Length != 0)
@@ -150,7 +150,7 @@ static class StartFocus
             if (manager == null || observer!.GetValue(manager) is not { } focusObserver) return false;
             process!.Invoke(focusObserver, [new XamlSourceFocusNavigationRequest(XamlSourceFocusNavigationReason.First)]);
             var now = FocusManager.GetFocusedElement(root);
-            Ccw.Log($"focus at start: {now?.GetType().Name ?? "none"}");
+            Ccw.Trace($"focus at start: {now?.GetType().Name ?? "none"}");
             return now != null;
         }
         catch (Exception e)

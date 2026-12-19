@@ -253,16 +253,37 @@ sealed unsafe class DialogOperation : ShimObject
     static int Cancel(IntPtr block)
     {
         var self = Self(block);
-        Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult>? uno;
         lock (self)
         {
             if (self.status != Started || self.uno is null) return 0;
             self.canceling = true;
-            uno = self.uno;
-            Canceling = self.dialog;
         }
-        try { uno.Cancel(); } catch (Exception e) { Ccw.Log($"dialog cancel: {e.Message}"); }
+        /* any thread may cancel (a C++/WinRT application from a thread pool task); the dialog's thread does it, where Uno's
+           cancellation callback runs Hide and so Closing */
+        if (self.queue is { HasThreadAccess: false } queue)
+        {
+            if (!queue.TryEnqueue(self.CancelHere)) Ccw.Log("dialog cancel: the dialog's thread takes no work");
+        }
+        else self.CancelHere();
         return 0;
+    }
+
+    /* on the dialog's thread. Uno's registration (useSynchronizationContext) runs inline there, so Hide and Closing happen
+       inside uno.Cancel(); Canceling is cleared after it (and by Shut as well), so that no later Closing is held back */
+    void CancelHere()
+    {
+        Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult>? operation;
+        Mux.Controls.ContentDialog? shown;
+        lock (this)
+        {
+            if (status != Started || uno is null) return;
+            operation = uno;
+            shown = dialog;
+        }
+        Canceling = shown;
+        try { operation.Cancel(); }
+        catch (Exception e) { Ccw.Log($"dialog cancel: {e.Message}"); }
+        finally { if (Canceling == shown) Canceling = null; }
     }
     /* the handler is let go; not while started */
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

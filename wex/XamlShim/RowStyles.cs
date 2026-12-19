@@ -62,6 +62,7 @@ static class PressAnimations
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UIElement, Press> pressed = new();
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> watching = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, WeakReference<UIElement>> current = new();
     const double MaxScale = 0.97;
 
     public static void Run(Control control, FrameworkElement templateRoot, VisualState? state)
@@ -94,16 +95,19 @@ static class PressAnimations
         target.RenderTransform = press.Scale;
         Scale(target, press.Scale, 1.0);
         /* the class handler sets the state before the press reaches handlers; this one, after it, has the position */
+        /* the target of this press: a template applied again has another one */
+        current.AddOrUpdate(control, new WeakReference<UIElement>(target));
         if (!watching.TryGetValue(control, out _))
         {
             watching.Add(control, true);
-            control.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+            control.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((sender, e) =>
             {
-                if (pressed.TryGetValue(target, out var p) && target.RenderTransform == p.Scale && target.ActualSize is { X: > 0, Y: > 0 } size)
+                if (sender is Control c && current.TryGetValue(c, out var weak) && weak.TryGetTarget(out var now) &&
+                    pressed.TryGetValue(now, out var p) && now.RenderTransform == p.Scale && now.ActualSize is { X: > 0, Y: > 0 } size)
                 {
-                    var at = e.GetCurrentPoint(target).Position;
+                    var at = e.GetCurrentPoint(now).Position;
                     double x = Math.Clamp(at.X / size.X, 0, 1), y = Math.Clamp(at.Y / size.Y, 0, 1);
-                    Scale(target, p.Scale, 1 - (Math.Abs(x - 0.5) + Math.Abs(y - 0.5)));
+                    Scale(now, p.Scale, 1 - (Math.Abs(x - 0.5) + Math.Abs(y - 0.5)));
                 }
             }), true);
         }

@@ -48,7 +48,9 @@ static class FocusRect
         (FrameworkElement.FocusVisualSecondaryBrushProperty, true, Border.BorderBrushProperty),
         (FrameworkElement.FocusVisualSecondaryThicknessProperty, true, Border.BorderThicknessProperty),
     ];
+    /* the focus target whose changes re-apply them, and the visual's values set over its bindings */
     static readonly List<(DependencyObject, DependencyProperty, long)> watched = [];
+    static readonly List<(Border Border, DependencyProperty Property, DependencyProperty Source, Control Visual)> overridden = [];
 
     static bool hooked, told;
 
@@ -59,10 +61,41 @@ static class FocusRect
         if (Missing.Length != 0) { Ccw.Log($"focus rectangle: not kept up to date, missing {Missing}"); return; }
         FocusManager.GotFocus += (_, e) =>
         {
+            Reset();
             if (e.NewFocusedElement is not UIElement element) return;
             /* after the handlers: the same element's branch raises GotFocus before it updates FocusState */
             element.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Refresh(element));
         };
+        /* focus that goes nowhere: no element's values stay on the visual, no old target keeps calling */
+        FocusManager.LostFocus += (_, _) => Reset();
+    }
+
+    /* the visual back on Uno's bindings (the focused element's own values), the old target's callbacks off */
+    static void Reset()
+    {
+        try
+        {
+            foreach (var (o, p, token) in watched) o.UnregisterPropertyChangedCallback(p, token);
+            watched.Clear();
+            foreach (var (border, property, source, visual) in overridden)
+                border.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
+                {
+                    Path = new PropertyPath("FocusedElement." + source switch
+                    {
+                        _ when source == FrameworkElement.FocusVisualPrimaryBrushProperty => "FocusVisualPrimaryBrush",
+                        _ when source == FrameworkElement.FocusVisualPrimaryThicknessProperty => "FocusVisualPrimaryThickness",
+                        _ when source == FrameworkElement.FocusVisualSecondaryBrushProperty => "FocusVisualSecondaryBrush",
+                        _ => "FocusVisualSecondaryThickness",
+                    }),
+                    Source = visual,
+                });
+            overridden.Clear();
+        }
+        catch (Exception e)
+        {
+            if (!told) Ccw.Log($"focus rectangle: not reset: {e.GetType().Name} {e.Message}");
+            told = true;
+        }
     }
 
     static void Refresh(UIElement element)
@@ -85,24 +118,25 @@ static class FocusRect
 
     static void Properties(UIElement element, Control? visual)
     {
-        foreach (var (o, p, token) in watched) o.UnregisterPropertyChangedCallback(p, token);
-        watched.Clear();
+        Reset();
         if (visual == null || element is not FrameworkElement focused) return;
+        /* without a focus target Uno's bindings give the focused element's values, which is WinUI's rule then */
+        var target = element is Control control && targetOf!.GetValue(control) is FrameworkElement t && t != element ? t : null;
+        if (target == null) return;
         if (visual.Template == null || VisualTreeHelper.GetChildrenCount(visual) == 0) visual.ApplyTemplate();
         if (VisualTreeHelper.GetChildrenCount(visual) == 0 || VisualTreeHelper.GetChild(visual, 0) is not Border outer || outer.Child is not Border inner) return;
-        var target = element is Control control && targetOf!.GetValue(control) is FrameworkElement t && t != element ? t : null;
         void Apply()
         {
             foreach (var (source, isInner, property) in parts)
             {
-                var from = target != null && (bool)isSet!.Invoke(null, [target, source])! ? target : focused;
+                var from = (bool)isSet!.Invoke(null, [target, source])! ? target : focused;
                 (isInner ? inner : outer).SetValue(property, from.GetValue(source));
             }
         }
         Apply();
+        foreach (var (source, isInner, property) in parts) overridden.Add((isInner ? inner : outer, property, source, visual));
         /* a state of the template that changes them while the element keeps the focus (selected by Space) */
-        if (target != null)
-            foreach (var (source, _, _) in parts)
-                watched.Add((target, source, target.RegisterPropertyChangedCallback(source, (_, _) => Apply())));
+        foreach (var (source, _, _) in parts)
+            watched.Add((target, source, target.RegisterPropertyChangedCallback(source, (_, _) => Apply())));
     }
 }
