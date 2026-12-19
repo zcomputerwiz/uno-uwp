@@ -1,5 +1,6 @@
 ﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused item container is
-// held instead of recycled. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+// held instead of recycled; a removed container that just lost the focus stays in the panel until its LostFocus.
+// Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 #nullable enable
 
 using System;
@@ -67,6 +68,17 @@ namespace Microsoft.UI.Xaml.Controls
 		/// The focused container kept out of the materialized lines, if any; the layout arranges it off screen.
 		/// </summary>
 		internal FrameworkElement? HeldContainer => _held;
+
+		// WINEEXPLORER CHANGE (BXAML-36): containers whose item is being removed and that lost the focus just before;
+		// their LostFocus is still to be raised (see RecycleViewForItem)
+		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> s_lostFocusPending = new();
+		private static readonly object s_pending = new();
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-36): <paramref name="container"/>, whose item is being removed, lost the focus; its
+		/// LostFocus is raised later from the dispatcher, so when it is recycled it stays a child of the panel until then.
+		/// </summary>
+		internal static void KeepForLostFocus(FrameworkElement container) => s_lostFocusPending.AddOrUpdate(container, s_pending);
 
 		private ItemsControl? ItemsControl => _owner.ItemsControl;
 
@@ -237,7 +249,26 @@ namespace Microsoft.UI.Xaml.Controls
 
 					if (container.Parent is Panel parent)
 					{
-						parent.Children.Remove(container);
+						if (clearContainer && s_lostFocusPending.TryGetValue(container, out _))
+						{
+							// WINEEXPLORER CHANGE (BXAML-36): the focus left this container just before its item was removed,
+							// and Uno raises LostFocus from the dispatcher (normal priority): keep the container a child of the
+							// panel, hidden and without an item, until that has run, so the event reaches the list as on
+							// Windows. Taken out after it unless the panel has used it again meanwhile.
+							s_lostFocusPending.Remove(container);
+							container.Visibility = Visibility.Collapsed;
+							_ = global::Windows.UI.Core.CoreDispatcher.Main.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Low, () =>
+							{
+								if (container.Parent == parent && cache.Contains(container))
+								{
+									parent.Children.Remove(container);
+								}
+							});
+						}
+						else
+						{
+							parent.Children.Remove(container);
+						}
 					}
 				}
 				else

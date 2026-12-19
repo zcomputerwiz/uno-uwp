@@ -1050,18 +1050,18 @@ namespace Microsoft.UI.Xaml.Controls
 				return;
 			}
 
-			var inRemoved = false;
+			FrameworkElement? removedFocused = null;
 			for (var element = focused; element is not null && element != this; element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
 			{
 				if (removedContainers.Contains(element))
 				{
-					inRemoved = true;
+					removedFocused = element as FrameworkElement;
 					break;
 				}
 			}
 
 			var count = NumberOfItems;
-			if (!inRemoved || count == 0)
+			if (removedFocused is null || count == 0)
 			{
 				return;
 			}
@@ -1081,6 +1081,13 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			container.FocusSelfOrChild(focusState, false, out _, FocusNavigationDirection.None, Uno.UI.Xaml.Input.InputActivationBehavior.NoActivate);
+
+			// WINEEXPLORER CHANGE (BXAML-36): the removed container's LostFocus comes later, from the dispatcher; the panel
+			// keeps the container until then, so that the event reaches the list
+			if (FocusManager.GetFocusedElement(xamlRoot) is DependencyObject nowFocused && IsWithin(nowFocused, container))
+			{
+				VirtualizingPanelGenerator.KeepForLostFocus(removedFocused);
+			}
 
 			// WINEEXPLORER CHANGE (BXAML-34): the focus moved before the panel laid the items out again, so the focus
 			// change brought the container into view where it was. Once the layout has placed it at its index, bring it
