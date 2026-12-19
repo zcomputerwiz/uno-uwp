@@ -262,6 +262,7 @@ public unsafe partial class UI_Xaml_Application_Factory
             {
                 CoreWindowHost.MatchDpiAwareness();
                 XamlShim.UnoHostApp.Launched = () => Launch(callback);
+                XamlShim.UnoLog.Hook();
                 var host = global::Uno.UI.Hosting.UnoPlatformHostBuilder.Create()
                     .App(() => new XamlShim.UnoHostApp())
                     .FontProvider(FamilyListFonts.Create())

@@ -262,7 +262,12 @@ sealed unsafe class DialogOperation : ShimObject
            cancellation callback runs Hide and so Closing */
         if (self.queue is { HasThreadAccess: false } queue)
         {
-            if (!queue.TryEnqueue(self.CancelHere)) Ccw.Log("dialog cancel: the dialog's thread takes no work");
+            if (!queue.TryEnqueue(self.CancelHere))
+            {
+                /* nothing canceled: a later close ends as it would have */
+                lock (self) self.canceling = false;
+                Ccw.Log("dialog cancel: the dialog's thread takes no work");
+            }
         }
         else self.CancelHere();
         return 0;

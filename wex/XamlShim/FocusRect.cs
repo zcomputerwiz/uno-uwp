@@ -52,6 +52,8 @@ static class FocusRect
     static readonly List<(DependencyObject, DependencyProperty, long)> watched = [];
     static readonly List<(Border Border, DependencyProperty Property, DependencyProperty Source, Control Visual)> overridden = [];
 
+    /* the element whose values the visual holds */
+    static UIElement? owner;
     static bool hooked, told;
 
     public static void Hook()
@@ -61,8 +63,9 @@ static class FocusRect
         if (Missing.Length != 0) { Ccw.Log($"focus rectangle: not kept up to date, missing {Missing}"); return; }
         FocusManager.GotFocus += (_, e) =>
         {
-            Reset();
-            if (e.NewFocusedElement is not UIElement element) return;
+            /* the element that keeps the focus keeps its values until Refresh sets them again: no frame with the bound ones */
+            if (e.NewFocusedElement is not UIElement element) { Reset(); return; }
+            if (!ReferenceEquals(element, owner)) Reset();
             /* after the handlers: the same element's branch raises GotFocus before it updates FocusState */
             element.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Refresh(element));
         };
@@ -90,6 +93,7 @@ static class FocusRect
                     Source = visual,
                 });
             overridden.Clear();
+            owner = null;
         }
         catch (Exception e)
         {
@@ -135,6 +139,7 @@ static class FocusRect
         }
         Apply();
         foreach (var (source, isInner, property) in parts) overridden.Add((isInner ? inner : outer, property, source, visual));
+        owner = element;
         /* a state of the template that changes them while the element keeps the focus (selected by Space) */
         foreach (var (source, _, _) in parts)
             watched.Add((target, source, target.RegisterPropertyChangedCallback(source, (_, _) => Apply())));

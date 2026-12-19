@@ -103,6 +103,7 @@ static unsafe class Islands
              * (CoreWindow programs) never comes here (startedByApplicationStart). */
             force.Invoke(null, null);
             XamlShim.UnoHostApp.Launched = Launched;
+            XamlShim.UnoLog.Hook();
             var host = UnoPlatformHostBuilder.Create()
                 .App(() => new XamlShim.UnoHostApp())
                 .FontProvider(FamilyListFonts.Create())
