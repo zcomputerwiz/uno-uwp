@@ -53,3 +53,12 @@ every other Uno assembly is the unchanged 7.0.65 package.
      from the item that had it.
    - Now the focused and last-focused indexes move with the insertion, removal or move, as `SelectedIndex` already
      did. The removal of the focused item itself leaves the index as it is.
+6. The focus leaves a removed item's container (`src/Uno.UI/UI/Xaml/Controls/ListViewBase/ListViewBase.cs`).
+   - Before: the container of a removed item that had the focus (or held it in a child) was cleaned up with the
+     focus, and three parts of Uno moved it: `Control.OnUnloaded` to the next focusable element, the new container's
+     `PrepareContainerForItemOverride` to the item at the index, and the Skia accessibility layer's `RecoverFocus`
+     (`Uno.UI.Runtime.dll`) to the removed container's next sibling, which the focus ended on.
+   - Now, before the container is cleaned up, the focus moves to the container of the item now at that index (the
+     last item when the removed one was last), keeping its focus state: one `LostFocus` and one `GotFocus`, as on
+     Windows. `RecoverFocus` acts only on a focused element, so it has nothing to do. When the item now at that
+     index has no container, or no item is left, Uno's behaviour is unchanged.

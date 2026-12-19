@@ -1,3 +1,5 @@
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focus leaves a removed
+// item's container before it is cleaned up. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -825,6 +827,7 @@ namespace Microsoft.UI.Xaml.Controls
 					var removedContainers = CaptureContainers(args.OldStartingIndex, args.OldItems.Count);
 					RemoveItems(args.OldStartingIndex, args.OldItems.Count, section);
 					RepairIndices();
+					MoveFocusOffRemovedContainers(removedContainers, args.OldStartingIndex, section); // WINEEXPLORER CHANGE
 					CleanUpContainers(removedContainers);
 
 					break;
@@ -1017,6 +1020,56 @@ namespace Microsoft.UI.Xaml.Controls
 				}
 			}
 			return containers;
+		}
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE: when the focus is in a container whose item was removed, it moves to the container of
+		/// the item now at that index (the last item when the removed one was last) before the removed container is
+		/// cleaned up, as on Windows: one LostFocus, one GotFocus. Otherwise the removed container unloads with the
+		/// focus and three parts of Uno each move it (Control.OnUnloaded to the next focusable element, the new
+		/// container's PrepareContainerForItemOverride, and the Skia accessibility layer's RecoverFocus to the next
+		/// sibling). When the item now at that index has no container (not materialized), nothing changes here.
+		/// </summary>
+		private void MoveFocusOffRemovedContainers(ICollection<DependencyObject> removedContainers, int oldStartingIndex, int section)
+		{
+			if (removedContainers.Count == 0
+				|| XamlRoot is not { } xamlRoot
+				|| FocusManager.GetFocusedElement(xamlRoot) is not DependencyObject focused)
+			{
+				return;
+			}
+
+			var inRemoved = false;
+			for (var element = focused; element is not null && element != this; element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
+			{
+				if (removedContainers.Contains(element))
+				{
+					inRemoved = true;
+					break;
+				}
+			}
+
+			var count = NumberOfItems;
+			if (!inRemoved || count == 0)
+			{
+				return;
+			}
+
+			var target = Math.Min(GetIndexFromIndexPath(Uno.UI.IndexPath.FromRowSection(oldStartingIndex, section)), count - 1);
+			var container = MaterializedContainers.FirstOrDefault(c =>
+				!removedContainers.Contains(c) && c.GetValue(ItemsControl.IndexForItemContainerProperty) is int index && index == target) as SelectorItem;
+			if (container is null)
+			{
+				return;
+			}
+
+			var focusState = (focused as UIElement)?.FocusState ?? FocusState.Programmatic;
+			if (focusState == FocusState.Unfocused)
+			{
+				focusState = FocusState.Programmatic;
+			}
+
+			container.FocusSelfOrChild(focusState, false, out _, FocusNavigationDirection.None, Uno.UI.Xaml.Input.InputActivationBehavior.NoActivate);
 		}
 
 		private void CleanUpContainers(ICollection<DependencyObject> containersToCleanup)
