@@ -902,6 +902,13 @@ namespace Microsoft.UI.Xaml.Controls
 				var currentIndex = (int)container.GetValue(ItemsControl.IndexForItemContainerProperty);
 				if (currentIndex is -1 && container is ContentControl ctrl)
 				{
+					// WINEEXPLORER CHANGE (BXAML-36, review N1): a removed container kept until its LostFocus has no item;
+					// its Content may still match an added item (bound, or a null item), so it gets no index
+					if (VirtualizingPanelGenerator.IsWaitingForLostFocus(container))
+					{
+						continue;
+					}
+
 					var offset = addedItems.IndexOf(ctrl.Content);
 					if (offset >= 0)
 					{

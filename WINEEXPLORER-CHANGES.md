@@ -71,7 +71,11 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - Uno raises `LostFocus` later, from the dispatcher, on the element that lost the focus. The removed container
      that held it stays a child of the panel (`VirtualizingPanelGenerator`), collapsed and without an item, until
      that has run, and out of the recycling cache (the next layout would reuse it for another item), so the event
-     reaches the list as on Windows ("a container without an item"); then it is taken out and recycled.
+     reaches the list as on Windows ("a container without an item"); then it is taken out and recycled. That step is
+     queued at the dispatcher's normal priority, which runs first in, first out: the focus change queued its
+     `LostFocus` items before it, so they run first, and steady normal-priority work cannot hold it back as it could
+     at low priority. The mark that defers it is consumed by the container's first recycle or reuse, and a container
+     that still has the focus is not deferred; index repair leaves a deferred container alone.
    - That focus move does not bring the container into view (it is not laid out at its index yet). With keyboard
      focus, once the panel has laid the items out again, the new container is brought into view with the focus
      padding of item 7, and only while it is at an item's slot: not when it is the held container of item 1 or has
