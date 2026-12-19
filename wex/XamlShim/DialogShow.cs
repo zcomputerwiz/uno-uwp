@@ -18,8 +18,10 @@ public unsafe partial class UI_Xaml_Controls_ContentDialog
         if (UnoObject is not Mux.Controls.ContentDialog dialog) return unchecked((int)0x80004005);
         try
         {
+            /* a UWP application never sets it (its dialogs belong to the window); Uno's dialog needs it */
+            if (dialog.XamlRoot == null && UI_Xaml_Window.Activated?.Content?.XamlRoot is { } root) dialog.XamlRoot = root;
             var shown = placement is { } p ? dialog.ShowAsync(p) : dialog.ShowAsync();
-            var operation = new DialogOperation(shown);
+            var operation = new DialogOperation(dialog, shown);
             *result = Ccw.Get(operation, DialogOperation.Iid);
             return 0;
         }
@@ -57,21 +59,28 @@ sealed unsafe class DialogOperation : ShimObject
     static readonly (Guid, IntPtr, Func<object, bool>)[] table = [(Iid, MakeOperation(), _ => true), (IID_IAsyncInfo, MakeInfo(), _ => true)];
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
 
-    public DialogOperation(Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult> shown)
+    public DialogOperation(Mux.Controls.ContentDialog dialog, Windows.Foundation.IAsyncOperation<Mux.Controls.ContentDialogResult> shown)
     {
         uno = shown;
+        /* the result from Closed: Uno's GetResults, called from its own Completed, blocks the dispatcher */
+        void Closed(Mux.Controls.ContentDialog sender, Mux.Controls.ContentDialogClosedEventArgs e) { dialog.Closed -= Closed; answer = (int)e.Result; }
+        dialog.Closed += Closed;
         /* the operation lives until the dialog closes and its handler has run (released in Tell) */
         Ccw.Get(this, Iid);
         shown.Completed = (operation, state) =>
         {
+            Ccw.Log($"ContentDialog closed: {state}");
             status = state switch
             {
                 Windows.Foundation.AsyncStatus.Completed => Completed,
                 Windows.Foundation.AsyncStatus.Canceled => Canceled,
                 _ => Error,
             };
-            if (status == Completed) answer = (int)operation.GetResults();
-            else if (status == Error) code = operation.ErrorCode?.HResult ?? unchecked((int)0x80004005);
+            if (status == Error)
+            {
+                code = operation.ErrorCode?.HResult ?? unchecked((int)0x80004005);
+                Ccw.Log($"ContentDialog.ShowAsync ended with an error: {operation.ErrorCode?.GetType().Name} {operation.ErrorCode?.Message}");
+            }
             Tell();
         };
     }
