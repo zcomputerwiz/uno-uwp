@@ -1051,18 +1051,18 @@ namespace Microsoft.UI.Xaml.Controls
 				return;
 			}
 
-			var inRemoved = false;
+			FrameworkElement removedFocused = null;
 			for (var element = focused; element is not null && element != this; element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
 			{
 				if (removedContainers.Contains(element))
 				{
-					inRemoved = true;
+					removedFocused = element as FrameworkElement;
 					break;
 				}
 			}
 
 			var count = NumberOfItems;
-			if (!inRemoved || count == 0)
+			if (removedFocused is null || count == 0)
 			{
 				return;
 			}
@@ -1092,6 +1092,13 @@ namespace Microsoft.UI.Xaml.Controls
 			finally
 			{
 				Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView = suppressed;
+			}
+
+			// WINEEXPLORER CHANGE (BXAML-36): the removed container's LostFocus comes later, from the dispatcher; the panel
+			// keeps the container until then, so that the event reaches the list
+			if (FocusManager.GetFocusedElement(xamlRoot) is DependencyObject nowFocused && IsWithin(nowFocused, container))
+			{
+				VirtualizingPanelGenerator.KeepForLostFocus(removedFocused);
 			}
 
 			// WINEEXPLORER CHANGE (BXAML-34): once the layout has placed the container at its index, bring it into view

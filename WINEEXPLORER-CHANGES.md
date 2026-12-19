@@ -68,6 +68,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
      last item when the removed one was last), keeping its focus state: one `LostFocus` and one `GotFocus`, as on
      Windows. `RecoverFocus` acts only on a focused element, so it has nothing to do. When the item now at that
      index has no container, or no item is left, Uno's behaviour is unchanged.
+   - Uno raises `LostFocus` later, from the dispatcher, on the element that lost the focus. The removed container
+     that held it stays a child of the panel (`VirtualizingPanelGenerator`), collapsed and without an item, until
+     that has run, and out of the recycling cache (the next layout would reuse it for another item), so the event
+     reaches the list as on Windows ("a container without an item"); then it is taken out and recycled.
    - That focus move does not bring the container into view (it is not laid out at its index yet). With keyboard
      focus, once the panel has laid the items out again, the new container is brought into view with the focus
      padding of item 7, and only while it is at an item's slot: not when it is the held container of item 1 or has
