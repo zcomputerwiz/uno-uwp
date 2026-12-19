@@ -741,7 +741,8 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 		/// the focused item itself leaves the index as it is: the item now at that index takes the focus, as on Windows.
 		/// The rules are WinUI's (Selector_Partial.cpp, OnItemsChanged): an insertion at or before the focused index
 		/// moves it up, a removal before it moves it down, and the last focused index then equals it; with nothing
-		/// focused, an insertion leaves the last focused index and a removal sets it to 0 once it is past the end.
+		/// focused, an insertion leaves the last focused index and a removal sets it to 0 once it is past the end, unless
+		/// the list is now empty.
 		/// A move follows Uno's own rule: WinUI turns a move into a reset unless move notifications are on.
 		/// </summary>
 		private void OffsetFocusedIndexes(NotifyCollectionChangedEventArgs c, int section)
@@ -751,7 +752,8 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 			var focused = GetFocusedIndex();
 			if (focused < 0)
 			{
-				if (c.Action == NotifyCollectionChangedAction.Remove && m_lastFocusedIndex >= NumberOfItems)
+				// a removal that empties the list leaves it as it is (WinUI, review N1)
+				if (c.Action == NotifyCollectionChangedAction.Remove && NumberOfItems > 0 && m_lastFocusedIndex >= NumberOfItems)
 				{
 					SetLastFocusedIndex(0);
 				}

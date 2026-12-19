@@ -53,7 +53,8 @@ every other Uno assembly is the unchanged 7.0.65 package.
      from the item that had it.
    - Now the focused index moves as in WinUI's `Selector` (`Selector_Partial.cpp`, `OnItemsChanged`): an insertion
      at or before it moves it up, a removal before it moves it down, and the last focused index then equals it. With
-     nothing focused, an insertion leaves the last focused index and a removal sets it to 0 once it is past the end.
+     nothing focused, an insertion leaves the last focused index and a removal sets it to 0 once it is past the end,
+     unless the list is now empty.
      The removal of the focused item itself leaves the index as it is.
    - A move of one item takes the focused index along (the moved item's new index, or one up or down for the items
      between). This is Uno's own rule, unverified on Windows: WinUI turns a move into a reset unless move
