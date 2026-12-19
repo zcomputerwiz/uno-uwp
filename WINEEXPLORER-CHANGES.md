@@ -51,8 +51,13 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - Before: inserting or removing items before the focused item, or moving items, left the selector's focused index
      where it was, so the next container prepared for that index (scrolling back, `ScrollIntoView`) took the focus
      from the item that had it.
-   - Now the focused and last-focused indexes move with the insertion, removal or move, as `SelectedIndex` already
-     did. The removal of the focused item itself leaves the index as it is.
+   - Now the focused index moves as in WinUI's `Selector` (`Selector_Partial.cpp`, `OnItemsChanged`): an insertion
+     at or before it moves it up, a removal before it moves it down, and the last focused index then equals it. With
+     nothing focused, an insertion leaves the last focused index and a removal sets it to 0 once it is past the end.
+     The removal of the focused item itself leaves the index as it is.
+   - A move of one item takes the focused index along (the moved item's new index, or one up or down for the items
+     between). This is Uno's own rule, unverified on Windows: WinUI turns a move into a reset unless move
+     notifications are on.
 6. The focus leaves a removed item's container (`src/Uno.UI/UI/Xaml/Controls/ListViewBase/ListViewBase.cs`).
    - Before: the container of a removed item that had the focus (or held it in a child) was cleaned up with the
      focus, and three parts of Uno moved it: `Control.OnUnloaded` to the next focusable element, the new container's

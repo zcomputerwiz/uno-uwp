@@ -739,18 +739,34 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 		/// or moved, as SelectedIndex does above. Otherwise a container prepared later for the old index (scrolling back,
 		/// ScrollIntoView) takes the focus (PrepareContainerForItemOverride) from the item that has it. The removal of
 		/// the focused item itself leaves the index as it is: the item now at that index takes the focus, as on Windows.
+		/// The rules are WinUI's (Selector_Partial.cpp, OnItemsChanged): an insertion at or before the focused index
+		/// moves it up, a removal before it moves it down, and the last focused index then equals it; with nothing
+		/// focused, an insertion leaves the last focused index and a removal sets it to 0 once it is past the end.
+		/// A move follows Uno's own rule: WinUI turns a move into a reset unless move notifications are on.
 		/// </summary>
 		private void OffsetFocusedIndexes(NotifyCollectionChangedEventArgs c, int section)
 		{
 			int Flat(int row) => GetIndexFromIndexPath(Uno.UI.IndexPath.FromRowSection(row, section));
 
+			var focused = GetFocusedIndex();
+			if (focused < 0)
+			{
+				if (c.Action == NotifyCollectionChangedAction.Remove && m_lastFocusedIndex >= NumberOfItems)
+				{
+					SetLastFocusedIndex(0);
+				}
+				return;
+			}
+
+			var moved = Offset(focused);
+			if (moved != focused)
+			{
+				SetFocusedIndex(moved);
+				SetLastFocusedIndex(moved);
+			}
+
 			int Offset(int index)
 			{
-				if (index < 0)
-				{
-					return index;
-				}
-
 				switch (c.Action)
 				{
 					case NotifyCollectionChangedAction.Add when c.NewStartingIndex >= 0 && c.NewItems is { Count: > 0 }:
@@ -777,9 +793,6 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 						return index;
 				}
 			}
-
-			SetFocusedIndex(Offset(GetFocusedIndex()));
-			SetLastFocusedIndex(Offset(m_lastFocusedIndex));
 		}
 
 		// Check if the root of the resolved item template qualifies as a container, and if so return it as the container.
