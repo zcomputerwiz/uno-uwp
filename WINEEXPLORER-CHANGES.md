@@ -23,5 +23,11 @@ every other Uno assembly is the unchanged 7.0.65 package.
      - when its index is materialized again, `DequeueViewForItem` hands it back instead of making a second container;
      - it is recycled when it loses the focus, when its item is removed, or when the items are reset;
      - its index follows collection changes.
-2. `InternalsVisibleTo("XamlShim")` (`src/Uno.UI/AssemblyInfo.cs`): WineExplorer's XamlShim derives its
+2. Several items per line (`VirtualizingPanelLayout.managed.cs`), for a layout whose `GetItemsPerLine()` is above 1:
+   - a large scroll seeds the refill with the first item of the line at the offset (it took the line number for an
+     item index);
+   - the extent estimate counts the remaining items' lines rounded up (it counted
+     `remainingItems / itemsPerLine + remainingItems % itemsPerLine`, too many lines whenever the remainder is above 1).
+   With one item per line, as in `ItemsStackPanel`, both give the same results as before.
+3. `InternalsVisibleTo("XamlShim")` (`src/Uno.UI/AssemblyInfo.cs`): WineExplorer's XamlShim derives its
    virtualizing GridView panel from `IVirtualizingPanel` and `VirtualizingPanelLayout`.

@@ -1,5 +1,6 @@
 ﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused item container is
-// held instead of recycled. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+// held instead of recycled; a large scroll and the extent estimate count several items per line. Changed lines are
+// marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 #nullable enable
 
 using System;
@@ -290,8 +291,10 @@ namespace Microsoft.UI.Xaml.Controls
 
 				// Set the seed start to use the approximate position of
 				// the line based on the average line height.
-				var index = (int)(ScrollOffset / _averageLineHeight);
-				SetDynamicSeed(Uno.UI.IndexPath.FromRowSection(index - 1, 0), index * _averageLineHeight);
+				// WINEEXPLORER CHANGE: the line at the offset, and its first item (a line holds GetItemsPerLine() items)
+				var lineIndex = (int)(ScrollOffset / _averageLineHeight);
+				var index = lineIndex * GetItemsPerLine();
+				SetDynamicSeed(Uno.UI.IndexPath.FromRowSection(index - 1, 0), lineIndex * _averageLineHeight);
 			}
 
 			while (unappliedDelta > 0)
@@ -816,7 +819,8 @@ namespace Microsoft.UI.Xaml.Controls
 			UpdateAverageLineHeight();
 
 			int itemsPerLine = GetItemsPerLine();
-			var remainingLines = remainingItems / itemsPerLine + remainingItems % itemsPerLine;
+			// WINEEXPLORER CHANGE: whole lines, the last one partly filled (was remainingItems / itemsPerLine + remainingItems % itemsPerLine)
+			var remainingLines = (remainingItems + itemsPerLine - 1) / itemsPerLine;
 
 			var contentEnd = FindViewByIndexPath(lastIndexPath.Value) is { } lastView
 				? GetMeasuredEnd(lastView)
