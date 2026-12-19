@@ -380,6 +380,9 @@ public unsafe partial class UI_Xaml_Window
 {
     public Mux.Window? UnoWindow;
 
+    /* the window last activated: the one a UWP application's FocusManager.GetFocusedElement() is about */
+    internal static Mux.Window? Activated;
+
     int IUI_Xaml_IWindow_Abi.put_Content(IntPtr value)
     {
         UnoWindow!.Content = Shim.UnoOf(value) as Mux.UIElement;
@@ -478,6 +481,7 @@ public unsafe partial class UI_Xaml_Window
         bool placed = FrameworkView.CoreHwnd != IntPtr.Zero && CoreWindowHost.Embed();
         UnoWindow!.Activate();
         Ccw.Log($"Window.Activate (placed before: {placed})");
+        Activated = UnoWindow;
         StartFocus.After(UnoWindow);
         /* place Uno's window in the CoreWindow as soon as it exists (a few tries: Uno makes it asynchronously) */
         if (FrameworkView.CoreHwnd != IntPtr.Zero && !placed && !CoreWindowHost.Embed())
