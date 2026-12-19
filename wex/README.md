@@ -40,10 +40,14 @@ per line, `WrapGridLayout` for the virtualizing GridView panel `XamlShim/WrapGri
 - **The build:** `XamlShim.csproj` (target `WexUnoUi`) compiles and publishes with the cached dll in place of the
   package's. It fails if the dll is missing, if its hash differs from the pin, or if the build resolves a Uno.UI package
   other than the pinned version.
-- **CI:** `packaging/publish-uno-ui.ps1` publishes the reviewed, pinned dll as this fork's release
-  `wex-uno-ui-<Uno version>-<first 8 of the commit>`, with Uno's `License.md` and `THIRD-PARTY-NOTICES.md` and
-  `WINEEXPLORER-CHANGES.md` from that commit (`-DryRun` only prepares them). The workflow downloads it by that tag
-  and checks its SHA-256 against the pin before the build. A new pin needs its release before CI can build it.
+- **CI:** `packaging/publish-uno-ui.ps1` (PowerShell 7) publishes the reviewed, pinned dll as this fork's release
+  `wex-uno-ui-<Uno version>-<first 8 of the commit>`, with Uno's `License.md` and `THIRD-PARTY-NOTICES.md`,
+  `WINEEXPLORER-CHANGES.md` from that commit and microsoft-ui-xaml's MIT licence (`WrapGridLayout` ports its rules);
+  the notes name the .NET SDK that built it (`build.txt` beside the cached dll). `-DryRun` only prepares the files.
+  The workflow downloads it by that tag and checks its SHA-256 against the pin before the build. A new pin needs its
+  release before CI can build it.
+- **The release asset is the canonical artifact:** CI, releases and other machines take it (download it into the
+  cache), not a rebuild; `build-uno-ui.ps1` is for making a new pin.
 - **Releases:** `build-release.ps1` checks the shipped dll again, and states in each zip's README and in the release
   notes that it is modified, with the commit.
 - **A new Uno version:** rebase the changes on that version's release commit into a new branch, build it, and update

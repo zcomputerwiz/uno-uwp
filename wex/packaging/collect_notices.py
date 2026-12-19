@@ -75,6 +75,10 @@ EXTRA = [('Selawik 1.01 (https://github.com/microsoft/Selawik), fonts in Assets/
          ('Uno.Diagnostics.Eventing 2.0.1 (https://github.com/unoplatform/Uno.Diagnostics.Eventing)', 'Uno.Diagnostics.Eventing-License.md'),
          ('Windows UI Library 2 interface definitions (https://github.com/microsoft/microsoft-ui-xaml, branch winui2/main, '
           'commit ac1341314cc895c23cee47e941ca6ad387ef9907): XamlShim\'s WinUI 2 interfaces are generated from them',
+          'microsoft-ui-xaml-LICENSE.txt'),
+         ('Code ported from microsoft-ui-xaml (https://github.com/microsoft/microsoft-ui-xaml, '
+          'dxaml/xcp/components/moco/lib/WrappingLayoutStrategyImpl.cpp): the layout rules of WrapGridLayout in the modified '
+          'Uno.UI.dll and the arrow keys of WrapGridPanel in XamlShim.dll, MIT License',
           'microsoft-ui-xaml-LICENSE.txt')]
 extra_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extra-licenses')
 for title, name in EXTRA:

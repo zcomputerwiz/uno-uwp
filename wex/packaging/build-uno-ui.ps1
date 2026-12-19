@@ -44,6 +44,9 @@ try {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item $built $dir -Force
     $sha = (Get-FileHash (Join-Path $dir 'Uno.UI.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+    # the SDK that built it, for the release notes (publish-uno-ui.ps1)
+    $sdk = (dotnet --version).Trim()
+    [IO.File]::WriteAllText((Join-Path $dir 'build.txt'), "commit $Commit`nsdk $sdk`nsha256 $sha`n")
     "Uno.UI.dll $((Get-Item (Join-Path $dir 'Uno.UI.dll')).Length) bytes, SHA-256 $sha, in $dir"
     if ($sha -ne $props.WexUnoUiSha256) {
         "The pin (uno-ui.pin.props) has $($props.WexUnoUiSha256) for $($props.WexUnoUiCommit): set WexUnoUiCommit $Commit and WexUnoUiSha256 $sha to use this build."
