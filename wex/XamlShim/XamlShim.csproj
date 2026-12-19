@@ -72,4 +72,18 @@ self-contained; the native proxy (xamlshim.dll) starts it with hostfxr and calls
     </ItemGroup>
     <Error Condition="'@(_WexUnoUiReference)' == ''" Text="No Uno.UI.dll among the resolved references to replace." />
   </Target>
+  <!-- the Uno.UI.dll that reached the output and the publish folder must be the pinned one: the incremental copy keeps
+       a newer file there, so a pin moved to an older-dated build would otherwise ship the dll of the last build -->
+  <Target Name="WexUnoUiCheckOutput" AfterTargets="CopyFilesToOutputDirectory">
+    <GetFileHash Files="$(OutDir)Uno.UI.dll" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(OutDir)Uno.UI.dll')">
+      <Output TaskParameter="Hash" PropertyName="_WexUnoUiOutHash" />
+    </GetFileHash>
+    <Error Condition="'$(_WexUnoUiOutHash.ToLowerInvariant())' != '$(WexUnoUiSha256)'" Text="$(OutDir)Uno.UI.dll has SHA-256 '$(_WexUnoUiOutHash.ToLowerInvariant())', the pin $(WexUnoUiSha256): delete it and build again." />
+  </Target>
+  <Target Name="WexUnoUiCheckPublish" AfterTargets="Publish">
+    <GetFileHash Files="$(PublishDir)Uno.UI.dll" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(PublishDir)Uno.UI.dll')">
+      <Output TaskParameter="Hash" PropertyName="_WexUnoUiPubHash" />
+    </GetFileHash>
+    <Error Condition="'$(_WexUnoUiPubHash.ToLowerInvariant())' != '$(WexUnoUiSha256)'" Text="$(PublishDir)Uno.UI.dll has SHA-256 '$(_WexUnoUiPubHash.ToLowerInvariant())', the pin $(WexUnoUiSha256): delete it and publish again." />
+  </Target>
 </Project>
