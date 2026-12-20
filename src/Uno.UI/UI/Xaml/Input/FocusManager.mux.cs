@@ -106,6 +106,14 @@ namespace Microsoft.UI.Xaml.Input
 		/// </summary>
 		private bool _tabCycledFromFocus;
 
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-33, BXAML-40, review M1): whether Tab past the last tab stop takes the focus out of
+		/// this content and back in. Off by default (Uno's cycle at the root, and an island's own way out); the host sets
+		/// it for a CoreWindow application's content only. On Skia every window's content root is an island root, so
+		/// the content root's type cannot tell a CoreWindow application from a DesktopWindowXamlSource.
+		/// </summary>
+		internal bool TabLeavesContent { get; set; }
+
 		// TODO Uno: Control engagement is not yet properly supported.
 		/// <summary>
 		/// Represents the control which is focus-engaged.
@@ -2346,6 +2354,8 @@ namespace Microsoft.UI.Xaml.Input
 			}
 
 			queryOnly = !_contentRoot.FocusAdapter.ShouldDepartFocus(direction);
+			// WINEEXPLORER CHANGE (review S1): only this call's own tab stop search may ask for the departure below
+			_tabCycledFromFocus = false;
 
 			if (FindNextFocus(new FindFocusOptions(direction, queryOnly), xyFocusOptions, movement.Target, false) is DependencyObject nextFocusedElement)
 			{
@@ -2354,15 +2364,17 @@ namespace Microsoft.UI.Xaml.Input
 				// brings it back in from the window (GotFocus), on the first tab stop as entered from outside: a list's
 				// last focused row, even when that row had the focus before (LostFocus and GotFocus of the same row).
 				// Uno cycles at the root at once and, onto the element already focused, raises nothing.
-				if (movement.IsProcessingTab && _tabCycledFromFocus)
+				// Only where the host asked for it (review M1), and never for a query (review S1). The re-entry runs on the
+				// content's own dispatcher (review S2).
+				if (movement.IsProcessingTab && _tabCycledFromFocus && TabLeavesContent && !queryOnly
+					&& _contentRoot.VisualTree.ActiveRootVisual is { } root)
 				{
 					_tabCycledFromFocus = false;
 					ClearFocus(canCancel: false);
 					var reverse = direction == FocusNavigationDirection.Previous;
-					var root = _contentRoot.VisualTree.ActiveRootVisual;
-					_ = global::Windows.UI.Core.CoreDispatcher.Main.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+					_ = (root.Dispatcher ?? global::Windows.UI.Core.CoreDispatcher.Main).RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
 					{
-						if (_focusedElement != null || root == null)
+						if (_focusedElement != null)
 						{
 							return;
 						}

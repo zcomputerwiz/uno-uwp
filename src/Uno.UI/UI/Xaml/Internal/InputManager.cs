@@ -103,12 +103,9 @@ internal partial class InputManager : IInputInjectorTarget
 			// WINEEXPLORER CHANGE: WinUI's padding around the focused element (BXAML-33)
 			var options = new BringIntoViewOptions
 			{
-				AnimationDesired = animateIfBringIntoView
+				AnimationDesired = animateIfBringIntoView,
+				TargetRect = GetFocusBringIntoViewRect(target),
 			};
-			if (!SuppressFocusPadding)
-			{
-				options.TargetRect = GetFocusBringIntoViewRect(target);
-			}
 
 			target.StartBringIntoView(options);
 		}
@@ -116,14 +113,6 @@ internal partial class InputManager : IInputInjectorTarget
 
 	// WINEEXPLORER CHANGE (BXAML-33, BXAML-34): WinUI's ExtraPixelsForBringIntoView (BringIntoViewHandler.cpp).
 	private const double ExtraPixelsForBringIntoView = 20;
-
-	/// <summary>
-	/// WINEEXPLORER CHANGE: set while a caller that has already brought the element into view moves the focus to it,
-	/// so the focus change does not scroll again (a list's arrow keys: Windows 10 aligns the row with the viewport
-	/// edge, without padding).
-	/// </summary>
-	[ThreadStatic]
-	internal static bool SuppressFocusPadding;
 
 	/// <summary>
 	/// WINEEXPLORER CHANGE (BXAML-34, review S2): set while a caller moves the focus to an element that the layout has

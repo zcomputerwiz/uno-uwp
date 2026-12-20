@@ -122,9 +122,13 @@ every other Uno assembly is the unchanged 7.0.65 package.
    Windows 10 recordings (BXAML-33, BXAML-40).
    - Tab or Shift+Tab into a list whose item has had the focus enters on that item (its last focused index), as WinUI's
      `ListViewBase::GetFirstFocusableElementOverride` and `TryNextElementType` do. Before, Uno entered on the first
-     item. A list that never had an item focused is searched as before.
+     item. A list that never had an item focused is searched as before. A last focused row without a container (out of
+     view) is not scrolled to, unlike WinUI: Uno's search then enters on the first item.
    - Tab past the last tab stop (or Shift+Tab past the first) takes the focus out of the content and brings it back
      from the window on the next dispatcher turn, on the first (last) tab stop as entered from outside, as a Windows 10
      CoreWindow application does: nothing is focused when the key's handling returns, then `LostFocus` and `GotFocus`,
      also of the same element when it is the only tab stop. Before, Uno cycled at the root at once and, onto the element
-     already focused, raised nothing.
+     already focused, raised nothing. Only where the host turns it on (`FocusManager.TabLeavesContent`, internal, off
+     by default): XamlShim sets it for a CoreWindow application's window, not for a `DesktopWindowXamlSource`, whose Tab
+     goes out of the island as before. On Skia every window's content root is an island root, so the type of the
+     content root cannot tell the two apart. Never for a query; the re-entry runs on the content's dispatcher.
