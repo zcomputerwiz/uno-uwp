@@ -207,9 +207,14 @@ namespace Microsoft.UI.Xaml.Controls
 
 			if (newContainer is not null)
 			{
-				void OnLayoutUpdated(object sender, object args)
+				// After the next layout, and again when the scroll above ends (its final ViewChanged, within a second of
+				// the key: Windows pads after the edge scroll has ended). Padding a row that is already padded does not
+				// scroll, so applying it twice is harmless.
+				var keyTime = Environment.TickCount64;
+				var scroller = ScrollViewer;
+
+				void Pad()
 				{
-					LayoutUpdated -= OnLayoutUpdated;
 					if (XamlRoot is { } root
 						&& FocusManager.GetFocusedElement(root) == newContainer
 						&& MaterializedContainers.Contains(newContainer))
@@ -222,7 +227,31 @@ namespace Microsoft.UI.Xaml.Controls
 					}
 				}
 
+				void OnLayoutUpdated(object sender, object args)
+				{
+					LayoutUpdated -= OnLayoutUpdated;
+					Pad();
+				}
+
+				void OnViewChanged(object sender, ScrollViewerViewChangedEventArgs args)
+				{
+					if (Environment.TickCount64 - keyTime > 1000)
+					{
+						scroller.ViewChanged -= OnViewChanged;
+						return;
+					}
+					if (!args.IsIntermediate)
+					{
+						scroller.ViewChanged -= OnViewChanged;
+						_ = global::Windows.UI.Core.CoreDispatcher.Main.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Low, Pad);
+					}
+				}
+
 				LayoutUpdated += OnLayoutUpdated;
+				if (scroller is not null)
+				{
+					scroller.ViewChanged += OnViewChanged;
+				}
 				// a layout pass comes even when the scroll above did not move the list
 				InvalidateArrange();
 			}
