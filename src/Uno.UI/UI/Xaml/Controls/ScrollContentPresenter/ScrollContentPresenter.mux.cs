@@ -5,6 +5,7 @@ using System;
 using Windows.Foundation;
 using Uno.UI.Helpers.WinUI;
 using Uno.Extensions;
+using Uno.Foundation.Logging;
 using Microsoft.UI.Xaml.Media;
 
 using static Microsoft.UI.Xaml.Controls._Tracing;
