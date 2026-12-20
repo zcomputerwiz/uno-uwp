@@ -188,11 +188,44 @@ namespace Microsoft.UI.Xaml.Controls
 			{
 				AnimationDesired = false
 			}, forceIntoView: true);
-			// WINEEXPLORER CHANGE (BXAML-33): the focus change then brings the row into view with the focus padding, as
-			// on Windows 10, where Down from row 0 scrolls the list to 40 px (the row at the edge) and about 30 ms later
-			// to 20 px (the padding). An earlier change suppressed the padding here, from a recording read before the
-			// second scroll.
-			newContainer?.Focus(FocusState.Keyboard);
+			// WINEEXPLORER CHANGE (BXAML-33): then the row is brought into view with the focus padding, once the layout has
+			// placed it after the scroll above, as on Windows 10, where Down from row 0 scrolls the list to 40 px (the row
+			// at the edge) and about 30 ms later to 20 px (the padding). The focus change itself does not scroll: the row
+			// may be newly realized and not yet where the scroll puts it. Not forced, so a scroller whose
+			// BringIntoViewOnFocusChange is false drops it, as WinUI gates the padding by the property. An earlier change
+			// left the padding out, from a recording read before the second scroll.
+			var suppressed = Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView;
+			Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView = true;
+			try
+			{
+				newContainer?.Focus(FocusState.Keyboard);
+			}
+			finally
+			{
+				Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView = suppressed;
+			}
+
+			if (newContainer is not null)
+			{
+				void OnLayoutUpdated(object sender, object args)
+				{
+					LayoutUpdated -= OnLayoutUpdated;
+					if (XamlRoot is { } root
+						&& FocusManager.GetFocusedElement(root) == newContainer
+						&& MaterializedContainers.Contains(newContainer))
+					{
+						newContainer.StartBringIntoView(new BringIntoViewOptions
+						{
+							AnimationDesired = false,
+							TargetRect = Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(newContainer),
+						});
+					}
+				}
+
+				LayoutUpdated += OnLayoutUpdated;
+				// a layout pass comes even when the scroll above did not move the list
+				InvalidateArrange();
+			}
 			return true;
 
 			void ExtendedSelectionCase()
