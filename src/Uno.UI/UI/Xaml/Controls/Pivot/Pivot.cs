@@ -1,4 +1,6 @@
-﻿using System;
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the Pivot's scroller ignores bring-into-view
+// requests, as WinUI's. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+using System;
 using System.Linq;
 using Uno.Extensions;
 using Uno.Extensions.Specialized;
@@ -68,6 +70,14 @@ namespace Microsoft.UI.Xaml.Controls
 			_panel?.SetParentPivot(null);
 			_panel = this.GetTemplateChild("Panel") as PivotPanel;
 			_panel?.SetParentPivot(this);
+
+			// WINEEXPLORER CHANGE (BXAML-44): as WinUI's Pivot, its scroller only holds the items and moves between them, so it
+			// ignores bring-into-view requests and an outer scroller (a page around the Pivot) brings the focused element
+			// into view. Before, the template's BringIntoViewOnFocusChange false made it handle and drop them.
+			if (this.GetTemplateChild("ScrollViewer") is ScrollViewer pivotScroller)
+			{
+				pivotScroller.IsRequestBringIntoViewIgnored = true;
+			}
 			_pivotSectionWidth = double.NaN;
 
 			_isUWPTemplate = _staticHeader != null;

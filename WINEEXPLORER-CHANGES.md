@@ -89,10 +89,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
      left out. WinUI pads in physical pixels; this pads in the element's own units, so a scale transform between
      the element and its scroller mixes the two.
    - Pointer and programmatic focus get no padding (they do not bring the element into view), as in WinUI.
-   - A list's arrow keys (`ListViewBase`) still align the row with the viewport edge and move the focus without the
-     padding, which is what Windows 10 shows (Down from row 0, the list at its end: the list goes to 40 px, not 20).
-     This is Windows 10's behaviour, kept on purpose: microsoft-ui-xaml at HEAD pads arrow keys too
-     (`ListViewBase::ScrollIntoViewWithFocusPadding`, added 2026-12-12), so a later port from it must not change it.
+   - A list's arrow keys (`ListViewBase`) align the row with the viewport edge, then the focus change adds the
+     padding, as Windows 10 does: Down from row 0 scrolls the list to 40 px and about 30 ms later to 20 px (BXAML-33,
+     probe 1.0.77.0 with every offset timed). An earlier version moved the focus without the padding, from a
+     recording read before the second scroll.
 8. `ScrollViewer.BringIntoViewOnFocusChange` (`src/Uno.UI/UI/Xaml/Controls/ScrollContentPresenter/ScrollContentPresenter.mux.cs`),
    ported from microsoft-ui-xaml (MIT), `ScrollViewer_Partial.cpp` (`ScrollViewer::OnBringIntoViewRequested`).
    - Before: the property was stored but nothing read it; a ScrollViewer brought every request into view.
@@ -107,7 +107,21 @@ every other Uno assembly is the unchanged 7.0.65 package.
      keyboard (`InputPane`), `Selector`'s `ScrollIntoView` for other selectors (a direct API), and
      `ScrollContentPresenter.MakeVisible` (a direct call). The flag is internal
      (`BringIntoViewRequestedEventArgs.ForceIntoView`, `UIElement.StartBringIntoView(options, bool)`).
-   - Uno's own templates that set the property false now behave as WinUI's do: Pivot's scroller, the `TextBox` of the
+   - The Pivot's scroller ignores requests altogether, as WinUI's (`IsRequestBringIntoViewIgnored`, set by the Pivot on
+     its template's `ScrollViewer`): it neither scrolls nor handles them, so a page scroller around the Pivot brings
+     the focused element into view (BXAML-44; before, its `BringIntoViewOnFocusChange` false dropped the request).
+   - Uno's own templates that set the property false now behave as WinUI's do: the `TextBox` of the
      `AutoSuggestBox` template (the property is on the box, so it gets the focus without an outer request being
      forced), and a scroll-bar-less `ScrollViewerStyle` (`CalendarView` scrolls itself, so it is unaffected).
      WinUI's skip while the user manipulates the scroller (`IsInManipulation`) is not ported.
+9. Tab and lists (`src/Uno.UI/UI/Xaml/Controls/ListViewBase/ListViewBase.cs`, `Primitives/Selector.cs`,
+   `src/Uno.UI/UI/Xaml/Input/FocusManager.mux.cs`), from microsoft-ui-xaml (MIT), `ListViewBase_Partial.cpp`, and
+   Windows 10 recordings (BXAML-33, BXAML-40).
+   - Tab or Shift+Tab into a list whose item has had the focus enters on that item (its last focused index), as WinUI's
+     `ListViewBase::GetFirstFocusableElementOverride` and `TryNextElementType` do. Before, Uno entered on the first
+     item. A list that never had an item focused is searched as before.
+   - Tab past the last tab stop (or Shift+Tab past the first) takes the focus out of the content and brings it back
+     from the window on the next dispatcher turn, on the first (last) tab stop as entered from outside, as a Windows 10
+     CoreWindow application does: nothing is focused when the key's handling returns, then `LostFocus` and `GotFocus`,
+     also of the same element when it is the only tab stop. Before, Uno cycled at the root at once and, onto the element
+     already focused, raised nothing.

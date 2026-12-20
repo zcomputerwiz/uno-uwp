@@ -1,5 +1,5 @@
 ﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused index follows
-// collection changes. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+// collection changes; Tab into a list restores its last focused item. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -1030,7 +1030,33 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 			if (focusedIndex >= 0)
 			{
 				SetLastFocusedIndex(focusedIndex);
+				// WINEEXPLORER CHANGE (BXAML-40): WinUI's m_lastFocusedElementType Item, so Tab into the list restores it
+				HadItemFocus = true;
 			}
+		}
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-40): an item of this list has had the focus, so its last focused index is the one Tab
+		/// brings the focus back to (WinUI ListViewBase::TryNextElementType, ItemOrGroupHeader: "try to restore focus to
+		/// the last element that had focus within the list").
+		/// </summary>
+		internal bool HadItemFocus { get; private set; }
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-40): the container Tab enters the list on, when an item has had the focus and its
+		/// last focused index is realized and focusable; otherwise none, and the focus manager searches as before.
+		/// </summary>
+		private protected DependencyObject GetLastFocusedContainerForTab()
+		{
+			if (!HadItemFocus || m_lastFocusedIndex < 0 || m_lastFocusedIndex >= NumberOfItems)
+			{
+				return null;
+			}
+
+			return ContainerFromIndex(m_lastFocusedIndex) is SelectorItem { IsEnabled: true, Visibility: Visibility.Visible } container
+				&& FocusProperties.IsFocusable(container)
+				? container
+				: null;
 		}
 
 		// Handler for when a SelectorItem lost focus

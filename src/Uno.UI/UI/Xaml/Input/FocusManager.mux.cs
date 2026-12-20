@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 // focusmgr.h, focusmgr.cpp
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): Tab past the last tab stop takes the focus
+// out of the content and back in, as a Windows 10 CoreWindow application. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 
 #nullable enable
 
@@ -97,6 +99,12 @@ namespace Microsoft.UI.Xaml.Input
 				OperatingSystem.IsBrowser(); // For WASM it is more appropriate to let the user escape from the app to tab into the browser toolbars.
 
 		private bool _isPrevFocusTextControl;
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-33, BXAML-40): the last tab stop search found no next tab stop from a focused element
+		/// and cycled at the root; FindAndSetNextFocus then takes the focus out and back in, as Windows 10 does.
+		/// </summary>
+		private bool _tabCycledFromFocus;
 
 		// TODO Uno: Control engagement is not yet properly supported.
 		/// <summary>
@@ -577,6 +585,7 @@ namespace Microsoft.UI.Xaml.Input
 			DependencyObject? pNewTabStop = null;
 
 			var didCycleFocusAtRootVisualScope = false;
+			_tabCycledFromFocus = false;
 			var activeRoot = _contentRoot.VisualTree.ActiveRootVisual;
 
 			if (activeRoot == null)
@@ -623,6 +632,7 @@ namespace Microsoft.UI.Xaml.Input
 				{
 					pNewTabStop = GetFirstFocusableElement(activeRoot, null);
 					didCycleFocusAtRootVisualScope = true;
+					_tabCycledFromFocus = true;
 				}
 			}
 			else
@@ -634,6 +644,7 @@ namespace Microsoft.UI.Xaml.Input
 				{
 					pNewTabStop = GetLastFocusableElement(activeRoot, null);
 					didCycleFocusAtRootVisualScope = true;
+					_tabCycledFromFocus = true;
 				}
 			}
 
@@ -2338,6 +2349,32 @@ namespace Microsoft.UI.Xaml.Input
 
 			if (FindNextFocus(new FindFocusOptions(direction, queryOnly), xyFocusOptions, movement.Target, false) is DependencyObject nextFocusedElement)
 			{
+				// WINEEXPLORER CHANGE (BXAML-33, BXAML-40): Tab past the last tab stop of a CoreWindow application on
+				// Windows 10 takes the focus out of the content (nothing is focused when the key goes down, LostFocus) and
+				// brings it back in from the window (GotFocus), on the first tab stop as entered from outside: a list's
+				// last focused row, even when that row had the focus before (LostFocus and GotFocus of the same row).
+				// Uno cycles at the root at once and, onto the element already focused, raises nothing.
+				if (movement.IsProcessingTab && _tabCycledFromFocus)
+				{
+					_tabCycledFromFocus = false;
+					ClearFocus(canCancel: false);
+					var reverse = direction == FocusNavigationDirection.Previous;
+					var root = _contentRoot.VisualTree.ActiveRootVisual;
+					_ = global::Windows.UI.Core.CoreDispatcher.Main.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+					{
+						if (_focusedElement != null || root == null)
+						{
+							return;
+						}
+						var reentry = reverse ? GetLastFocusableElement(root, null) : GetFirstFocusableElement(root, null);
+						if (reentry != null)
+						{
+							SetFocusedElement(new FocusMovement(reentry, direction, FocusState.Keyboard));
+						}
+					});
+					return new FocusMovementResult(true, false);
+				}
+
 				result = SetFocusedElement(new FocusMovement(nextFocusedElement, movement));
 
 				if (result.WasMoved && !result.WasCanceled && xyFocusOptions.UpdateManifold)

@@ -1,6 +1,6 @@
 // Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focus leaves a removed
-// item's container before it is cleaned up and is then brought into view; the arrow keys move the focus without the
-// focus padding and scroll the row into view whatever BringIntoViewOnFocusChange. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+// item's container before it is cleaned up and is then brought into view; the arrow keys scroll the row into view
+// whatever BringIntoViewOnFocusChange; Tab into the list enters on its last focused item. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -32,6 +32,13 @@ namespace Microsoft.UI.Xaml.Controls
 {
 	public partial class ListViewBase : Selector
 	{
+		// WINEEXPLORER CHANGE (BXAML-40): Tab (or Shift+Tab) into the list restores the item that last had the focus, as
+		// WinUI's ListViewBase::GetFirstFocusableElementOverride and GetLastFocusableElementOverride do through
+		// ProcessTabStopInternal and TryNextElementType. Without a focused item before, the search is Uno's (first item).
+		internal override DependencyObject GetFirstFocusableElementOverride() => GetLastFocusedContainerForTab();
+
+		internal override DependencyObject GetLastFocusableElementOverride() => GetLastFocusedContainerForTab();
+
 		/// <summary>
 		/// When this flag is set, the ListViewBase will process every notification from <see cref="INotifyCollectionChanged"/> as if it 
 		/// were a 'Reset', triggering a complete refresh of the list. By default this is false.
@@ -181,18 +188,11 @@ namespace Microsoft.UI.Xaml.Controls
 			{
 				AnimationDesired = false
 			}, forceIntoView: true);
-			// WINEEXPLORER CHANGE: the row is in view already; the focus change does not scroll again with the focus
-			// padding (Windows 10: Down aligns the row with the viewport edge, BXAML-33)
-			var paddingSuppressed = Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding;
-			Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding = true;
-			try
-			{
-				newContainer?.Focus(FocusState.Keyboard);
-			}
-			finally
-			{
-				Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding = paddingSuppressed;
-			}
+			// WINEEXPLORER CHANGE (BXAML-33): the focus change then brings the row into view with the focus padding, as
+			// on Windows 10, where Down from row 0 scrolls the list to 40 px (the row at the edge) and about 30 ms later
+			// to 20 px (the padding). An earlier change suppressed the padding here, from a recording read before the
+			// second scroll.
+			newContainer?.Focus(FocusState.Keyboard);
 			return true;
 
 			void ExtendedSelectionCase()

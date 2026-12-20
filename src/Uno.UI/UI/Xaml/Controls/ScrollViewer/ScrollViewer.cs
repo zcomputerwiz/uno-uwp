@@ -1,3 +1,5 @@
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): IsRequestBringIntoViewIgnored, as WinUI's.
+// Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 #nullable enable
 
 using System;
@@ -34,6 +36,12 @@ namespace Microsoft.UI.Xaml.Controls
 {
 	public partial class ScrollViewer : ContentControl, IFrameworkTemplatePoolAware
 	{
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-44): WinUI's IsRequestBringIntoViewIgnored (ScrollViewer_Partial.cpp): this scroller
+		/// never moves to bring something inside it into view and leaves the request to outer scrollers (the Pivot's).
+		/// </summary>
+		internal bool IsRequestBringIntoViewIgnored { get; set; }
+
 #pragma warning disable CS0649 // Field is never assigned to, and will always have its default value
 		private bool m_isInConstantVelocityPan;
 #pragma warning restore CS0649 // Field is never assigned to, and will always have its default value

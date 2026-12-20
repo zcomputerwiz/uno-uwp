@@ -77,6 +77,14 @@ public partial class ScrollContentPresenter
 	{
 		base.OnBringIntoViewRequested(args);
 
+		// WINEEXPLORER CHANGE (BXAML-44), as WinUI's ScrollViewer::OnBringIntoViewRequested (m_isRequestBringIntoViewIgnored):
+		// a scroller that never moves to bring something into view (the Pivot's) ignores the request without handling it,
+		// so an outer scroller (a page around the Pivot) brings the element into view.
+		if (Scroller is { IsRequestBringIntoViewIgnored: true })
+		{
+			return;
+		}
+
 		UIElement content = RealContent as UIElement;
 
 		if (args.Handled ||
