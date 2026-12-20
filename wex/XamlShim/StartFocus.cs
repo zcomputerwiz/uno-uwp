@@ -46,9 +46,7 @@ static class StartFocus
         tabLeaves == null || tabLeaves.PropertyType != typeof(bool) || !tabLeaves.CanWrite ? "FocusManager.TabLeavesContent, a writable bool" : null,
     }.Where(m => m != null));
 
-    /* the activation's request (reason First) makes the keyboard the last input device even when it moves no focus,
-       because content has not loaded or has the focus already: a focus by code later (a dialog's) is a keyboard focus,
-       as on Windows. Uno starts with none, and such a focus was a pointer focus. */
+    /* the last input device Uno has, for the trace (BXAML-49: XamlShim no longer sets it at start) */
     static string LastDevice(UIElement element)
     {
         try
@@ -77,9 +75,12 @@ static class StartFocus
                 return;
             }
             tabLeaves!.SetValue(manager, true);
-            var was = lastDevice!.GetValue(input)?.ToString();
-            if (was == "None") lastDevice.SetValue(input, Enum.Parse(lastDevice.PropertyType, "Keyboard"));
-            Ccw.Trace($"focus at start: last input device {was}{(was == "None" ? ", now Keyboard" : "")}");
+            /* BXAML-49: the last input device is left as it is (None until the first input). On Windows 10 it is the
+               real last input, from before the launch: the Calculator's focus by code at start (Results,
+               FocusState.Programmatic) draws the focus rectangle after a key and not after a click (Win10-B calc2,
+               Calculator 11.2607). XamlShim does not know the input that launched the application, so it starts as
+               after a click; BXAML-24's keyboard start came from recordings that pressed Shift before each launch. */
+            Ccw.Trace($"focus at start: last input device {lastDevice!.GetValue(input)}");
         }
         catch (Exception e) { Ccw.Log($"focus at start: last input device not set: {e.GetType().Name} {e.Message}"); }
     }
