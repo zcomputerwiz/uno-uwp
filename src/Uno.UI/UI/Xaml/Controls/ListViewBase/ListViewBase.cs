@@ -899,9 +899,10 @@ namespace Microsoft.UI.Xaml.Controls
 
 					SaveContainersBeforeRemoveForIndexRepair(args.OldStartingIndex, args.OldItems.Count);
 					var removedContainers = CaptureContainers(args.OldStartingIndex, args.OldItems.Count);
+					var slotsBeforeRemoval = CaptureSlotsBeforeLayout(removedContainers); // WINEEXPLORER CHANGE (BXAML-39)
 					RemoveItems(args.OldStartingIndex, args.OldItems.Count, section);
 					RepairIndices();
-					MoveFocusOffRemovedContainers(removedContainers, args.OldStartingIndex, section); // WINEEXPLORER CHANGE
+					MoveFocusOffRemovedContainers(removedContainers, args.OldStartingIndex, section, slotsBeforeRemoval); // WINEEXPLORER CHANGE
 					CleanUpContainers(removedContainers);
 
 					break;
@@ -1111,7 +1112,8 @@ namespace Microsoft.UI.Xaml.Controls
 		/// container's PrepareContainerForItemOverride, and the Skia accessibility layer's RecoverFocus to the next
 		/// sibling). When the item now at that index has no container (not materialized), nothing changes here.
 		/// </summary>
-		private void MoveFocusOffRemovedContainers(ICollection<DependencyObject> removedContainers, int oldStartingIndex, int section)
+		private void MoveFocusOffRemovedContainers(ICollection<DependencyObject> removedContainers, int oldStartingIndex, int section,
+			Dictionary<DependencyObject, double> slotsBeforeRemoval)
 		{
 			if (removedContainers.Count == 0
 				|| XamlRoot is not { } xamlRoot
@@ -1176,7 +1178,7 @@ namespace Microsoft.UI.Xaml.Controls
 			// where it is before the layout, then the layout keeps the first visible element in place, so a removal above
 			// the view moves the offset back by the removed row (Windows 10: row 2 deleted at 100 px gives 60; row 11, the
 			// last whole row, deleted at 0 gives 40; row 14 deleted at 100 or 120 gives 160).
-			if (focusState == FocusState.Keyboard && BringIntoViewBeforeLayout(container, removedFocused))
+			if (focusState == FocusState.Keyboard && BringIntoViewBeforeLayout(container, removedFocused, slotsBeforeRemoval))
 			{
 				return;
 			}
@@ -1231,26 +1233,17 @@ namespace Microsoft.UI.Xaml.Controls
 		/// the offset moved back by the height of <paramref name="removed"/> when the removed row began above the view.
 		/// False, with nothing changed, when the slots are not known (no vertical scroller, containers not arranged).
 		/// </summary>
-		private bool BringIntoViewBeforeLayout(SelectorItem focused, FrameworkElement removed)
+		private bool BringIntoViewBeforeLayout(SelectorItem focused, FrameworkElement removed, Dictionary<DependencyObject, double> slots)
 		{
 			if (ScrollViewer is not { } scroller
-				|| scroller.Content is not UIElement content
 				|| scroller.ScrollableHeight <= 0
 				|| scroller.ViewportHeight <= 0
 				|| removed.ActualHeight <= 0
 				|| focused.ActualHeight <= 0
-				|| !focused.IsLoaded)
-			{
-				return false;
-			}
-
-			double removedTop, focusedTop;
-			try
-			{
-				removedTop = removed.TransformToVisual(content).TransformPoint(default).Y;
-				focusedTop = focused.TransformToVisual(content).TransformPoint(default).Y;
-			}
-			catch (Exception)
+				|| !focused.IsLoaded
+				|| slots is null
+				|| !slots.TryGetValue(removed, out var removedTop)
+				|| !slots.TryGetValue(focused, out var focusedTop))
 			{
 				return false;
 			}
@@ -1266,7 +1259,8 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 			else if (bottom > offset + viewport)
 			{
-				offset = Math.Max(top, bottom - viewport);
+				// the bottom edge into view, or the top when the rectangle is taller than the view
+				offset = Math.Min(top, bottom - viewport);
 			}
 
 			// the first-visible-element tracking: the layout keeps that element where it is, so a row removed before it
@@ -1283,6 +1277,54 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			return true;
+		}
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-39): when the focus is in one of <paramref name="removedContainers"/>, the tops of
+		/// the materialized containers in the scroller's content, before the removal moves them; otherwise null.
+		/// </summary>
+		private Dictionary<DependencyObject, double> CaptureSlotsBeforeLayout(ICollection<DependencyObject> removedContainers)
+		{
+			if (removedContainers.Count == 0
+				|| XamlRoot is not { } xamlRoot
+				|| FocusManager.GetFocusedElement(xamlRoot) is not DependencyObject focused
+				|| ScrollViewer?.Content is not UIElement content)
+			{
+				return null;
+			}
+
+			var inRemoved = false;
+			for (var element = focused; element is not null && element != this; element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
+			{
+				if (removedContainers.Contains(element))
+				{
+					inRemoved = true;
+					break;
+				}
+			}
+
+			if (!inRemoved)
+			{
+				return null;
+			}
+
+			var slots = new Dictionary<DependencyObject, double>();
+			foreach (var container in MaterializedContainers)
+			{
+				if (container is UIElement element)
+				{
+					try
+					{
+						slots[container] = element.TransformToVisual(content).TransformPoint(default).Y;
+					}
+					catch (Exception)
+					{
+						// not in the content's tree: left out, and the fallback after the layout serves it
+					}
+				}
+			}
+
+			return slots;
 		}
 
 		private void CleanUpContainers(ICollection<DependencyObject> containersToCleanup)
