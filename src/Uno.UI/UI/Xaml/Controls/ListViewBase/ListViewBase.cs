@@ -1292,8 +1292,10 @@ namespace Microsoft.UI.Xaml.Controls
 			// Only for one item removed (review S1: WinUI's tracking moves by everything removed before the first
 			// visible element; not recorded), and only for a panel of one item per row stacked vertically (review M1:
 			// in a wrapping panel the following items reflow, so neither the next item's old slot nor a row's height
-			// applies). Other cases take the fallback after the layout.
+			// applies), and not in a grouped list (review: removing a group's last item can take its header too, and
+			// the shift by one row's height would be short). Other cases take the fallback after the layout.
 			if (removedCount != 1
+				|| IsGrouping
 				|| !StacksItemsVertically()
 				|| removedContainers.Count == 0
 				|| XamlRoot is not { } xamlRoot

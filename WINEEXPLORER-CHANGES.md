@@ -82,9 +82,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
      item 7 at the slot it has before the layout, then the offset moves back by the removed row's height when that
      row began above the view (the panel keeps the first visible element in place). Windows 10 19045: row 2 deleted
      at 100 px gives 60, row 11 (the last whole row) at 0 gives 40, row 14 at 100 or 120 gives 160. Only for one item
-     removed and an items panel that stacks one item per row vertically (`ItemsStackPanel`, `StackPanel`; not
-     `VirtualizingStackPanel`, whose `Orientation` Uno does not implement on Skia): in a wrapping panel the following items reflow, and several removed items move WinUI's tracking by
-     all of them (not recorded).
+     removed, a list that is not grouped, and an items panel that stacks one item per row vertically
+     (`ItemsStackPanel`, `StackPanel`; not `VirtualizingStackPanel`, whose `Orientation` Uno does not implement on
+     Skia): in a wrapping panel the following items reflow, several removed items move WinUI's tracking by all of
+     them, and removing a group's last item can take its header too (none recorded).
    - In the other cases, and when those slots are not known (no vertical scroller, containers not arranged), the new container is brought into
      view once the panel has laid the items out again, and only while it is at an item's slot: not when it is the
      held container of item 1 or has no item (as WinUI skips a container in its panel's garbage section).
