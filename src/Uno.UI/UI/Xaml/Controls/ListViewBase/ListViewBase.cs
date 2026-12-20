@@ -215,6 +215,11 @@ namespace Microsoft.UI.Xaml.Controls
 
 				void Pad()
 				{
+					if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
+					{
+						var focusedNow = XamlRoot is { } r ? FocusManager.GetFocusedElement(r) : null;
+						this.Log().Debug($"focus padding: focused is the row {focusedNow == newContainer}, materialized {MaterializedContainers.Contains(newContainer)}, rect {Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(newContainer)}, offset {scroller?.VerticalOffset}, {Environment.TickCount64 - keyTime} ms after the key");
+					}
 					if (XamlRoot is { } root
 						&& FocusManager.GetFocusedElement(root) == newContainer
 						&& MaterializedContainers.Contains(newContainer))

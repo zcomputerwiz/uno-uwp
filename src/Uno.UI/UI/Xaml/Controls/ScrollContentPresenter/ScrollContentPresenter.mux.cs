@@ -87,6 +87,11 @@ public partial class ScrollContentPresenter
 
 		UIElement content = RealContent as UIElement;
 
+		if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
+		{
+			this.Log().Debug($"bring into view: handled {args.Handled}, forced {args.ForceIntoView}, target {args.TargetElement?.GetType().Name}, rect {args.TargetRect}, offset {Scroller?.VerticalOffset}, focus change {Scroller?.BringIntoViewOnFocusChange}");
+		}
+
 		if (args.Handled ||
 			args.TargetElement == this ||
 			(args.TargetElement == content && content?.Visibility == Visibility.Collapsed) ||
@@ -145,6 +150,11 @@ public partial class ScrollContentPresenter
 		var horizontalOffset = Scroller.HorizontalOffset;
 		var zoomedVerticalOffset = verticalOffset;
 		var zoomedHorizontalOffset = horizontalOffset;
+
+		if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
+		{
+			this.Log().Debug($"bring into view: target rect in content {targetRect}, vertical offset {zoomedVerticalOffset} to {targetZoomedVerticalOffset}");
+		}
 
 		if (targetZoomedHorizontalOffset != zoomedHorizontalOffset ||
 			targetZoomedVerticalOffset != zoomedVerticalOffset)
