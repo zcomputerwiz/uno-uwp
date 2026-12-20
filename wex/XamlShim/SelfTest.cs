@@ -38,6 +38,7 @@ static unsafe class SelfTest
             TextDocumentObjects();
             TypedMathematics();
             TypedMathematicsColor();
+            AcceleratorHook();
             TemplateSetterTargets();
             TemplateThemeResources();
             FocusOperations();
@@ -539,6 +540,52 @@ static unsafe class SelfTest
     ];
 
     /* typed mathematics has the automatic colour, the box's Foreground, not Uno's black */
+    /* BXAML-46 (review P4): the handler that marks a Tab XAML took handled registers on a CoreWindow's dispatcher (the
+       handler's IID and ICoreAcceleratorKeys' add slot); without it TabFirst sends nothing to the CoreWindow */
+    static void AcceleratorHook()
+    {
+        if (Islands.CoreWindow != IntPtr.Zero)
+        {
+            /* Wine's windows.ui: its hidden CoreWindow for this thread */
+            int real = CoreWindowHost.HookAccelerator(Islands.CoreWindow);
+            Check(real >= 0, $"the accelerator handler for Tab registers on the CoreWindow's dispatcher: {real:x8}");
+            return;
+        }
+        /* elsewhere (Windows has no CoreWindow for this thread): a stand-in object that is the CoreWindow
+           (get_Dispatcher, slot 9) and its dispatcher (ICoreAcceleratorKeys.add_AcceleratorKeyActivated, slot 6), whose
+           add asks the handler for the TypedEventHandler<CoreDispatcher, AcceleratorKeyEventArgs> IID */
+        var vtbl = (IntPtr*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(10, (nuint)sizeof(IntPtr));
+        vtbl[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&FakeQueryInterface;
+        vtbl[1] = vtbl[2] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&FakeReference;
+        for (int k = 3; k < 10; k++) vtbl[k] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int>)&FakeNotImplemented;
+        vtbl[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, long*, int>)&FakeAddAccelerator;
+        vtbl[9] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&FakeGetDispatcher;
+        var fake = (IntPtr*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)sizeof(IntPtr));
+        *fake = (IntPtr)vtbl;
+        int hr = CoreWindowHost.HookAccelerator((IntPtr)fake);
+        Check(hr >= 0 && fakeAdded && fakeHandlerAnswers,
+            $"the accelerator handler for Tab registers through get_Dispatcher and add_AcceleratorKeyActivated, its handler " +
+            $"answering the pinterface IID (stand-in CoreWindow): {hr:x8}, added {fakeAdded}, handler answers {fakeHandlerAnswers}");
+        /* the stand-in stays allocated: the hook keeps nothing of it, but its handler is not removed */
+    }
+    static bool fakeAdded, fakeHandlerAnswers;
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+    static int FakeQueryInterface(IntPtr self, Guid* iid, IntPtr* result) { *result = self; return 0; }
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+    static uint FakeReference(IntPtr self) => 1;
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+    static int FakeNotImplemented(IntPtr self) => unchecked((int)0x80004001);
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+    static int FakeGetDispatcher(IntPtr self, IntPtr* result) { *result = self; return 0; }
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+    static int FakeAddAccelerator(IntPtr self, IntPtr handler, long* token)
+    {
+        fakeAdded = true;
+        if (Ccw.QueryInterface(handler, CoreWindowHost.IID_AcceleratorKeyHandler, out var h) >= 0) { fakeHandlerAnswers = true; Ccw.ComRelease(h); }
+        *token = 1;
+        return 0;
+    }
+
     static void TypedMathematicsColor()
     {
         var white = Windows.UI.Color.FromArgb(255, 250, 250, 250);

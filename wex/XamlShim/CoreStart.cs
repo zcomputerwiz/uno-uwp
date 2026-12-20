@@ -130,6 +130,8 @@ public sealed unsafe class FrameworkView : ShimObject, IApplicationModel_Core_IF
     {
         Ccw.ComAddRef(window);
         CoreWindow = window;
+        /* before the application's own handlers, as XAML's is on Windows (BXAML-46) */
+        _ = CoreWindowHost.HookAccelerator(window);
         if (Ccw.QueryInterface(window, IID_ICoreWindowInterop, out var interop) >= 0)
         {
             IntPtr hwnd;
@@ -832,30 +834,120 @@ public static unsafe class CoreWindowHost
 
     /* BXAML-46: Tab or Shift+Tab going down, without Ctrl or Alt. XAML handles it before the application sees it, as
        WinUI does in its accelerator stage (microsoft-ui-xaml, MIT, JupiterWindow.cpp CJupiterWindow::AcceleratorKeyActivated:
-       the focus moves, or with no next tab stop is cleared), and the CoreWindow's AcceleratorKeyActivated and KeyDown
-       follow (Windows 10 19045, probe 1.0.80.0 v2 and 1.0.82.0 s1: at the key-down the application sees the Tab target
-       focused, or nothing past the last stop). WinUI 3 source; that the system XAML does the same is inferred from the
-       recordings. Uno handles the key in its own window procedure, so it goes there first, then to the CoreWindow, with
-       the key's character as other keys have it. Other keys keep the CoreWindow first. */
+       the focus moves, or with no next tab stop is cleared). WinUI 3 source; the system XAML is inferred from Windows 10
+       19045 (Win10-B, probes 1.0.80.0 to 1.0.85.0, runs v2, s1, c1 to c3):
+       - XAML takes the Tab (the focus moves to another stop, or a control in the tree keeps it, viewtabkept): the
+         application's AcceleratorKeyActivated comes handled already, with the new focus; no KeyDown, no character;
+       - no next stop: AcceleratorKeyActivated with nothing focused, then KeyDown and character 9, the character also when
+         the application's KeyDown handles the key; the focus comes back on the other end;
+       - the key-up is the CoreWindow's KeyUp in both cases.
+       Uno handles the key in its own window procedure, so it goes there first. XAML took it when an element is focused
+       afterwards (Uno clears the focus when there is no next stop and gives it back later); then XamlShim's accelerator
+       handler, registered before the application's, marks the event handled, and Wine's CoreWindow raises no KeyDown and
+       drops the character. The order matches; the timing is our model. Other keys keep the CoreWindow first. */
     static IntPtr TabFirst(IntPtr hwnd, uint msg, IntPtr w, IntPtr l)
     {
         HookKeyEvents();
-        /* the character TranslateMessage posted for this key, taken note of before Uno can take it from the queue */
-        var m = stackalloc byte[48];
-        bool character = PeekMessageW(m, hwnd, 0x0102, 0x0102, 0) != 0;
-        IntPtr cw = character ? *(IntPtr*)(m + 16) : IntPtr.Zero, cl = character ? *(IntPtr*)(m + 24) : IntPtr.Zero;
+        var before = QueuedCharacter(hwnd);
         var result = CallWindowProcW(childProc, hwnd, msg, w, l);
-        keyHandled = false;
-        SendMessageW(FrameworkView.CoreHwnd, msg, w, l);
-        if (Ccw.Tracing) Ccw.Log($"Tab handled by XAML first, then sent to the CoreWindow: handled {keyHandled}");
-        if (!keyHandled && character)
+        bool taken = Focused() != null;
+        if (taken && !acceleratorHooked)
         {
-            pendingCharacters++;
-            SendMessageW(FrameworkView.CoreHwnd, 0x0102, cw, cl);
+            /* without the handler the application would get KeyDown as well: it gets nothing (a self-test checks the hook) */
+            if (Ccw.Tracing) Ccw.Log("Tab taken by XAML; no accelerator handler, so nothing for the CoreWindow");
+            DropCharacter(hwnd, before);
+            return result;
         }
+        keyHandled = false;
+        tabTakenByXaml = taken;
+        try { SendMessageW(FrameworkView.CoreHwnd, msg, w, l); }
+        finally { tabTakenByXaml = false; }
+        if (Ccw.Tracing) Ccw.Log($"Tab handled by XAML first ({(taken ? "taken" : "not taken")}), then sent to the CoreWindow: handled {keyHandled}");
+        if (taken) DropCharacter(hwnd, before);
+        else ForwardTakenCharacter(hwnd, before);
         return result;
     }
-    static int pendingCharacters;
+
+    static object? Focused() =>
+        Mux.Window.Current?.Content?.XamlRoot is { } root ? Mux.Input.FocusManager.GetFocusedElement(root) : null;
+
+    /* review S1: a character is matched by its message (wParam, lParam, time), not counted. A key's character is the
+     * first WM_CHAR in the queue when its key message is dispatched (TranslateMessage posted it); Uno takes it from the
+     * queue when it is the next message. */
+    struct Character { public bool Present; public IntPtr W, L; public uint Time; }
+    static Character QueuedCharacter(IntPtr hwnd)
+    {
+        var m = stackalloc byte[48];
+        if (PeekMessageW(m, hwnd, 0x0102, 0x0102, 0) == 0) return default;
+        return new Character { Present = true, W = *(IntPtr*)(m + 16), L = *(IntPtr*)(m + 24), Time = *(uint*)(m + 32) };
+    }
+    static bool StillQueued(IntPtr hwnd, Character c)
+    {
+        var now = QueuedCharacter(hwnd);
+        return now.Present && now.W == c.W && now.L == c.L && now.Time == c.Time;
+    }
+    /* after Uno's window procedure: the character it took goes to the CoreWindow now; one still queued is delivered
+       when it is dispatched (and reaches the CoreWindow then) */
+    static void ForwardTakenCharacter(IntPtr hwnd, Character c)
+    {
+        if (!c.Present || StillQueued(hwnd, c)) return;
+        SendMessageW(FrameworkView.CoreHwnd, 0x0102, c.W, c.L);
+        if (Ccw.Tracing) Ccw.Log($"character {(long)c.W:x} sent to the CoreWindow");
+    }
+    /* a key XAML took has no character for the application */
+    static void DropCharacter(IntPtr hwnd, Character c)
+    {
+        if (!c.Present || !StillQueued(hwnd, c)) return;
+        var m = stackalloc byte[48];
+        _ = PeekMessageW(m, hwnd, 0x0102, 0x0102, 1 /* PM_REMOVE */);
+    }
+
+    /* CoreDispatcher.AcceleratorKeyActivated (ICoreAcceleratorKeys), registered when the CoreWindow is given to the view,
+     * before the application's code runs, as XAML's own handler is on Windows: it marks Tab's key-down handled while
+     * TabFirst sends it for a Tab XAML took. */
+    static bool acceleratorHooked, tabTakenByXaml;
+    static readonly Guid IID_ICoreAcceleratorKeys = new("9ffdf7f5-b8c9-4ef0-b7d2-1de626561fc8");
+    /* TypedEventHandler<CoreDispatcher, AcceleratorKeyEventArgs>: the pinterface IID (the same computation gives
+     * a3ec0774-55ac-5d61-8232-b35c5d35c93c for TypedEventHandler<CoreWindow, KeyEventArgs>) */
+    internal static readonly Guid IID_AcceleratorKeyHandler = new("136dff0d-f7e8-5153-b31c-86390c701880");
+    static readonly Guid IID_IAcceleratorKeyEventArgs = new("ff1c4c4a-9287-470b-836e-9086e3126ade");
+
+    internal static int HookAccelerator(IntPtr window)
+    {
+        if (acceleratorHooked) return 0;
+        IntPtr dispatcher = IntPtr.Zero, keys = IntPtr.Zero;
+        try
+        {
+            int hr = UI_Core_ICoreWindow_Call.get_Dispatcher(window, &dispatcher);
+            if (hr < 0) return hr;
+            hr = Ccw.QueryInterface(dispatcher, IID_ICoreAcceleratorKeys, out keys);
+            if (hr < 0) return hr;
+            var observer = new NativeDelegate(IID_AcceleratorKeyHandler, (_, args) =>
+            {
+                if (!tabTakenByXaml || args == IntPtr.Zero) return;
+                if (Ccw.QueryInterface(args, IID_IAcceleratorKeyEventArgs, out var a) < 0) return;
+                int type, key;
+                bool tabDown = ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)(*(IntPtr**)a)[6])(a, &type) >= 0 && type == 0 /* KeyDown */
+                    && ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)(*(IntPtr**)a)[7])(a, &key) >= 0 && key == 0x09;
+                Ccw.ComRelease(a);
+                if (!tabDown || Ccw.QueryInterface(args, Iids.UI_Core_ICoreWindowEventArgs, out var e) < 0) return;
+                _ = UI_Core_ICoreWindowEventArgs_Call.put_Handled(e, 1);
+                Ccw.ComRelease(e);
+            });
+            var r = Ccw.Get(observer, IID_AcceleratorKeyHandler);
+            long token;
+            hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, long*, int>)(*(IntPtr**)keys)[6])(keys, r, &token);
+            Ccw.ComRelease(r);
+            if (hr >= 0) acceleratorHooked = true;
+            Ccw.Log($"accelerator handler for Tab (BXAML-46): {hr:x8}");
+            return hr;
+        }
+        finally
+        {
+            if (keys != IntPtr.Zero) Ccw.ComRelease(keys);
+            if (dispatcher != IntPtr.Zero) Ccw.ComRelease(dispatcher);
+        }
+    }
     [DllImport("user32.dll")] static extern int PeekMessageW(byte* msg, IntPtr hwnd, uint min, uint max, uint remove);   /* WM_KEYDOWN..WM_CHAR, WM_SYSKEYDOWN..WM_SYSCHAR */
 
     /* Uno's window keeps its own idea of where it is (its position as a top-level window, taken as a position in the
@@ -872,25 +964,24 @@ public static unsafe class CoreWindowHost
             keyHandled = false;
             SendMessageW(FrameworkView.CoreHwnd, msg, w, l);
             if (Ccw.Tracing) Ccw.Log($"key message {msg:x} {(long)w:x} sent to the CoreWindow: handled {keyHandled}");
+            /* a handled key: Uno does not see it, and its character stays queued, for the CoreWindow when it is
+             * dispatched (Windows 10 gives the character after a handled KeyDown: c2, c3) */
             if (keyHandled) return IntPtr.Zero;
             if (msg is 0x0100 or 0x0104)
             {
-                /* TranslateMessage has posted the character of this key before the key message was dispatched; Uno takes
-                 * it from the queue itself, so the CoreWindow gets it now (CharacterReceived: the Calculator's digits) */
-                var m = stackalloc byte[48];
-                if (PeekMessageW(m, hwnd, 0x0102, 0x0102, 0) != 0)
-                {
-                    pendingCharacters++;
-                    SendMessageW(FrameworkView.CoreHwnd, 0x0102, *(IntPtr*)(m + 16), *(IntPtr*)(m + 24));
-                    if (Ccw.Tracing) Ccw.Log($"character {(long)*(IntPtr*)(m + 16):x} sent to the CoreWindow");
-                }
+                /* TranslateMessage has posted the character of this key before the key message was dispatched; Uno may
+                 * take it from the queue itself, and the CoreWindow then gets it from here (CharacterReceived: the
+                 * Calculator's digits) */
+                var before = QueuedCharacter(hwnd);
+                var result = CallWindowProcW(childProc, hwnd, msg, w, l);
+                ForwardTakenCharacter(hwnd, before);
+                return result;
             }
         }
         else if (msg is 0x0102 or 0x0106 && FrameworkView.CoreHwnd != IntPtr.Zero)
         {
-            /* a character that reached this window: the CoreWindow's, unless it was sent with its key */
-            if (pendingCharacters > 0) pendingCharacters--;
-            else SendMessageW(FrameworkView.CoreHwnd, msg, w, l);
+            /* a character that reached this window is the CoreWindow's: one Uno took with its key was sent then */
+            SendMessageW(FrameworkView.CoreHwnd, msg, w, l);
         }
         if (msg == 0x0084 /* WM_NCHITTEST */ && TitleBarHost.HitTest(hwnd, l) is { } hit) return hit;
         if (msg == WM_WINDOWPOSCHANGING && l != IntPtr.Zero)
