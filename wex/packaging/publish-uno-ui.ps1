@@ -47,6 +47,10 @@ $repro = (Select-String -Path $buildInfo -Pattern '^reproduced (\d+) builds, sha
 if (-not $repro -or [int]$repro[0].Groups[1].Value -lt 2 -or $repro[0].Groups[2].Value -ne $sha) {
     throw "$buildInfo does not say that two builds gave ${sha}: rebuild with build-uno-ui.ps1"
 }
+# the worktree path it was built at: the dll depends on it (build-uno-ui.ps1), so a rebuild matches only there
+$path = (Select-String -Path $buildInfo -Pattern '^path (.+)$').Matches
+if (-not $path) { throw "no build path in ${buildInfo}: rebuild with build-uno-ui.ps1" }
+$path = $path[0].Groups[1].Value
 $files = 'Uno.UI.dll', 'License.md', 'THIRD-PARTY-NOTICES.md', 'WINEEXPLORER-CHANGES.md', 'microsoft-ui-xaml-LICENSE.txt'
 $sums = $files | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 "$out\$_").Hash.ToLowerInvariant())  $_" }
 [IO.File]::WriteAllText("$out\SHA256SUMS", ($sums -join "`n") + "`n")
@@ -56,6 +60,8 @@ from $Repo commit $commit (branch wex/uno-ui-$($pin.WexUnoUiVersion)) by wex/pac
 The changes are listed in WINEEXPLORER-CHANGES.md. Apache License 2.0 (License.md); WrapGridLayout ports layout rules
 from microsoft-ui-xaml, MIT License (microsoft-ui-xaml-LICENSE.txt). This asset is the canonical build of that commit
 (XamlShim's CI and releases take it, not a rebuild); XamlShim checks its SHA-256 $sha.
+Built twice, cold, with the same bytes, in a worktree at $path (Uno's XAML generator names depend on the build path,
+so a rebuild gives these bytes only there).
 "@
 [IO.File]::WriteAllText("$out\notes.md", $notes)
 "tag $tag at $commit, Uno.UI.dll $sha, files in $out"
