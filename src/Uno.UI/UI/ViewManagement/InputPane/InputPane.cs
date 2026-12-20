@@ -1,3 +1,5 @@
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focused element is forced into
+// view above the soft keyboard. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 using System;
 using Windows.Foundation;
 using Uno.UI;
@@ -184,11 +186,12 @@ public partial class InputPane
 			targetRect = new Rect(0, -ExtraPixelsForBringIntoView, size.Width, size.Height + (2 * ExtraPixelsForBringIntoView));
 		}
 
+		// WINEEXPLORER CHANGE (BXAML-37): forced, as WinUI's InputPaneHandler
 		focusedElement.StartBringIntoView(new BringIntoViewOptions
 		{
 			AnimationDesired = false,
 			TargetRect = targetRect,
-		});
+		}, forceIntoView: true);
 	}
 #nullable disable
 }

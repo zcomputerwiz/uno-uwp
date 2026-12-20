@@ -1,6 +1,6 @@
 // Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the focus leaves a removed
 // item's container before it is cleaned up and is then brought into view; the arrow keys move the focus without the
-// focus padding. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+// focus padding and scroll the row into view whatever BringIntoViewOnFocusChange. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -173,12 +173,14 @@ namespace Microsoft.UI.Xaml.Controls
 					throw new ArgumentOutOfRangeException();
 			}
 
-			// StartBringIntoView shouldn't be needed, since the internal ScrollViewer has BringIntoViewOnFocusChange
-			// but since that property isn't currently supported, we have to manually BringIntoView.
+			// WINEEXPLORER CHANGE (BXAML-37): the row is scrolled to the viewport edge whatever the list's
+			// ScrollViewer.BringIntoViewOnFocusChange (forced): WinUI's arrow keys end in SetFocusedItem(.., shouldScrollIntoView
+			// TRUE) and Selector::ScrollIntoView, a panel scroll that does not read the property, which gates only the
+			// focus padding.
 			newContainer?.StartBringIntoView(new BringIntoViewOptions()
 			{
 				AnimationDesired = false
-			});
+			}, forceIntoView: true);
 			// WINEEXPLORER CHANGE: the row is in view already; the focus change does not scroll again with the focus
 			// padding (Windows 10: Down aligns the row with the viewport edge, BXAML-33)
 			var paddingSuppressed = Uno.UI.Xaml.Core.InputManager.SuppressFocusPadding;

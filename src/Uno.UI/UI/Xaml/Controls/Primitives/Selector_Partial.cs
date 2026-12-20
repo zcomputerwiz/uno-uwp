@@ -1,5 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): ScrollIntoView's element is forced
+// into view. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 
 using System;
 using System.Collections.Generic;
@@ -390,7 +392,7 @@ partial class Selector
 					{
 						AnimationDesired = animateIfBringIntoView
 					};
-					element.StartBringIntoView(options);
+					element.StartBringIntoView(options, forceIntoView: true); // WINEEXPLORER CHANGE (BXAML-37): a direct scroll, as WinUI's Selector::ScrollIntoView
 				}
 				break;
 		}

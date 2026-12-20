@@ -98,11 +98,16 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - Before: the property was stored but nothing read it; a ScrollViewer brought every request into view.
    - Now, as in WinUI: a ScrollViewer whose `BringIntoViewOnFocusChange` is false does not scroll for a bring-into-view
      request inside it unless the request is forced into view, and marks the request handled, so no outer scroller
-     acts on it either. That covers keyboard focus, an application's `StartBringIntoView` and a list's arrow keys.
+     acts on it either. That covers keyboard focus and an application's `StartBringIntoView`. A list's arrow keys still
+     scroll the new row to the viewport edge (forced): in WinUI they end in `Selector::ScrollIntoView`, a panel scroll
+     that does not read the property, which gates only their focus padding.
    - Forced, as in WinUI: the text caret (`TextBox`, `RichEditBox`), a `TextBox` getting the focus unless its own
      `ScrollViewer.BringIntoViewOnFocusChange` is false, `ComboBox` items, list and grid item automation peers'
-     `ScrollIntoView` and text-range automation, and `ScrollContentPresenter.MakeVisible` (a direct call). The flag
-     is internal (`BringIntoViewRequestedEventArgs.ForceIntoView`, `UIElement.StartBringIntoView(options, bool)`).
-   - Uno's own templates that set the property false (Pivot's scroller, the AutoSuggestBox suggestion list, a
-     scroll-bar-less `ScrollViewerStyle`) now behave as WinUI's do. WinUI's skip while the user manipulates the
-     scroller (`IsInManipulation`) is not ported.
+     `ScrollIntoView`, the scroll-item automation adapter, text-range automation, the focused element above the soft
+     keyboard (`InputPane`), `Selector`'s `ScrollIntoView` for other selectors (a direct API), and
+     `ScrollContentPresenter.MakeVisible` (a direct call). The flag is internal
+     (`BringIntoViewRequestedEventArgs.ForceIntoView`, `UIElement.StartBringIntoView(options, bool)`).
+   - Uno's own templates that set the property false now behave as WinUI's do: Pivot's scroller, the `TextBox` of the
+     `AutoSuggestBox` template (the property is on the box, so it gets the focus without an outer request being
+     forced), and a scroll-bar-less `ScrollViewerStyle` (`CalendarView` scrolls itself, so it is unaffected).
+     WinUI's skip while the user manipulates the scroller (`IsInManipulation`) is not ported.
