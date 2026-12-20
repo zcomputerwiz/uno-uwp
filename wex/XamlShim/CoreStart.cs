@@ -828,6 +828,33 @@ public static unsafe class CoreWindowHost
     }
 
     static bool IsKeyMessage(uint msg) => msg is 0x0100 or 0x0101 or 0x0104 or 0x0105;   /* WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP */
+    [DllImport("user32.dll")] static extern short GetKeyState(int key);
+
+    /* BXAML-46: Tab or Shift+Tab going down, without Ctrl or Alt. XAML handles it before the application sees it, as
+       WinUI does in its accelerator stage (microsoft-ui-xaml, MIT, JupiterWindow.cpp CJupiterWindow::AcceleratorKeyActivated:
+       the focus moves, or with no next tab stop is cleared), and the CoreWindow's AcceleratorKeyActivated and KeyDown
+       follow (Windows 10 19045, probe 1.0.80.0 v2 and 1.0.82.0 s1: at the key-down the application sees the Tab target
+       focused, or nothing past the last stop). WinUI 3 source; that the system XAML does the same is inferred from the
+       recordings. Uno handles the key in its own window procedure, so it goes there first, then to the CoreWindow, with
+       the key's character as other keys have it. Other keys keep the CoreWindow first. */
+    static IntPtr TabFirst(IntPtr hwnd, uint msg, IntPtr w, IntPtr l)
+    {
+        HookKeyEvents();
+        /* the character TranslateMessage posted for this key, taken note of before Uno can take it from the queue */
+        var m = stackalloc byte[48];
+        bool character = PeekMessageW(m, hwnd, 0x0102, 0x0102, 0) != 0;
+        IntPtr cw = character ? *(IntPtr*)(m + 16) : IntPtr.Zero, cl = character ? *(IntPtr*)(m + 24) : IntPtr.Zero;
+        var result = CallWindowProcW(childProc, hwnd, msg, w, l);
+        keyHandled = false;
+        SendMessageW(FrameworkView.CoreHwnd, msg, w, l);
+        if (Ccw.Tracing) Ccw.Log($"Tab handled by XAML first, then sent to the CoreWindow: handled {keyHandled}");
+        if (!keyHandled && character)
+        {
+            pendingCharacters++;
+            SendMessageW(FrameworkView.CoreHwnd, 0x0102, cw, cl);
+        }
+        return result;
+    }
     static int pendingCharacters;
     [DllImport("user32.dll")] static extern int PeekMessageW(byte* msg, IntPtr hwnd, uint min, uint max, uint remove);   /* WM_KEYDOWN..WM_CHAR, WM_SYSKEYDOWN..WM_SYSCHAR */
 
@@ -836,6 +863,9 @@ public static unsafe class CoreWindowHost
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static IntPtr ChildProc(IntPtr hwnd, uint msg, IntPtr w, IntPtr l)
     {
+        if (msg == 0x0100 && (long)w == 0x09 && FrameworkView.CoreHwnd != IntPtr.Zero
+            && (GetKeyState(0x11) & 0x8000) == 0 && (GetKeyState(0x12) & 0x8000) == 0)
+            return TabFirst(hwnd, msg, w, l);
         if (IsKeyMessage(msg) && FrameworkView.CoreHwnd != IntPtr.Zero)
         {
             HookKeyEvents();
