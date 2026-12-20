@@ -135,11 +135,6 @@ namespace Microsoft.UI.Xaml.Controls
 		{
 			var (prevIndex, prevContainer, prevItem) = FocusedIndexContainerItem;
 
-			if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
-			{
-				this.Log().Debug($"arrow key: from index {prevIndex} by {offset}, offset {ScrollViewer?.VerticalOffset}");
-			}
-
 			var newIndex = prevIndex + offset;
 			var newContainer = ContainerFromIndex(newIndex) as SelectorItem;
 			var newItem = ItemFromIndex(newIndex);
@@ -214,82 +209,50 @@ namespace Microsoft.UI.Xaml.Controls
 				Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView = suppressed;
 			}
 
+			// After the next layout. The row's container is looked up again when the key found none (the selection
+			// change's scroll realizes it), and a container that is not loaded yet waits for its Loaded, because
+			// StartBringIntoView drops a request from an element that is not loaded (within a second of the key).
+			var keyTime = Environment.TickCount64;
+
+			void Pad()
 			{
-				// After the next layout, and again when the scroll above ends (its final ViewChanged, within a second of
-				// the key: Windows pads after the edge scroll has ended). Padding a row that is already padded does not
-				// scroll, so applying it twice is harmless. The row's container is looked up again here when the key
-				// found none (the scroll realizes it).
-				var keyTime = Environment.TickCount64;
-				var scroller = ScrollViewer;
-
-				void Pad()
+				newContainer ??= ContainerFromIndex(newIndex) as SelectorItem;
+				if (newContainer is not null
+					&& XamlRoot is { } root
+					&& FocusManager.GetFocusedElement(root) == newContainer
+					&& MaterializedContainers.Contains(newContainer))
 				{
-					newContainer ??= ContainerFromIndex(newIndex) as SelectorItem;
-					if (newContainer is null)
+					if (!newContainer.IsLoaded)
 					{
-						return;
-					}
-					if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
-					{
-						var focusedNow = XamlRoot is { } r ? FocusManager.GetFocusedElement(r) : null;
-						this.Log().Debug($"focus padding: focused is the row {focusedNow == newContainer}, materialized {MaterializedContainers.Contains(newContainer)}, loaded {newContainer.IsLoaded}, rect {Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(newContainer)}, offset {scroller?.VerticalOffset}, {Environment.TickCount64 - keyTime} ms after the key");
-					}
-					if (XamlRoot is { } root
-						&& FocusManager.GetFocusedElement(root) == newContainer
-						&& MaterializedContainers.Contains(newContainer))
-					{
-						if (!newContainer.IsLoaded)
+						var waiting = newContainer;
+						void OnLoaded(object sender, RoutedEventArgs args)
 						{
-							// a container the scroll has just realized: StartBringIntoView drops a request from an element
-							// that is not loaded yet, so the padding waits for its Loaded
-							var waiting = newContainer;
-							void OnLoaded(object sender, RoutedEventArgs args)
+							waiting.Loaded -= OnLoaded;
+							if (Environment.TickCount64 - keyTime <= 1000)
 							{
-								waiting.Loaded -= OnLoaded;
-								if (Environment.TickCount64 - keyTime <= 1000)
-								{
-									Pad();
-								}
+								Pad();
 							}
-							waiting.Loaded += OnLoaded;
-							return;
 						}
-						newContainer.StartBringIntoView(new BringIntoViewOptions
-						{
-							AnimationDesired = false,
-							TargetRect = Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(newContainer),
-						});
-					}
-				}
-
-				void OnLayoutUpdated(object sender, object args)
-				{
-					LayoutUpdated -= OnLayoutUpdated;
-					Pad();
-				}
-
-				void OnViewChanged(object sender, ScrollViewerViewChangedEventArgs args)
-				{
-					if (Environment.TickCount64 - keyTime > 1000)
-					{
-						scroller.ViewChanged -= OnViewChanged;
+						waiting.Loaded += OnLoaded;
 						return;
 					}
-					if (!args.IsIntermediate)
+					newContainer.StartBringIntoView(new BringIntoViewOptions
 					{
-						scroller.ViewChanged -= OnViewChanged;
-						_ = global::Windows.UI.Core.CoreDispatcher.Main.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Low, Pad);
-					}
+						AnimationDesired = false,
+						TargetRect = Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(newContainer),
+					});
 				}
-
-				LayoutUpdated += OnLayoutUpdated;
-				if (scroller is not null)
-				{
-					scroller.ViewChanged += OnViewChanged;
-				}
-				// a layout pass comes even when the scroll above did not move the list
-				InvalidateArrange();
 			}
+
+			void OnLayoutUpdated(object sender, object args)
+			{
+				LayoutUpdated -= OnLayoutUpdated;
+				Pad();
+			}
+
+			LayoutUpdated += OnLayoutUpdated;
+			// a layout pass comes even when the scroll above did not move the list
+			InvalidateArrange();
 			return true;
 
 			void ExtendedSelectionCase()

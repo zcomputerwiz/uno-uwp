@@ -92,7 +92,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - A list's arrow keys (`ListViewBase`) align the row with the viewport edge, then the focus change adds the
      padding, as Windows 10 does: Down from row 0 scrolls the list to 40 px and about 30 ms later to 20 px (BXAML-33,
      probe 1.0.77.0 with every offset timed). An earlier version moved the focus without the padding, from a
-     recording read before the second scroll.
+     recording read before the second scroll. The padding is applied after the next layout; a row that had no
+     container when the key came (the selection change's scroll realizes it) is looked up again, and one that is not
+     loaded yet is padded on its `Loaded`, because `StartBringIntoView` drops a request from an element that is not
+     loaded (Wine, 1.0.80.0: 40 px, then 20 px 16 ms later).
 8. `ScrollViewer.BringIntoViewOnFocusChange` (`src/Uno.UI/UI/Xaml/Controls/ScrollContentPresenter/ScrollContentPresenter.mux.cs`),
    ported from microsoft-ui-xaml (MIT), `ScrollViewer_Partial.cpp` (`ScrollViewer::OnBringIntoViewRequested`).
    - Before: the property was stored but nothing read it; a ScrollViewer brought every request into view.

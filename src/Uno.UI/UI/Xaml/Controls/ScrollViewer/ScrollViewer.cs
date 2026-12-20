@@ -1306,11 +1306,6 @@ namespace Microsoft.UI.Xaml.Controls
 			HorizontalOffset = _pendingHorizontalOffset;
 			VerticalOffset = _pendingVerticalOffset;
 
-			if (oldVerticalOffset != VerticalOffset && this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
-			{
-				this.Log().Debug($"vertical offset {oldVerticalOffset} to {VerticalOffset}, intermediate {isIntermediate}, at {Environment.TickCount64}");
-			}
-
 			if (!isIntermediate && (oldHorizontalOffset != HorizontalOffset || oldVerticalOffset != VerticalOffset))
 			{
 				// Mirrors ScrollContentPresenter_Partial.cpp:871 (SetHorizontalOffsetPrivate /
