@@ -1170,10 +1170,21 @@ namespace Microsoft.UI.Xaml.Controls
 				VirtualizingPanelGenerator.KeepForLostFocus(removedFocused);
 			}
 
-			// WINEEXPLORER CHANGE (BXAML-34): once the layout has placed the container at its index, bring it into view
-			// with the focus padding, as a keyboard focus change does (Windows 10: row 2 deleted at 100 px, the new row 2
-			// at 80 px, the list goes to 60). Only while it is at an item's slot (review S1; WinUI skips a container in
-			// the garbage section the same way): a held or parked container is not where its item is.
+			// WINEEXPLORER CHANGE (BXAML-39): as WinUI does it (Selector_Partial.cpp, OnItemsChanged ItemRemoved and
+			// SetFocusedItem; ModernCollectionBasePanel_ViewportManagement_Partial.cpp, BeginTrackingFirstVisibleElement),
+			// in the delete's turn: the keyboard focus change brings the new focused container into view with the padding
+			// where it is before the layout, then the layout keeps the first visible element in place, so a removal above
+			// the view moves the offset back by the removed row (Windows 10: row 2 deleted at 100 px gives 60; row 11, the
+			// last whole row, deleted at 0 gives 40; row 14 deleted at 100 or 120 gives 160).
+			if (focusState == FocusState.Keyboard && BringIntoViewBeforeLayout(container, removedFocused))
+			{
+				return;
+			}
+
+			// WINEEXPLORER CHANGE (BXAML-34): when the slots before the layout are not known (above), once the layout has
+			// placed the container at its index, bring it into view with the focus padding, as a keyboard focus change
+			// does. Only while it is at an item's slot (review S1; WinUI skips a container in the garbage section the same
+			// way): a held or parked container is not where its item is.
 			if (focusState == FocusState.Keyboard)
 			{
 				void OnLayoutUpdated(object sender, object args)
@@ -1211,6 +1222,67 @@ namespace Microsoft.UI.Xaml.Controls
 
 				return false;
 			}
+		}
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-39): moves the list's vertical scroller, in the turn of a removal, to where WinUI's
+		/// keyboard focus change and its first-visible-element tracking take it: <paramref name="focused"/> (the container
+		/// that now has the focus) brought into view with the focus padding at the slot it has before the layout, then
+		/// the offset moved back by the height of <paramref name="removed"/> when the removed row began above the view.
+		/// False, with nothing changed, when the slots are not known (no vertical scroller, containers not arranged).
+		/// </summary>
+		private bool BringIntoViewBeforeLayout(SelectorItem focused, FrameworkElement removed)
+		{
+			if (ScrollViewer is not { } scroller
+				|| scroller.Content is not UIElement content
+				|| scroller.ScrollableHeight <= 0
+				|| scroller.ViewportHeight <= 0
+				|| removed.ActualHeight <= 0
+				|| focused.ActualHeight <= 0
+				|| !focused.IsLoaded)
+			{
+				return false;
+			}
+
+			double removedTop, focusedTop;
+			try
+			{
+				removedTop = removed.TransformToVisual(content).TransformPoint(default).Y;
+				focusedTop = focused.TransformToVisual(content).TransformPoint(default).Y;
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+
+			var padded = Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(focused);
+			var top = focusedTop + padded.Y;
+			var bottom = top + padded.Height;
+			var viewport = scroller.ViewportHeight;
+			var offset = scroller.VerticalOffset;
+			if (top < offset)
+			{
+				offset = top;
+			}
+			else if (bottom > offset + viewport)
+			{
+				offset = Math.Max(top, bottom - viewport);
+			}
+
+			// the first-visible-element tracking: the layout keeps that element where it is, so a row removed before it
+			// moves the offset back by its height
+			if (removedTop < offset)
+			{
+				offset -= removed.ActualHeight;
+			}
+
+			offset = Math.Max(0, offset);
+			if (offset != scroller.VerticalOffset)
+			{
+				scroller.ChangeView(null, offset, null, disableAnimation: true);
+			}
+
+			return true;
 		}
 
 		private void CleanUpContainers(ICollection<DependencyObject> containersToCleanup)

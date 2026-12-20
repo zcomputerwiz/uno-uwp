@@ -76,10 +76,15 @@ every other Uno assembly is the unchanged 7.0.65 package.
      `LostFocus` items before it, so they run first, and steady normal-priority work cannot hold it back as it could
      at low priority. The mark that defers it is consumed by the container's first recycle or reuse, and a container
      that still has the focus is not deferred; index repair leaves a deferred container alone.
-   - That focus move does not bring the container into view (it is not laid out at its index yet). With keyboard
-     focus, once the panel has laid the items out again, the new container is brought into view with the focus
-     padding of item 7, and only while it is at an item's slot: not when it is the held container of item 1 or has
-     no item (as WinUI skips a container in its panel's garbage section).
+   - With keyboard focus, the list's vertical scroller moves in the removal's turn as WinUI's does (microsoft-ui-xaml,
+     MIT: `Selector_Partial.cpp` `OnItemsChanged` and `SetFocusedItem`, `ModernCollectionBasePanel_ViewportManagement_Partial.cpp`
+     `BeginTrackingFirstVisibleElement`; BXAML-39): the new container is brought into view with the focus padding of
+     item 7 at the slot it has before the layout, then the offset moves back by the removed row's height when that
+     row began above the view (the panel keeps the first visible element in place). Windows 10 19045: row 2 deleted
+     at 100 px gives 60, row 11 (the last whole row) at 0 gives 40, row 14 at 100 or 120 gives 160.
+   - When those slots are not known (no vertical scroller, containers not arranged), the new container is brought into
+     view once the panel has laid the items out again, and only while it is at an item's slot: not when it is the
+     held container of item 1 or has no item (as WinUI skips a container in its panel's garbage section).
 7. Focus padding (`src/Uno.UI/UI/Xaml/Internal/InputManager.cs`), ported from microsoft-ui-xaml (MIT),
    `BringIntoViewHandler.cpp`.
    - Before: an element that got the keyboard focus was brought into view exactly at its bounds.
