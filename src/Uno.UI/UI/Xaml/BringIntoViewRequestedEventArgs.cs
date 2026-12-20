@@ -1,4 +1,6 @@
-﻿using Uno.UI.Xaml.Input;
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): a request can be forced into
+// view. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+using Uno.UI.Xaml.Input;
 using Windows.Foundation;
 
 namespace Microsoft.UI.Xaml;
@@ -63,4 +65,11 @@ public partial class BringIntoViewRequestedEventArgs : RoutedEventArgs, IHandlea
 	/// position of the TargetRect after satisfying the requested VerticalAlignmentRatio.
 	/// </summary>
 	public double VerticalOffset { get; set; }
+
+	/// <summary>
+	/// WINEEXPLORER CHANGE (BXAML-37): the request is brought into view even by a ScrollViewer whose
+	/// BringIntoViewOnFocusChange is false (WinUI's CBringIntoViewRequestedEventArgs::m_forceIntoView): text caret,
+	/// automation and ComboBox requests.
+	/// </summary>
+	internal bool ForceIntoView { get; set; }
 }

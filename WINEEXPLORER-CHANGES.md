@@ -93,3 +93,16 @@ every other Uno assembly is the unchanged 7.0.65 package.
      padding, which is what Windows 10 shows (Down from row 0, the list at its end: the list goes to 40 px, not 20).
      This is Windows 10's behaviour, kept on purpose: microsoft-ui-xaml at HEAD pads arrow keys too
      (`ListViewBase::ScrollIntoViewWithFocusPadding`, added 2026-12-12), so a later port from it must not change it.
+8. `ScrollViewer.BringIntoViewOnFocusChange` (`src/Uno.UI/UI/Xaml/Controls/ScrollContentPresenter/ScrollContentPresenter.mux.cs`),
+   ported from microsoft-ui-xaml (MIT), `ScrollViewer_Partial.cpp` (`ScrollViewer::OnBringIntoViewRequested`).
+   - Before: the property was stored but nothing read it; a ScrollViewer brought every request into view.
+   - Now, as in WinUI: a ScrollViewer whose `BringIntoViewOnFocusChange` is false does not scroll for a bring-into-view
+     request inside it unless the request is forced into view, and marks the request handled, so no outer scroller
+     acts on it either. That covers keyboard focus, an application's `StartBringIntoView` and a list's arrow keys.
+   - Forced, as in WinUI: the text caret (`TextBox`, `RichEditBox`), a `TextBox` getting the focus unless its own
+     `ScrollViewer.BringIntoViewOnFocusChange` is false, `ComboBox` items, list and grid item automation peers'
+     `ScrollIntoView` and text-range automation, and `ScrollContentPresenter.MakeVisible` (a direct call). The flag
+     is internal (`BringIntoViewRequestedEventArgs.ForceIntoView`, `UIElement.StartBringIntoView(options, bool)`).
+   - Uno's own templates that set the property false (Pivot's scroller, the AutoSuggestBox suggestion list, a
+     scroll-bar-less `ScrollViewerStyle`) now behave as WinUI's do. WinUI's skip while the user manipulates the
+     scroller (`IsInManipulation`) is not ported.

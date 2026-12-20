@@ -1,5 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the range is forced into view.
+// Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 
 // MUX Reference textrangeadapter.cpp, TextRangeAdapter.h, tag winui3/release/2.4.0, commit e8442d07a
 
@@ -789,7 +791,7 @@ internal sealed partial class TextRangeAdapter : ITextRangeProvider
 
 			// TODO Uno (UIA): UIElement.BringIntoView(rect, forceIntoView, useAnimation) overload not available;
 			// use the parameterless BringIntoView as a best-effort scroll.
-			_pTextOwner.StartBringIntoView(new BringIntoViewOptions { TargetRect = finalRect });
+			_pTextOwner.StartBringIntoView(new BringIntoViewOptions { TargetRect = finalRect }, forceIntoView: true); // WINEEXPLORER CHANGE (BXAML-37): forced, as in WinUI
 		}
 	}
 

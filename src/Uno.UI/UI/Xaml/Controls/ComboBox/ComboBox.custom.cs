@@ -1,5 +1,7 @@
 ﻿// This contains Uno-specific logic for ComboBox. Ideally, it will be possible to remove when we port further portions
 // of the control from WinUI
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the item is forced into view.
+// Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 
 #nullable enable
 
@@ -450,7 +452,7 @@ public partial class ComboBox : Selector
 		item.StartBringIntoView(new BringIntoViewOptions()
 		{
 			AnimationDesired = false
-		});
+		}, forceIntoView: true); // WINEEXPLORER CHANGE (BXAML-37): forced, as WinUI's ComboBox
 		item.Focus(FocusState.Keyboard);
 
 		SetFocusedIndex(index);

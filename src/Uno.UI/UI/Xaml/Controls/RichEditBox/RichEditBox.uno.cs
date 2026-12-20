@@ -1,3 +1,5 @@
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the caret is forced into view.
+// Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 #nullable enable
 
 using System;
@@ -543,7 +545,7 @@ namespace Microsoft.UI.Xaml.Controls
 				_bringIntoViewTargetIndex = index;
 				try
 				{
-					StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+					StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false }, forceIntoView: true); // WINEEXPLORER CHANGE (BXAML-37): the caret, forced as in WinUI
 				}
 				finally
 				{

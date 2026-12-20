@@ -1,4 +1,6 @@
-﻿using Uno.UI.DataBinding;
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): MakeVisible's request is forced
+// into view. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+using Uno.UI.DataBinding;
 using System;
 using Windows.Foundation;
 using Uno.UI;
@@ -73,7 +75,8 @@ namespace Microsoft.UI.Xaml.Controls
 				AnimationDesired = true,
 				TargetRect = rectangle,
 				TargetElement = visual,
-				OriginalSource = visual
+				OriginalSource = visual,
+				ForceIntoView = true, // WINEEXPLORER CHANGE (BXAML-37): a direct call, not a request the ScrollViewer may decline
 			};
 			OnBringIntoViewRequested(args);
 

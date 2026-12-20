@@ -1,4 +1,6 @@
 // MUX Reference GridViewItemDataAutomationPeer_Partial.cpp, tag winui3/release/1.8.4
+// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the container is forced into
+// view. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
 
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
@@ -41,7 +43,7 @@ public partial class GridViewItemDataAutomationPeer : SelectorItemAutomationPeer
 			container.StartBringIntoView(new BringIntoViewOptions
 			{
 				AnimationDesired = false,
-			});
+			}, forceIntoView: true); // WINEEXPLORER CHANGE (BXAML-37): forced, as WinUI's peer
 		}
 	}
 

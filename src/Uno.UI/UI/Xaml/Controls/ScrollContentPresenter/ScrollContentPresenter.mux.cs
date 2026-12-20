@@ -1,4 +1,7 @@
-﻿using System;
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): a ScrollViewer with
+// BringIntoViewOnFocusChange false brings only forced requests into view, ported from microsoft-ui-xaml (MIT),
+// ScrollViewer_Partial.cpp. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+using System;
 using Windows.Foundation;
 using Uno.UI.Helpers.WinUI;
 using Uno.Extensions;
@@ -85,6 +88,16 @@ public partial class ScrollContentPresenter
 			// - It was handled already.
 			// - The target element is this ScrollPresenter itself. A parent scrollPresenter may fulfill the request instead then.
 			// - The target element is effectively collapsed within the ScrollPresenter.
+			return;
+		}
+
+		// WINEEXPLORER CHANGE (BXAML-37), as WinUI's ScrollViewer::OnBringIntoViewRequested: a ScrollViewer whose
+		// BringIntoViewOnFocusChange is false (an app that handles bringing into view itself) does not scroll for a
+		// request unless it is forced into view (text caret, automation, ComboBox), and marks it handled either way,
+		// so no outer scroller acts on it.
+		if (!args.ForceIntoView && Scroller is { BringIntoViewOnFocusChange: false })
+		{
+			args.Handled = true;
 			return;
 		}
 

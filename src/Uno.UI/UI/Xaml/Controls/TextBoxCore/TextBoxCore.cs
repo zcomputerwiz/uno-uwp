@@ -1,4 +1,6 @@
-﻿#nullable enable
+﻿// Modified by WineExplorer on branch wex/uno-ui-7.0.65 (Uno 7.0.65, commit 30034eef): the caret and the focused box are
+// forced into view as in WinUI. Changed lines are marked WINEEXPLORER CHANGE; see WINEEXPLORER-CHANGES.md.
+#nullable enable
 
 using System;
 using System.Linq;
@@ -135,7 +137,8 @@ internal sealed partial class TextBoxCore
 
 	private bool IsFocused => _host.Owner.IsFocused;
 
-	private void StartBringIntoView(BringIntoViewOptions options) => _host.Owner.StartBringIntoView(options);
+	// WINEEXPLORER CHANGE (BXAML-37): the caret is forced into view, as WinUI's CTextBoxBase::BringLastVisibleRectIntoView
+	private void StartBringIntoView(BringIntoViewOptions options) => _host.Owner.StartBringIntoView(options, forceIntoView: true);
 
 	private FlyoutBase ContextFlyout
 	{
@@ -573,10 +576,12 @@ internal sealed partial class TextBoxCore
 		}
 
 		_forceFocusedVisualState = false;
+		// WINEEXPLORER CHANGE (BXAML-37): on getting the focus, forced unless the box's own
+		// ScrollViewer.BringIntoViewOnFocusChange is false (WinUI's CTextBoxBase::RaisePendingBringLastVisibleRectIntoView)
 		owner.StartBringIntoView(new BringIntoViewOptions
 		{
 			AnimationDesired = false
-		});
+		}, forceIntoView: ScrollViewer.GetBringIntoViewOnFocusChange(owner));
 	}
 
 	internal void ApplyTemplate()
