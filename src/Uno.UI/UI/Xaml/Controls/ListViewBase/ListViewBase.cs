@@ -232,12 +232,28 @@ namespace Microsoft.UI.Xaml.Controls
 					if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
 					{
 						var focusedNow = XamlRoot is { } r ? FocusManager.GetFocusedElement(r) : null;
-						this.Log().Debug($"focus padding: focused is the row {focusedNow == newContainer}, materialized {MaterializedContainers.Contains(newContainer)}, rect {Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(newContainer)}, offset {scroller?.VerticalOffset}, {Environment.TickCount64 - keyTime} ms after the key");
+						this.Log().Debug($"focus padding: focused is the row {focusedNow == newContainer}, materialized {MaterializedContainers.Contains(newContainer)}, loaded {newContainer.IsLoaded}, rect {Uno.UI.Xaml.Core.InputManager.GetFocusBringIntoViewRect(newContainer)}, offset {scroller?.VerticalOffset}, {Environment.TickCount64 - keyTime} ms after the key");
 					}
 					if (XamlRoot is { } root
 						&& FocusManager.GetFocusedElement(root) == newContainer
 						&& MaterializedContainers.Contains(newContainer))
 					{
+						if (!newContainer.IsLoaded)
+						{
+							// a container the scroll has just realized: StartBringIntoView drops a request from an element
+							// that is not loaded yet, so the padding waits for its Loaded
+							var waiting = newContainer;
+							void OnLoaded(object sender, RoutedEventArgs args)
+							{
+								waiting.Loaded -= OnLoaded;
+								if (Environment.TickCount64 - keyTime <= 1000)
+								{
+									Pad();
+								}
+							}
+							waiting.Loaded += OnLoaded;
+							return;
+						}
 						newContainer.StartBringIntoView(new BringIntoViewOptions
 						{
 							AnimationDesired = false,
