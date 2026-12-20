@@ -899,7 +899,7 @@ namespace Microsoft.UI.Xaml.Controls
 
 					SaveContainersBeforeRemoveForIndexRepair(args.OldStartingIndex, args.OldItems.Count);
 					var removedContainers = CaptureContainers(args.OldStartingIndex, args.OldItems.Count);
-					var slotsBeforeRemoval = CaptureSlotsBeforeLayout(removedContainers); // WINEEXPLORER CHANGE (BXAML-39)
+					var slotsBeforeRemoval = CaptureSlotsBeforeLayout(removedContainers, args.OldItems.Count); // WINEEXPLORER CHANGE (BXAML-39)
 					RemoveItems(args.OldStartingIndex, args.OldItems.Count, section);
 					RepairIndices();
 					MoveFocusOffRemovedContainers(removedContainers, args.OldStartingIndex, section, slotsBeforeRemoval); // WINEEXPLORER CHANGE
@@ -1264,7 +1264,11 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			// the first-visible-element tracking: the layout keeps that element where it is, so a row removed before it
-			// moves the offset back by its height
+			// moves the offset back by its height. WinUI picks that element before the focus change, at the old offset;
+			// this compares with the offset after the bring-into-view. With the new focus on the row after the removed
+			// one (or the row before it, when the last row was removed), both give the same answer unless the view is
+			// shorter than about two rows (review). A row partly above the view counts as before it (Windows: row 2 at
+			// 80 to 120 deleted at 100 gives 60).
 			if (removedTop < offset)
 			{
 				offset -= removed.ActualHeight;
@@ -1283,9 +1287,15 @@ namespace Microsoft.UI.Xaml.Controls
 		/// WINEEXPLORER CHANGE (BXAML-39): when the focus is in one of <paramref name="removedContainers"/>, the tops of
 		/// the materialized containers in the scroller's content, before the removal moves them; otherwise null.
 		/// </summary>
-		private Dictionary<DependencyObject, double> CaptureSlotsBeforeLayout(ICollection<DependencyObject> removedContainers)
+		private Dictionary<DependencyObject, double> CaptureSlotsBeforeLayout(ICollection<DependencyObject> removedContainers, int removedCount)
 		{
-			if (removedContainers.Count == 0
+			// Only for one item removed (review S1: WinUI's tracking moves by everything removed before the first
+			// visible element; not recorded), and only for a panel of one item per row stacked vertically (review M1:
+			// in a wrapping panel the following items reflow, so neither the next item's old slot nor a row's height
+			// applies). Other cases take the fallback after the layout.
+			if (removedCount != 1
+				|| !StacksItemsVertically()
+				|| removedContainers.Count == 0
 				|| XamlRoot is not { } xamlRoot
 				|| FocusManager.GetFocusedElement(xamlRoot) is not DependencyObject focused
 				|| ScrollViewer?.Content is not UIElement content)
@@ -1311,21 +1321,41 @@ namespace Microsoft.UI.Xaml.Controls
 			var slots = new Dictionary<DependencyObject, double>();
 			foreach (var container in MaterializedContainers)
 			{
-				if (container is UIElement element)
+				// Uno's TransformToVisual does not fail for an element outside the content's tree (review): such a
+				// container is left out, and the fallback after the layout serves it
+				if (container is UIElement element && IsDescendantOf(element, content))
 				{
-					try
-					{
-						slots[container] = element.TransformToVisual(content).TransformPoint(default).Y;
-					}
-					catch (Exception)
-					{
-						// not in the content's tree: left out, and the fallback after the layout serves it
-					}
+					slots[container] = element.TransformToVisual(content).TransformPoint(default).Y;
 				}
 			}
 
 			return slots;
+
+			static bool IsDescendantOf(DependencyObject element, DependencyObject ancestor)
+			{
+				for (var current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element); current is not null;
+					current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+				{
+					if (current == ancestor)
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
 		}
+
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-39, review M1): the items panel stacks one item per row vertically.
+		/// (VirtualizingStackPanel is left to the fallback: its Orientation is not implemented on Skia.)
+		/// </summary>
+		private bool StacksItemsVertically() => ItemsPanelRoot switch
+		{
+			ItemsStackPanel panel => panel.Orientation == Orientation.Vertical,
+			StackPanel panel => panel.Orientation == Orientation.Vertical,
+			_ => false,
+		};
 
 		private void CleanUpContainers(ICollection<DependencyObject> containersToCleanup)
 		{
