@@ -90,7 +90,7 @@ public partial class ScrollContentPresenter
 
 		if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
 		{
-			this.Log().Debug($"bring into view: handled {args.Handled}, forced {args.ForceIntoView}, target {args.TargetElement?.GetType().Name}, rect {args.TargetRect}, offset {Scroller?.VerticalOffset}, focus change {Scroller?.BringIntoViewOnFocusChange}");
+			this.Log().Debug($"bring into view: handled {args.Handled}, forced {args.ForceIntoView}, target {args.TargetElement?.GetType().Name}, rect {args.TargetRect}, offset {Scroller?.VerticalOffset}, focus change {Scroller?.BringIntoViewOnFocusChange}, at {Environment.TickCount64}");
 		}
 
 		if (args.Handled ||
