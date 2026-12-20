@@ -106,6 +106,23 @@ public unsafe partial class UI_Xaml_Markup_XamlMarkupHelper_Factory
     }
 }
 
+/* XamlReader.Load for the application (an item template built from a string, BXAML-43): Uno's reader, the one XbfLoader
+ * uses for compiled pages; the object it builds is handed out as its wrapper */
+public unsafe partial class UI_Xaml_Markup_XamlReader_Factory
+{
+    int IUI_Xaml_Markup_IXamlReaderStatics_Abi.Load(IntPtr xaml, IntPtr* result)
+    {
+        var built = Microsoft.UI.Xaml.Markup.XamlReader.Load(HString.Read(xaml));
+        if (Ccw.Calls) Ccw.Log($"XamlReader.Load: {built?.GetType().Name ?? "null"}");
+        *result = Boxing.BoxObject(built);
+        return 0;
+    }
+
+    /* Uno checks no templates while loading: the same as Load */
+    int IUI_Xaml_Markup_IXamlReaderStatics_Abi.LoadWithInitialTemplateValidation(IntPtr xaml, IntPtr* result) =>
+        ((IUI_Xaml_Markup_IXamlReaderStatics_Abi)this).Load(xaml, result);
+}
+
 public unsafe partial class UI_Xaml_FrameworkElement
 {
     int IUI_Xaml_IFrameworkElement_Abi.put_Width(double value)

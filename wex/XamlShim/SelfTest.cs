@@ -31,6 +31,7 @@ static unsafe class SelfTest
             Check(started == 0, $"the Uno host starts on this thread: {started:x8}");
             MutableSetterRule();
             CompositionNotActivatable();
+            ApplicationXamlReader();
             RoutedEventBoxing();
             LargeSurfaceBrush();
             PanelSwapChain();
@@ -899,6 +900,33 @@ static unsafe class SelfTest
     }
 
     /* the shim's Windows.UI.Composition wrappers are reached only through ElementCompositionPreview */
+    /* BXAML-43: an application activates XamlReader and loads an item template from a string, as the probe's sessions
+     * biglistdelinner1000 and viewtiles do; Windows 10 runs both */
+    static void ApplicationXamlReader()
+    {
+        IntPtr factory;
+        int hr;
+        fixed (char* n = "Windows.UI.Xaml.Markup.XamlReader")
+            hr = ((delegate* unmanaged<char*, IntPtr*, int>)&XamlShim.Activation.GetActivationFactory)(n, &factory);
+        Check(hr == 0 && factory != IntPtr.Zero, $"XamlReader is activatable: {hr:x8}");
+        if (hr != 0) return;
+        hr = Ccw.QueryInterface(factory, Iids.UI_Xaml_Markup_IXamlReaderStatics, out var statics);
+        Ccw.ComRelease(factory);
+        Check(hr == 0, $"XamlReader's statics: {hr:x8}");
+        if (hr != 0) return;
+        var xaml = HString.Create("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+                                  "<Border Width='100' Height='100'><TextBlock Text='{Binding}' /></Border></DataTemplate>");
+        IntPtr result = IntPtr.Zero;
+        hr = UI_Xaml_Markup_IXamlReaderStatics_Call.Load(statics, xaml, &result);
+        HString.Delete(xaml);
+        var template = hr == 0 ? Boxing.Unbox(result) as Mux.DataTemplate : null;
+        var content = template?.LoadContent() as Mux.Controls.Border;
+        Check(hr == 0 && content is { Width: 100, Height: 100, Child: Mux.Controls.TextBlock },
+              $"XamlReader.Load gives an item template: {hr:x8}, {template?.GetType().Name ?? "null"}, {content?.GetType().Name ?? "no content"}");
+        if (result != IntPtr.Zero) Ccw.ComRelease(result);
+        Ccw.ComRelease(statics);
+    }
+
     static void CompositionNotActivatable()
     {
         foreach (var name in new[] { "Windows.UI.Composition.Compositor", "Windows.UI.Composition.Visual" })

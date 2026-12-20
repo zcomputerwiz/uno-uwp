@@ -263,6 +263,8 @@ Windows.UI.Xaml.Controls.SelectionChangedEventArgs
 --class
 Windows.UI.Xaml.Markup.XamlMarkupHelper
 --class
+Windows.UI.Xaml.Markup.XamlReader
+--class
 Windows.UI.Xaml.Controls.ComboBox
 --class
 Windows.UI.Xaml.Controls.ComboBoxItem
