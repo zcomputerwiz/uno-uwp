@@ -185,6 +185,10 @@ namespace Microsoft.UI.Xaml.Controls
 					throw new ArgumentOutOfRangeException();
 			}
 
+			// WINEEXPLORER CHANGE (BXAML-33): a row out of view had no container before the key; the selection change above
+			// (SelectedIndex, Selector.SetFocusedItem and its ScrollIntoView) may have realized it
+			newContainer ??= ContainerFromIndex(newIndex) as SelectorItem;
+
 			// WINEEXPLORER CHANGE (BXAML-37): the row is scrolled to the viewport edge whatever the list's
 			// ScrollViewer.BringIntoViewOnFocusChange (forced): WinUI's arrow keys end in SetFocusedItem(.., shouldScrollIntoView
 			// TRUE) and Selector::ScrollIntoView, a panel scroll that does not read the property, which gates only the
@@ -210,16 +214,21 @@ namespace Microsoft.UI.Xaml.Controls
 				Uno.UI.Xaml.Core.InputManager.SuppressFocusBringIntoView = suppressed;
 			}
 
-			if (newContainer is not null)
 			{
 				// After the next layout, and again when the scroll above ends (its final ViewChanged, within a second of
 				// the key: Windows pads after the edge scroll has ended). Padding a row that is already padded does not
-				// scroll, so applying it twice is harmless.
+				// scroll, so applying it twice is harmless. The row's container is looked up again here when the key
+				// found none (the scroll realizes it).
 				var keyTime = Environment.TickCount64;
 				var scroller = ScrollViewer;
 
 				void Pad()
 				{
+					newContainer ??= ContainerFromIndex(newIndex) as SelectorItem;
+					if (newContainer is null)
+					{
+						return;
+					}
 					if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
 					{
 						var focusedNow = XamlRoot is { } r ? FocusManager.GetFocusedElement(r) : null;
