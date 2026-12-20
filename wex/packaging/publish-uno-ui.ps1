@@ -41,6 +41,12 @@ Copy-Item "$here\extra-licenses\microsoft-ui-xaml-LICENSE.txt" "$out\microsoft-u
 $buildInfo = Join-Path $Cache "$commit\build.txt"
 $sdk = if (Test-Path $buildInfo) { (Select-String -Path $buildInfo -Pattern '^sdk (.+)$').Matches[0].Groups[1].Value } else { $null }
 if (-not $sdk) { throw "no SDK version in ${buildInfo}: rebuild with build-uno-ui.ps1" }
+# only a build that two builds reproduced byte for byte (build-uno-ui.ps1); the cached dll is the one the pin names and
+# the tests used, never a rebuild
+$repro = (Select-String -Path $buildInfo -Pattern '^reproduced (\d+) builds, sha256 ([0-9a-f]{64})$').Matches
+if (-not $repro -or [int]$repro[0].Groups[1].Value -lt 2 -or $repro[0].Groups[2].Value -ne $sha) {
+    throw "$buildInfo does not say that two builds gave ${sha}: rebuild with build-uno-ui.ps1"
+}
 $files = 'Uno.UI.dll', 'License.md', 'THIRD-PARTY-NOTICES.md', 'WINEEXPLORER-CHANGES.md', 'microsoft-ui-xaml-LICENSE.txt'
 $sums = $files | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 "$out\$_").Hash.ToLowerInvariant())  $_" }
 [IO.File]::WriteAllText("$out\SHA256SUMS", ($sums -join "`n") + "`n")
