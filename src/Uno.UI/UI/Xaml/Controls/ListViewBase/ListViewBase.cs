@@ -135,6 +135,11 @@ namespace Microsoft.UI.Xaml.Controls
 		{
 			var (prevIndex, prevContainer, prevItem) = FocusedIndexContainerItem;
 
+			if (this.Log().IsEnabled(Uno.Foundation.Logging.LogLevel.Debug))
+			{
+				this.Log().Debug($"arrow key: from index {prevIndex} by {offset}, offset {ScrollViewer?.VerticalOffset}");
+			}
+
 			var newIndex = prevIndex + offset;
 			var newContainer = ContainerFromIndex(newIndex) as SelectorItem;
 			var newItem = ItemFromIndex(newIndex);
