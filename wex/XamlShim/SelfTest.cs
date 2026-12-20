@@ -924,6 +924,13 @@ static unsafe class SelfTest
         Check(hr == 0 && content is { Width: 100, Height: 100, Child: Mux.Controls.TextBlock },
               $"XamlReader.Load gives an item template: {hr:x8}, {template?.GetType().Name ?? "null"}, {content?.GetType().Name ?? "no content"}");
         if (result != IntPtr.Zero) Ccw.ComRelease(result);
+        /* markup it cannot read: E_XAML_PARSE_FAILED, as on Windows, and no object */
+        var broken = HString.Create("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Border>");
+        IntPtr none = (IntPtr)1;
+        hr = UI_Xaml_Markup_IXamlReaderStatics_Call.Load(statics, broken, &none);
+        HString.Delete(broken);
+        Check(hr == unchecked((int)0x802B000A) && none == IntPtr.Zero, $"XamlReader.Load of malformed markup: {hr:x8}");
+        if (hr == 0 && none != IntPtr.Zero && none != (IntPtr)1) Ccw.ComRelease(none);
         Ccw.ComRelease(statics);
     }
 

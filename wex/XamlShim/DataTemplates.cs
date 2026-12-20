@@ -110,9 +110,19 @@ public unsafe partial class UI_Xaml_Markup_XamlMarkupHelper_Factory
  * uses for compiled pages; the object it builds is handed out as its wrapper */
 public unsafe partial class UI_Xaml_Markup_XamlReader_Factory
 {
+    /* E_XAML_PARSE_FAILED: what Windows returns for markup it cannot read (review nit) */
+    const int E_XAML_PARSE_FAILED = unchecked((int)0x802B000A);
+
     int IUI_Xaml_Markup_IXamlReaderStatics_Abi.Load(IntPtr xaml, IntPtr* result)
     {
-        var built = Microsoft.UI.Xaml.Markup.XamlReader.Load(HString.Read(xaml));
+        object built;
+        try { built = Microsoft.UI.Xaml.Markup.XamlReader.Load(HString.Read(xaml)); }
+        catch (Exception e)
+        {
+            *result = IntPtr.Zero;
+            Ccw.Log($"XamlReader.Load failed: {e.GetType().Name} {e.Message}");
+            return E_XAML_PARSE_FAILED;
+        }
         if (Ccw.Calls) Ccw.Log($"XamlReader.Load: {built?.GetType().Name ?? "null"}");
         *result = Boxing.BoxObject(built);
         return 0;

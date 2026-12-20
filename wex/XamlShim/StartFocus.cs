@@ -26,6 +26,9 @@ static class StartFocus
     static readonly PropertyInfo? inputManager = contentRoot?.PropertyType.GetProperty("InputManager", Inner);
     static readonly PropertyInfo? lastDevice = inputManager?.PropertyType.GetProperty("LastInputDeviceType", Inner);
     static readonly PropertyInfo? rootElement = typeof(Window).GetProperty("RootElement", Inner);
+    /* Tab past the last tab stop leaves the content and comes back (Uno patch, BXAML-33/40): a CoreWindow application's
+       window only, never a DesktopWindowXamlSource's (review M1) */
+    static readonly PropertyInfo? tabLeaves = typeof(FocusManager).GetProperty("TabLeavesContent", Inner);
 
     /* Uno's internal members used here, as expected; Missing names those not found so (a self-test checks it) */
     internal static readonly string Missing = string.Join(", ", new[]
@@ -40,6 +43,7 @@ static class StartFocus
             !Enum.IsDefined(lastDevice.PropertyType, "None") || !Enum.IsDefined(lastDevice.PropertyType, "Keyboard")
             ? "FocusManager.ContentRoot.InputManager.LastInputDeviceType, writable, with None and Keyboard" : null,
         rootElement == null || rootElement.PropertyType != typeof(UIElement) ? "Window.RootElement as UIElement" : null,
+        tabLeaves == null || tabLeaves.PropertyType != typeof(bool) || !tabLeaves.CanWrite ? "FocusManager.TabLeavesContent, a writable bool" : null,
     }.Where(m => m != null));
 
     /* the activation's request (reason First) makes the keyboard the last input device even when it moves no focus,
@@ -72,6 +76,7 @@ static class StartFocus
                 Ccw.Log($"focus at start: no input manager for the window's root ({element.GetType().Name}, focus manager {manager != null})");
                 return;
             }
+            tabLeaves!.SetValue(manager, true);
             var was = lastDevice!.GetValue(input)?.ToString();
             if (was == "None") lastDevice.SetValue(input, Enum.Parse(lastDevice.PropertyType, "Keyboard"));
             Ccw.Trace($"focus at start: last input device {was}{(was == "None" ? ", now Keyboard" : "")}");
