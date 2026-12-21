@@ -130,7 +130,12 @@ static class StartFocus
             {
                 /* the start focus given without a raise (the fallback below): this deactivation is the first later
                    change (review S2); a later first raise in state 0 still gives no second GotFocus */
-                if (given != null) { coreRaised = true; QueueWindowFocus(false); }
+                if (given != null)
+                {
+                    Ccw.Trace("window focus: first later change after the fallback: off");
+                    coreRaised = true;
+                    QueueWindowFocus(false);
+                }
                 return;
             }
             coreRaised = true;
