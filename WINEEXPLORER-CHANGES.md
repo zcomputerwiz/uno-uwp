@@ -147,3 +147,13 @@ every other Uno assembly is the unchanged 7.0.65 package.
       `ShowAsync`), as WinUI's `SetInitialFocusElement`, and focused again (`FocusState.Programmatic`, as WinUI) when
       the dialog hides, before its popup is closed: the dialog's controls then unload with the focus already outside
       the dialog. Windows 10 moves the focus from the dialog's text box back to the page's in one change.
+11. The focus leaving a closing popup (`src/Uno.UI/UI/Xaml/Controls/Popup/PopupRoot.cs`,
+    `src/Uno.UI/UI/Xaml/Input/FocusManager.mux.cs`), from microsoft-ui-xaml (MIT), `focusmgr.cpp`, `uielement.cpp`,
+    and Windows 10 recordings (BXAML-56).
+    - While `PopupRoot` removes a closing popup's panel, the focus manager holds it (`FocusManager.LeavingSubtree`,
+      internal) and `SetFocusOnNextFocusableElement` takes neither its next element nor its first-element fallback
+      from that panel. WinUI deactivates a leaving subtree before each focused control's `LeaveImpl` moves the focus
+      on (`CUIElement::IsFocusable` needs `IsActive`); Uno unloads one control at a time, so the popup's other controls
+      were still candidates. Windows 10 moves the focus from a closing dialog's text box to the page's first control in
+      one change, past every control of the dialog; before, Uno went through the dialog's other controls and its
+      `PrimaryButton`.

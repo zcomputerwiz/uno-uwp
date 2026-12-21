@@ -7,6 +7,7 @@ using Uno.Disposables;
 using Uno.Foundation.Logging;
 using Uno.UI;
 using Uno.UI.DataBinding;
+using Uno.UI.Xaml.Core;
 using Windows.Foundation;
 using Windows.System;
 
@@ -197,7 +198,25 @@ internal partial class PopupRoot : Canvas
 				this.Log().Debug($"Closing popup");
 			}
 
-			Children.Remove(popupPanel);
+			// wex (BXAML-56): while the panel's controls unload, the focus manager moves the focus on to no control of
+			// the panel (FocusManager.LeavingSubtree)
+			var focusManager = VisualTree.GetFocusManagerForElement(this);
+			var previousLeaving = focusManager?.LeavingSubtree;
+			if (focusManager is not null)
+			{
+				focusManager.LeavingSubtree = popupPanel;
+			}
+			try
+			{
+				Children.Remove(popupPanel);
+			}
+			finally
+			{
+				if (focusManager is not null)
+				{
+					focusManager.LeavingSubtree = previousLeaving;
+				}
+			}
 
 			disposable.Dispose();
 		});

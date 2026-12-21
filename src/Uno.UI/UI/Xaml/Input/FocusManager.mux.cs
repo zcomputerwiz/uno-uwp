@@ -162,6 +162,31 @@ namespace Microsoft.UI.Xaml.Input
 		internal DependencyObject? FocusedElement => _focusedElement;
 
 		/// <summary>
+		/// wex (BXAML-56): the subtree of a closing popup while PopupRoot removes it. WinUI deactivates a leaving subtree
+		/// before each focused control's LeaveImpl moves the focus on, so its search (CUIElement::IsFocusable needs IsActive)
+		/// finds no control of that subtree; Uno unloads one control at a time, so SetFocusOnNextFocusableElement leaves the
+		/// whole subtree out while this is set.
+		/// </summary>
+		internal UIElement? LeavingSubtree { get; set; }
+
+		private bool IsInLeavingSubtree(DependencyObject? element)
+		{
+			var leaving = LeavingSubtree;
+			if (leaving is null || element is null)
+			{
+				return false;
+			}
+			for (var current = element; current is not null; current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+			{
+				if (ReferenceEquals(current, leaving))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
 		/// Returns the element about to be focused when focus is changing
 		/// </summary>
 		internal DependencyObject? FocusingElement => _focusingElement;
@@ -2257,10 +2282,19 @@ namespace Microsoft.UI.Xaml.Input
 
 			// Find the next focusable element
 			DependencyObject? nextFocusableElement = GetNextFocusableElement();
+			// wex (BXAML-56): no control of a closing popup's subtree (see LeavingSubtree)
+			if (IsInLeavingSubtree(nextFocusableElement))
+			{
+				nextFocusableElement = null;
+			}
 			if (nextFocusableElement == null)
 			{
 				// Find the first focusable element from the root
 				nextFocusableElement = GetFirstFocusableElement();
+				if (IsInLeavingSubtree(nextFocusableElement))
+				{
+					nextFocusableElement = null;
+				}
 			}
 
 			//On Xbox, we want to give them the power dictate where the focus should go when the currently focused element is
