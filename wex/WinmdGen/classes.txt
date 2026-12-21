@@ -568,3 +568,9 @@ Windows.UI.Xaml.Data.ICollectionViewGroup
 Windows.UI.Xaml.Media.CompositionTarget
 --class
 Windows.UI.Xaml.Media.RenderingEventArgs
+--class
+Windows.UI.Xaml.Input.FocusManagerGotFocusEventArgs
+--class
+Windows.UI.Xaml.Input.FocusManagerLostFocusEventArgs
+--class
+Windows.UI.Xaml.Input.GettingFocusEventArgs
