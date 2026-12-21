@@ -141,3 +141,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
      by default): XamlShim sets it for a CoreWindow application's window, not for a `DesktopWindowXamlSource`, whose Tab
      goes out of the island as before. On Skia every window's content root is an island root, so the type of the
      content root cannot tell the two apart. Never for a query; the re-entry runs on the content's dispatcher.
+10. A hidden `ContentDialog` gives the focus back (`src/Uno.UI/UI/Xaml/Controls/ContentDialog/ContentDialog.cs`), from
+    microsoft-ui-xaml (MIT), `ContentDialog_Partial.cpp`, and Windows 10 recordings (BXAML-57).
+    - The element focused when the dialog first sets its own focus is kept (a weak reference, once per show, reset by
+      `ShowAsync`), as WinUI's `SetInitialFocusElement`, and focused again (`FocusState.Programmatic`, as WinUI) when
+      the dialog hides, before its popup is closed: the dialog's controls then unload with the focus already outside
+      the dialog. Windows 10 moves the focus from the dialog's text box back to the page's in one change.

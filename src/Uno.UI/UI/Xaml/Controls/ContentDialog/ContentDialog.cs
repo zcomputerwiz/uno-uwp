@@ -16,6 +16,7 @@ using Windows.UI.ViewManagement;
 using Windows.UI.Core;
 using DirectUI;
 using Uno.UI.Xaml.Core;
+using Uno.UI.Extensions;
 using WinUICoreServices = Uno.UI.Xaml.Core.CoreServices;
 
 using WindowSizeChangedEventArgs = Microsoft.UI.Xaml.WindowSizeChangedEventArgs;
@@ -32,6 +33,11 @@ namespace Microsoft.UI.Xaml.Controls
 
 		private bool _hiding;
 		private bool _templateApplied;
+
+		// wex (BXAML-57): the element focused before the dialog showed, focused again when it hides (WinUI
+		// m_spFocusedElementBeforeContentDialogShows); kept once per show, at the first SetDialogFocus
+		private WeakReference<DependencyObject> _focusedElementBeforeShow;
+		private bool _focusedElementBeforeShowKept;
 
 		private Border m_tpBackgroundElementPart;
 		private Border m_tpButton1HostPart;
@@ -127,6 +133,17 @@ namespace Microsoft.UI.Xaml.Controls
 
 			var focusManager = VisualTree.GetFocusManagerForElement(this);
 
+			// wex (BXAML-57): WinUI ContentDialog::SetInitialFocusElement saves the focused element to give the focus back
+			// to it once the dialog dismisses
+			if (!_focusedElementBeforeShowKept)
+			{
+				_focusedElementBeforeShowKept = true;
+				if (focusManager?.FocusedElement is DependencyObject previouslyFocused)
+				{
+					_focusedElementBeforeShow = new WeakReference<DependencyObject>(previouslyFocused);
+				}
+			}
+
 			if (m_tpContentPart is not null)
 			{
 				if (focusManager.GetFirstFocusableElement(m_tpContentPart) is UIElement focusableElement)
@@ -204,6 +221,17 @@ namespace Microsoft.UI.Xaml.Controls
 				if (!args.Cancel)
 				{
 					m_isShowing = false;
+
+					// wex (BXAML-57): as WinUI ContentDialog::HideInternal, the focus goes back to the element focused
+					// before the dialog showed, before the popup is closed: otherwise the focus manager moves it on
+					// from each focused control of the dialog as it unloads
+					var focusedBefore = _focusedElementBeforeShow;
+					_focusedElementBeforeShow = null;
+					if (focusedBefore is not null && focusedBefore.TryGetTarget(out var previouslyFocused))
+					{
+						this.SetFocusedElement(previouslyFocused, FocusState.Programmatic, animateIfBringIntoView: false);
+					}
+
 					_popup.IsOpen = false;
 					_popup.Child = null;
 					UpdateVisualState();
@@ -307,6 +335,10 @@ namespace Microsoft.UI.Xaml.Controls
 				}
 
 				_popup.Child = this;
+
+				// wex (BXAML-57): reset the previous focused element (WinUI ShowAsyncWithPlacementImpl)
+				_focusedElementBeforeShow = null;
+				_focusedElementBeforeShowKept = false;
 
 				m_isShowing = true;
 				_popup.IsOpen = true;
