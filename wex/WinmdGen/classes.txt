@@ -574,3 +574,5 @@ Windows.UI.Xaml.Input.FocusManagerGotFocusEventArgs
 Windows.UI.Xaml.Input.FocusManagerLostFocusEventArgs
 --class
 Windows.UI.Xaml.Input.GettingFocusEventArgs
+--class
+Windows.UI.Xaml.Input.NoFocusCandidateFoundEventArgs

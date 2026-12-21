@@ -341,7 +341,7 @@ sealed class Generator
             /* the union metadata names some Windows.Foundation types by their .NET projections */
             switch (name)
             {
-            case "System.Guid": return new("Guid") { Kind = "other" };
+            case "System.Guid": return new("Guid") { Kind = "struct" };                         /* blittable, the same type in Uno */
             case "System.TimeSpan": return new("long") { Kind = "other" };                       /* Windows.Foundation.TimeSpan */
             case "System.DateTimeOffset": return new("long") { Kind = "other" };                 /* Windows.Foundation.DateTime */
             case "System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken": return new("long") { Kind = "other" };

@@ -247,6 +247,7 @@ public static class StructConvert
 
     public static object ToAbi(object uno, Type abi)
     {
+        if (abi.IsInstanceOfType(uno)) return uno;  /* a type both sides share (Guid) */
         object result = Activator.CreateInstance(abi)!;
         foreach (var field in abi.GetFields(BindingFlags.Public | BindingFlags.Instance))
             field.SetValue(result, Convert(Member(uno, field.Name), field.FieldType));
@@ -255,6 +256,7 @@ public static class StructConvert
 
     public static object ToUno(object abi, Type uno)
     {
+        if (uno.IsInstanceOfType(abi)) return abi;  /* a type both sides share (Guid) */
         var fields = abi.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance);
         /* a constructor taking every member by name */
         foreach (var ctor in uno.GetConstructors())
