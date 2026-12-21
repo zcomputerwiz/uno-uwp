@@ -59,6 +59,13 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - A move of one item takes the focused index along (the moved item's new index, or one up or down for the items
      between). This is Uno's own rule, unverified on Windows: WinUI turns a move into a reset unless move
      notifications are on.
+   - The arrow keys (`ListViewBase.TryMoveKeyboardFocusAndSelection`) start from the focused container's current
+     index. Before, they started from the index stored when the container got the focus
+     (`FocusedIndexContainerItem`), which collection changes do not update: after an insertion above the focused
+     row, Down stayed on that row and Up skipped one.
+   - Not WinUI's rules (code review 2026-12-21, not measured): a removal of several items that contains the focused
+     one leaves the index (WinUI ends at the removal's start, capped at the last item); removing the focused last
+     item leaves the index one past the end until the next focus change; a reset leaves the index (WinUI sets -1).
 6. The focus leaves a removed item's container (`src/Uno.UI/UI/Xaml/Controls/ListViewBase/ListViewBase.cs`).
    - Before: the container of a removed item that had the focus (or held it in a child) was cleaned up with the
      focus, and three parts of Uno moved it: `Control.OnUnloaded` to the next focusable element, the new container's

@@ -135,6 +135,13 @@ namespace Microsoft.UI.Xaml.Controls
 		{
 			var (prevIndex, prevContainer, prevItem) = FocusedIndexContainerItem;
 
+			// WineExplorer: the index was taken when the container got the focus; items added or removed above it
+			// since then have moved it (the focused index follows them, this tuple does not)
+			if (prevContainer is not null && IndexFromContainer(prevContainer) is var currentIndex and >= 0)
+			{
+				prevIndex = currentIndex;
+			}
+
 			var newIndex = prevIndex + offset;
 			var newContainer = ContainerFromIndex(newIndex) as SelectorItem;
 			var newItem = ItemFromIndex(newIndex);
