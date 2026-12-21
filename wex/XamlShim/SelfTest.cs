@@ -33,6 +33,7 @@ static unsafe class SelfTest
             CompositionNotActivatable();
             ApplicationXamlReader();
             RoutedEventBoxing();
+            GuidValues();
             LargeSurfaceBrush();
             PanelSwapChain();
             TextDocumentObjects();
@@ -357,6 +358,39 @@ static unsafe class SelfTest
         Check(fixedSetter.Value is double v && v == 20 && direct.Height == 20, "its value is unchanged");
         Ccw.ComRelease(fixedAbi);
         Ccw.ComRelease(value);
+    }
+
+    /* BXAML-51: a Guid boxes (Windows' PropertyValue.CreateGuid) and unboxes (GetGuid) unchanged, and a focus change's
+     * CorrelationId reaches the application through the generated vtable (Guid as a blittable struct) */
+    static void GuidValues()
+    {
+        var id = new Guid("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+        IntPtr p = IntPtr.Zero;
+        object? back = null;
+        string error = "";
+        try { p = Boxing.BoxObject(id); back = Boxing.Unbox(p); }
+        catch (Exception e) { error = e.Message; }
+        Check(back is Guid g && g == id, $"a Guid boxes and unboxes unchanged: {back} {error}");
+        if (p != IntPtr.Zero) Ccw.ComRelease(p);
+
+        var ctor = typeof(Mux.Input.FocusManagerGotFocusEventArgs).GetConstructor(
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+            [typeof(Mux.DependencyObject), typeof(Guid)]);
+        Guid read = Guid.Empty;
+        int hr = -1;
+        if (ctor != null)
+        {
+            var args = ctor.Invoke([null, id]);
+            var abi = Ccw.Get(Shim.For(args));
+            hr = Ccw.QueryInterface(abi, Iids.UI_Xaml_Input_IFocusManagerGotFocusEventArgs, out var typed);
+            Ccw.ComRelease(abi);
+            if (hr >= 0)
+            {
+                hr = UI_Xaml_Input_IFocusManagerGotFocusEventArgs_Call.get_CorrelationId(typed, &read);
+                Ccw.ComRelease(typed);
+            }
+        }
+        Check(ctor != null && hr == 0 && read == id, $"FocusManagerGotFocusEventArgs.CorrelationId through its vtable: {(ctor == null ? "no constructor" : $"{hr:x8} {read}")}");
     }
 
     /* UIElement.PointerPressedEvent and the like are handed out as Windows.UI.Xaml.RoutedEvent */
