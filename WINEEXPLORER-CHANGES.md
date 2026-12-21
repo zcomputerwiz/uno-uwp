@@ -62,7 +62,7 @@ every other Uno assembly is the unchanged 7.0.65 package.
    - The arrow keys (`ListViewBase.TryMoveKeyboardFocusAndSelection`) start from the focused container's current
      index. Before, they started from the index stored when the container got the focus
      (`FocusedIndexContainerItem`), which collection changes do not update: after an insertion above the focused
-     row, Down stayed on that row and Up skipped one.
+     row, Down stayed on that row (Windows 10 g13, U1 tbr1058 and tbr1059) and, by the code, Up skipped one (no run).
    - Not WinUI's rules (code review 2026-12-21, not measured): a removal of several items that contains the focused
      one leaves the index (WinUI ends at the removal's start, capped at the last item); removing the focused last
      item leaves the index one past the end until the next focus change; a reset leaves the index (WinUI sets -1).
