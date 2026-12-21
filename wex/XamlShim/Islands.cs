@@ -319,7 +319,7 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         if (msg == 0x0005 /* WM_SIZE */ && Ccw.Calls)
             try { Ccw.Log($"island {h:x} WM_SIZE {(long)l & 0xffff}x{((long)l >> 16) & 0xffff}: " +
                     string.Join(", ", sources.Where(s => s.hwnd == h).Select(s => $"bounds {s.window?.Bounds}, content {(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualWidth}x{(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualHeight}, {RenderInfo(s.window?.Content)}"))); }
-            catch (Exception e) { Ccw.Log($"island {h:x} WM_SIZE: {e.Message}"); }
+            catch (Exception e) { Ccw.Log($"exception in the island {h:x} WM_SIZE log: {e.Message}"); }
         return r2;
     }
 

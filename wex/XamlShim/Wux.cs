@@ -866,10 +866,22 @@ public unsafe partial class UI_Xaml_DispatcherTimer
     {
         if (handler == IntPtr.Zero) return unchecked((int)0x80070057);   /* E_INVALIDARG */
         Ccw.ComAddRef(handler);
-        EventHandler<object> tick = (s, e) => Shim.Raise(handler, this, null);
+        long mine = Shim.Token();
+        /* Uno raises Tick from a copy of the handler list, so a handler that another handler removed in the same
+         * tick is still called: it takes its reference while it is still registered, or does nothing */
+        EventHandler<object> tick = (s, e) =>
+        {
+            lock (ticks)
+            {
+                if (!ticks.ContainsKey(mine)) return;
+                Ccw.ComAddRef(handler);
+            }
+            try { Shim.Raise(handler, this, null); }
+            finally { Ccw.ComRelease(handler); }
+        };
+        lock (ticks) ticks[mine] = (handler, tick);
         timer.Tick += tick;
-        *token = Shim.Token();
-        lock (ticks) ticks[*token] = (handler, tick);
+        *token = mine;
         return 0;
     }
 

@@ -71,6 +71,8 @@ static unsafe class SelfTest
     static void ConditionalNamespaces()
     {
         const string plain = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        /* the shim's present policy, not Windows': every query but the contract one counts as absent, so for a type
+         * that exists at the claimed contract Windows takes the IsTypePresent branch and the shim the fallback */
         var xaml = System.Xml.Linq.XElement.Parse($"""
             <Grid xmlns="{plain}"
                   xmlns:c7="{plain}?IsApiContractPresent(Windows.Foundation.UniversalApiContract,7)"

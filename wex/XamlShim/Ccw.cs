@@ -230,7 +230,7 @@ public static unsafe class Ccw
         /* never throws: it is called where an exception would leave an ABI method (Fail, the calls log), and the file
          * may be in use by another XamlShim process or the disk full */
         try { lock (logLock) File.AppendAllText(logPath, $"{Environment.CurrentManagedThreadId}: {line}{Environment.NewLine}"); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+        catch (Exception) { }
     }
     public static void Trace(string line) { if (Tracing) Log(line); }
     public static void NotImplemented(string what) => Log("not implemented: " + what);
@@ -238,8 +238,9 @@ public static unsafe class Ccw
     {
         if (e is NotImplementedException) return unchecked((int)0x80004001);   /* already logged as not implemented */
         Log($"exception in {what}: {e}");
-        /* a member called by reflection: the application gets its exception's result (E_INVALIDARG, E_BOUNDS), not
-         * COR_E_TARGETINVOCATION */
+        /* a member called by reflection: the application gets its exception's own result (E_INVALIDARG for an
+         * ArgumentException), not COR_E_TARGETINVOCATION. The .NET results are passed as they are: an
+         * ArgumentOutOfRangeException is 0x80131502 here, not E_BOUNDS (only the collections map that one) */
         while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
         if (e is NotImplementedException) return unchecked((int)0x80004001);
         return e.HResult != 0 ? e.HResult : unchecked((int)0x80004005);
