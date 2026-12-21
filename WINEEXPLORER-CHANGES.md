@@ -185,3 +185,7 @@ every other Uno assembly is the unchanged 7.0.65 package.
       and on to the element focused before it opened (Escape, a click outside, `Hide`), and from an invoked menu item
       to its `Popup` and on to the first control. Without this the BXAML-56 path moved the focus straight to the
       page's first control, before the restore could run.
+    - Not covered: a flyout's popup without light dismiss (`IsLightDismissEnabled` false, so `m_fIsLightDismiss` is
+      false) is not focusable and gets no `Popup` step: the focus leaving its control goes the BXAML-56 way, to the
+      page's first control, and the restore does not run because the focus is already on a page control. 0.3.27 did
+      not restore for such a popup either.
