@@ -202,9 +202,11 @@ internal partial class PopupRoot : Canvas
 			// the panel (FocusManager.LeavingSubtree)
 			var focusManager = VisualTree.GetFocusManagerForElement(this);
 			var previousLeaving = focusManager?.LeavingSubtree;
+			var previousLeavingChild = focusManager?.LeavingChild;
 			if (focusManager is not null)
 			{
 				focusManager.LeavingSubtree = popupPanel;
+				focusManager.LeavingChild = popup.Child;
 			}
 			try
 			{
@@ -215,6 +217,7 @@ internal partial class PopupRoot : Canvas
 				if (focusManager is not null)
 				{
 					focusManager.LeavingSubtree = previousLeaving;
+					focusManager.LeavingChild = previousLeavingChild;
 				}
 			}
 

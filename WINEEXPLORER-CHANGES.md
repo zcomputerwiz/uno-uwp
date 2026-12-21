@@ -157,3 +157,5 @@ every other Uno assembly is the unchanged 7.0.65 package.
       were still candidates. Windows 10 moves the focus from a closing dialog's text box to the page's first control in
       one change, past every control of the dialog; before, Uno went through the dialog's other controls and its
       `PrimaryButton`.
+    - The popup's child is held too (`FocusManager.LeavingChild`): as the panel's children unload, the child's parent is
+      already cleared, so a walk up from one of its controls stops at the child, short of the panel.

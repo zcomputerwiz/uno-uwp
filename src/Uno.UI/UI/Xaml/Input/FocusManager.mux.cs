@@ -169,16 +169,24 @@ namespace Microsoft.UI.Xaml.Input
 		/// </summary>
 		internal UIElement? LeavingSubtree { get; set; }
 
+		/// <summary>
+		/// wex (BXAML-56): the closing popup's child, with LeavingSubtree: as the panel's children unload, the child's
+		/// parent is already cleared, so a walk up from a control of the child stops at the child, short of the panel
+		/// (U1 tbr1002: a ContentDialog's buttons).
+		/// </summary>
+		internal DependencyObject? LeavingChild { get; set; }
+
 		private bool IsInLeavingSubtree(DependencyObject? element)
 		{
 			var leaving = LeavingSubtree;
-			if (leaving is null || element is null)
+			var leavingChild = LeavingChild;
+			if ((leaving is null && leavingChild is null) || element is null)
 			{
 				return false;
 			}
 			for (var current = element; current is not null; current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
 			{
-				if (ReferenceEquals(current, leaving))
+				if (ReferenceEquals(current, leaving) || ReferenceEquals(current, leavingChild))
 				{
 					return true;
 				}
