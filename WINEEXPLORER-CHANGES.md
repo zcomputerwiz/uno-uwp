@@ -147,6 +147,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
       `ShowAsync`), as WinUI's `SetInitialFocusElement`, and focused again (`FocusState.Programmatic`, as WinUI) when
       the dialog hides, before its popup is closed: the dialog's controls then unload with the focus already outside
       the dialog. Windows 10 moves the focus from the dialog's text box back to the page's in one change.
+    - Once per show is on purpose, unlike WinUI, whose `SetInitialFocusElement` saves the focused element at each call:
+      Uno calls `SetDialogFocus` twice per show (`Popup.Opened`, then the popup panel becoming visible), and a save at
+      the second call would keep the dialog's own focused control. Do not make it save at each call when syncing.
 11. The focus leaving a closing popup (`src/Uno.UI/UI/Xaml/Controls/Popup/PopupRoot.cs`,
     `src/Uno.UI/UI/Xaml/Input/FocusManager.mux.cs`), from microsoft-ui-xaml (MIT), `focusmgr.cpp`, `uielement.cpp`,
     and Windows 10 recordings (BXAML-56).
@@ -159,3 +162,8 @@ every other Uno assembly is the unchanged 7.0.65 package.
       `PrimaryButton`.
     - The popup's child is held too (`FocusManager.LeavingChild`): as the panel's children unload, the child's parent is
       already cleared, so a walk up from one of its controls stops at the child, short of the panel.
+    - Not covered: the walk uses `VisualTreeHelper.GetParent`, so a candidate that is not a `UIElement` (a `Hyperlink`
+      or another text element in the popup's content) is not recognized as inside the popup and can still take the focus.
+      A first-element fallback inside the popup is dropped without a further search; with a focusable control in the page
+      behind the popup this does not happen (the page's control comes first), and with none the focus is cleared, as for
+      a page with nothing focusable.
