@@ -96,9 +96,14 @@ static class Shim
 
     public static object? UnoOf(IntPtr p) => Ccw.Unwrap(p)?.UnoObject;
 
-    /* invoke a delegate (IUnknown-based: Invoke is slot 3) with two IInspectable arguments */
-    public static unsafe int Invoke(IntPtr handler, IntPtr sender, IntPtr args) =>
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, int>)(*(IntPtr**)handler)[3])(handler, sender, args);
+    /* invoke a delegate (IUnknown-based: Invoke is slot 3) with two IInspectable arguments. The delegate is held
+     * for the call: a handler that removes itself from its event would otherwise be freed while it runs. */
+    public static unsafe int Invoke(IntPtr handler, IntPtr sender, IntPtr args)
+    {
+        Ccw.ComAddRef(handler);
+        try { return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, int>)(*(IntPtr**)handler)[3])(handler, sender, args); }
+        finally { Ccw.ComRelease(handler); }
+    }
 
     public static void Raise(IntPtr handler, ShimObject sender, ShimObject? args)
     {
@@ -145,36 +150,56 @@ public unsafe partial class UI_Xaml_Application
 
     /* Application.Suspending and Resuming: the application's handlers, raised from CoreApplication's events with
      * their sender and arguments as received (on Windows the sender is not the Application either) */
-    static readonly List<IntPtr> suspending = new(), resuming = new();
+    static readonly List<(long Token, IntPtr Handler)> suspending = new(), resuming = new();
 
-    int IUI_Xaml_IApplication_Abi.add_Suspending(IntPtr handler, long* token)
+    static int AddHandler(List<(long Token, IntPtr Handler)> handlers, IntPtr handler, long* token)
     {
+        if (handler == IntPtr.Zero) return unchecked((int)0x80070057);   /* E_INVALIDARG */
         Ccw.ComAddRef(handler);
-        lock (suspending) suspending.Add(handler);
         *token = Shim.Token();
+        lock (handlers) handlers.Add((*token, handler));
         return 0;
     }
 
-    int IUI_Xaml_IApplication_Abi.add_Resuming(IntPtr handler, long* token)
+    /* as on Windows: removing a handler that is not there is no error */
+    static int RemoveHandler(List<(long Token, IntPtr Handler)> handlers, long token)
     {
-        Ccw.ComAddRef(handler);
-        lock (resuming) resuming.Add(handler);
-        *token = Shim.Token();
+        IntPtr handler = IntPtr.Zero;
+        lock (handlers)
+        {
+            int i = handlers.FindIndex(h => h.Token == token);
+            if (i >= 0) { handler = handlers[i].Handler; handlers.RemoveAt(i); }
+        }
+        if (handler != IntPtr.Zero) Ccw.ComRelease(handler);
         return 0;
     }
+
+    int IUI_Xaml_IApplication_Abi.add_Suspending(IntPtr handler, long* token) => AddHandler(suspending, handler, token);
+    int IUI_Xaml_IApplication_Abi.remove_Suspending(long token) => RemoveHandler(suspending, token);
+    int IUI_Xaml_IApplication_Abi.add_Resuming(IntPtr handler, long* token) => AddHandler(resuming, handler, token);
+    int IUI_Xaml_IApplication_Abi.remove_Resuming(long token) => RemoveHandler(resuming, token);
 
     public static void RaiseSuspending(IntPtr sender, IntPtr args) => Raise(suspending, sender, args, "Suspending");
     public static void RaiseResuming(IntPtr sender, IntPtr args) => Raise(resuming, sender, args, "Resuming");
 
-    static void Raise(List<IntPtr> handlers, IntPtr sender, IntPtr args, string name)
+    static void Raise(List<(long Token, IntPtr Handler)> handlers, IntPtr sender, IntPtr args, string name)
     {
         IntPtr[] list;
-        lock (handlers) list = handlers.ToArray();
+        /* each is held until it was called: one handler may remove another */
+        lock (handlers)
+        {
+            list = handlers.Select(h => h.Handler).ToArray();
+            foreach (var h in list) Ccw.ComAddRef(h);
+        }
         Ccw.Log($"{name} to {list.Length} handlers");
         foreach (var h in list)
         {
-            int hr = Shim.Invoke(h, sender, args);
-            if (hr < 0) Ccw.Log($"{name} handler returned {hr:x8}");
+            try
+            {
+                int hr = Shim.Invoke(h, sender, args);
+                if (hr < 0) Ccw.Log($"{name} handler returned {hr:x8}");
+            }
+            finally { Ccw.ComRelease(h); }
         }
     }
 
@@ -832,11 +857,29 @@ public unsafe partial class UI_Xaml_DispatcherTimer
     int IUI_Xaml_IDispatcherTimer_Abi.Start() { timer.Start(); return 0; }
     int IUI_Xaml_IDispatcherTimer_Abi.Stop() { timer.Stop(); return 0; }
 
+    int IUI_Xaml_IDispatcherTimer_Abi.get_Interval(long* result) { *result = timer.Interval.Ticks; return 0; }
+    int IUI_Xaml_IDispatcherTimer_Abi.get_IsEnabled(byte* result) { *result = (byte)(timer.IsEnabled ? 1 : 0); return 0; }
+
+    readonly Dictionary<long, (IntPtr Native, EventHandler<object> Handler)> ticks = new();
+
     int IUI_Xaml_IDispatcherTimer_Abi.add_Tick(IntPtr handler, long* token)
     {
+        if (handler == IntPtr.Zero) return unchecked((int)0x80070057);   /* E_INVALIDARG */
         Ccw.ComAddRef(handler);
-        timer.Tick += (s, e) => Shim.Raise(handler, this, null);
+        EventHandler<object> tick = (s, e) => Shim.Raise(handler, this, null);
+        timer.Tick += tick;
         *token = Shim.Token();
+        lock (ticks) ticks[*token] = (handler, tick);
+        return 0;
+    }
+
+    /* as on Windows: removing a handler that is not there is no error */
+    int IUI_Xaml_IDispatcherTimer_Abi.remove_Tick(long token)
+    {
+        (IntPtr Native, EventHandler<object> Handler) found;
+        lock (ticks) if (!ticks.Remove(token, out found)) return 0;
+        timer.Tick -= found.Handler;
+        Ccw.ComRelease(found.Native);
         return 0;
     }
 }

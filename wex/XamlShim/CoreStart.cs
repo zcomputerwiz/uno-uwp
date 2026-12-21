@@ -877,9 +877,12 @@ public static unsafe class CoreWindowHost
     struct Character { public bool Present; public IntPtr W, L; public uint Time; }
     static Character QueuedCharacter(IntPtr hwnd)
     {
+        /* MSG: hwnd, message, wParam, lParam, time, pt. The message is padded to a pointer's size on x64, so the
+         * fields after it are at 2, 3 and 4 pointers on x64 and on x86 */
         var m = stackalloc byte[48];
         if (PeekMessageW(m, hwnd, 0x0102, 0x0102, 0) == 0) return default;
-        return new Character { Present = true, W = *(IntPtr*)(m + 16), L = *(IntPtr*)(m + 24), Time = *(uint*)(m + 32) };
+        return new Character { Present = true, W = *(IntPtr*)(m + 2 * sizeof(IntPtr)), L = *(IntPtr*)(m + 3 * sizeof(IntPtr)),
+                               Time = *(uint*)(m + 4 * sizeof(IntPtr)) };
     }
     static bool StillQueued(IntPtr hwnd, Character c)
     {
@@ -952,8 +955,22 @@ public static unsafe class CoreWindowHost
 
     /* Uno's window keeps its own idea of where it is (its position as a top-level window, taken as a position in the
      * CoreWindow): every move or resize it asks for is made the whole client area of the CoreWindow */
+    /* An exception must not leave a window procedure (it would end the process): it is logged, and the message
+     * goes to Uno's procedure unless that was already called. */
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static IntPtr ChildProc(IntPtr hwnd, uint msg, IntPtr w, IntPtr l)
+    {
+        bool called = false;
+        IntPtr result = IntPtr.Zero;
+        try { return ChildMessage(hwnd, msg, w, l, ref called, ref result); }
+        catch (Exception e)
+        {
+            Ccw.Log($"exception in the window procedure, message {msg:x}: {e}");
+            return called ? result : CallWindowProcW(childProc, hwnd, msg, w, l);
+        }
+    }
+
+    static IntPtr ChildMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, ref bool called, ref IntPtr result)
     {
         if (msg == 0x0100 && (long)w == 0x09 && FrameworkView.CoreHwnd != IntPtr.Zero
             && (GetKeyState(0x11) & 0x8000) == 0 && (GetKeyState(0x12) & 0x8000) == 0)
@@ -973,7 +990,8 @@ public static unsafe class CoreWindowHost
                  * take it from the queue itself, and the CoreWindow then gets it from here (CharacterReceived: the
                  * Calculator's digits) */
                 var before = QueuedCharacter(hwnd);
-                var result = CallWindowProcW(childProc, hwnd, msg, w, l);
+                called = true;
+                result = CallWindowProcW(childProc, hwnd, msg, w, l);
                 ForwardTakenCharacter(hwnd, before);
                 return result;
             }
@@ -995,21 +1013,30 @@ public static unsafe class CoreWindowHost
                 wp[4] &= ~(int)(SWP_NOMOVE | SWP_NOSIZE);
             }
         }
-        return CallWindowProcW(childProc, hwnd, msg, w, l);
+        called = true;
+        return result = CallWindowProcW(childProc, hwnd, msg, w, l);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static IntPtr CoreProc(IntPtr hwnd, uint msg, IntPtr w, IntPtr l)
     {
-        if (msg == TitleBarHost.Message && msg != 0 && TitleBarHost.Handle(w, l, out var answer)) return answer;
-        var result = CallWindowProcW(oldProc, hwnd, msg, w, l);
-        if (msg == WM_SIZE && child != IntPtr.Zero) { Fit(); TitleBarHost.SizeChanged(); }
-        if (msg == 0x0006 /* WM_ACTIVATE */)
+        try
         {
-            TitleBarHost.SetActive(((long)w & 0xffff) != 0);
-            StartFocus.CoreActivated(((long)w & 0xffff) != 0);
+            if (msg == TitleBarHost.Message && msg != 0 && TitleBarHost.Handle(w, l, out var answer)) return answer;
         }
-        if (msg == WM_SETFOCUS && child != IntPtr.Zero) SetFocus(child);
+        catch (Exception e) { Ccw.Log($"exception in the CoreWindow's procedure, message {msg:x}: {e}"); }
+        var result = CallWindowProcW(oldProc, hwnd, msg, w, l);
+        try
+        {
+            if (msg == WM_SIZE && child != IntPtr.Zero) { Fit(); TitleBarHost.SizeChanged(); }
+            if (msg == 0x0006 /* WM_ACTIVATE */)
+            {
+                TitleBarHost.SetActive(((long)w & 0xffff) != 0);
+                StartFocus.CoreActivated(((long)w & 0xffff) != 0);
+            }
+            if (msg == WM_SETFOCUS && child != IntPtr.Zero) SetFocus(child);
+        }
+        catch (Exception e) { Ccw.Log($"exception in the CoreWindow's procedure, after message {msg:x}: {e}"); }
         return result;
     }
 }

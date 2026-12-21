@@ -55,6 +55,8 @@ static unsafe class SelfTest
                   (FocusRect.Missing.Length == 0 ? "found" : "missing " + FocusRect.Missing));
             Rows();
             SourceBindings();
+            ConditionalNamespaces();
+            TimerHandlers();
         }
         catch (Exception e)
         {
@@ -63,6 +65,52 @@ static unsafe class SelfTest
         lines.Add($"{lines.Count - failures} ok, {failures} failed");
         File.WriteAllLines(file, lines);
         return failures;
+    }
+
+    /* conditional XAML: of a present/not-present pair exactly one branch stays */
+    static void ConditionalNamespaces()
+    {
+        const string plain = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var xaml = System.Xml.Linq.XElement.Parse($"""
+            <Grid xmlns="{plain}"
+                  xmlns:c7="{plain}?IsApiContractPresent(Windows.Foundation.UniversalApiContract,7)"
+                  xmlns:n7="{plain}?IsApiContractNotPresent(Windows.Foundation.UniversalApiContract,7)"
+                  xmlns:t="{plain}?IsTypePresent(Windows.UI.Xaml.Controls.ColorPicker)"
+                  xmlns:nt="{plain}?IsTypeNotPresent(Windows.UI.Xaml.Controls.ColorPicker)"
+                  xmlns:np="{plain}?IsPropertyNotPresent(Windows.UI.Xaml.Controls.Control, CornerRadius)">
+                <c7:Border Name="a"/><n7:Border Name="b"/><t:Border Name="c"/><nt:Border Name="d"/><Border Name="e" np:Tag="f"/>
+            </Grid>
+            """);
+        XbfLoader.ResolveConditionalNamespaces(xaml);
+        var names = string.Join(",", xaml.Elements().Select(e => e.Name.NamespaceName == plain ? (string?)e.Attribute("Name") : "?"));
+        Check(names == "a,d,e", $"conditional namespaces: the contract's present branch, the type's and the property's not-present branches stay: {names}");
+        Check((string?)xaml.Elements().Last().Attribute("Tag") == "f", "conditional namespaces: a not-present attribute of an absent property stays");
+    }
+
+    /* DispatcherTimer: a removed Tick handler is released and the timer's own state is read back */
+    static void TimerHandlers()
+    {
+        var timer = (IUI_Xaml_IDispatcherTimer_Abi)new UI_Xaml_DispatcherTimer();
+        int calls = 0;
+        var iid = new Guid("c50898f6-c536-5f47-8583-8b2c2438a13b");   /* EventHandler<Object> */
+        var handler = new NativeDelegate(iid, (s, a) => calls++);
+        var p = Ccw.Get(handler, iid);
+        long token = 0, again = 0, ticks = 0;
+        byte enabled = 1;
+        int add = timer.add_Tick(p, &token), add2 = timer.add_Tick(p, &again);
+        int remove = timer.remove_Tick(token), unknown = timer.remove_Tick(token);
+        Check(add == 0 && add2 == 0 && token != again && remove == 0 && unknown == 0,
+              $"DispatcherTimer: Tick handlers are added with tokens of their own and removed, a removal twice is no error: {add:x} {add2:x} {remove:x} {unknown:x}");
+        timer.put_Interval(TimeSpan.FromMilliseconds(250).Ticks);
+        int interval = timer.get_Interval(&ticks), isEnabled = timer.get_IsEnabled(&enabled);
+        Check(interval == 0 && ticks == TimeSpan.FromMilliseconds(250).Ticks && isEnabled == 0 && enabled == 0,
+              $"DispatcherTimer: Interval reads back and a timer not started is not enabled: {interval:x} {ticks} {isEnabled:x} {enabled}");
+        timer.Start();
+        timer.get_IsEnabled(&enabled);
+        timer.Stop();
+        Check(enabled == 1, "DispatcherTimer: a started timer is enabled");
+        timer.remove_Tick(again);
+        Ccw.ComRelease(p);
     }
 
     /* bindings whose source is a resource, as XbfKit writes them */

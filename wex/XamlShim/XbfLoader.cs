@@ -25,7 +25,10 @@ public static unsafe partial class XbfLoader
         Ccw.Log($"LoadComponent {location} into {target?.RuntimeClassName ?? "an unknown object"}");
         const string scheme = "ms-appx:///";
         if (!location.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) { Ccw.Log($"unsupported location {location}"); return unchecked((int)0x80070057); }
-        var relative = Path.ChangeExtension(location[scheme.Length..], ".xbf");
+        /* the URI's path as a file name: escapes undone (My%20Page.xaml), no query or fragment */
+        var named = location[scheme.Length..];
+        if (named.IndexOfAny(['?', '#']) is var cut and >= 0) named = named[..cut];
+        var relative = Path.ChangeExtension(Uri.UnescapeDataString(named), ".xbf");
         var xbf = ReadXbf(relative);
         if (xbf == null) return unchecked((int)0x80070002);
         var top = Decompile(xbf).Root!;
@@ -244,7 +247,9 @@ public static unsafe partial class XbfLoader
     static byte[]? ReadXbf(string relative)
     {
         var root = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
-        if (FromPri(root, relative) is { } xbf) return xbf;
+        /* a resources.pri that cannot be read leaves the loose file */
+        try { if (FromPri(root, relative) is { } xbf) return xbf; }
+        catch (Exception e) { Ccw.Log($"resources.pri: {e.Message}"); }
         var path = Path.Combine(root, relative.Replace('/', '\\'));
         if (!File.Exists(path)) { Ccw.Log($"no Files/{relative} in resources.pri and no {path}"); return null; }
         Ccw.Log($"XBF from {path}");
@@ -861,7 +866,13 @@ public static unsafe partial class XbfLoader
             if (q < 0) return null;
             var query = ns[(q + 1)..].Replace(" ", "");
             bool present = query.StartsWith("IsApiContractPresent(", StringComparison.Ordinal);
-            if (!present && !query.StartsWith("IsApiContractNotPresent(", StringComparison.Ordinal)) return false;
+            if (!present && !query.StartsWith("IsApiContractNotPresent(", StringComparison.Ordinal))
+            {
+                /* what is taken as absent is "not present": IsTypeNotPresent, IsPropertyNotPresent (the fallback of
+                 * an IsTypePresent pair stays) */
+                var name = query.IndexOf('(') is var p and > 0 ? query[..p] : query;
+                return name.EndsWith("NotPresent", StringComparison.Ordinal);
+            }
             var args = query[(query.IndexOf('(') + 1)..].TrimEnd(')').Split(',');
             bool holds = args.Length >= 2 && args[0] == "Windows.Foundation.UniversalApiContract" &&
                          int.TryParse(args[1], System.Globalization.CultureInfo.InvariantCulture, out var v) && v <= 19;

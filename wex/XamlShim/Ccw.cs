@@ -227,7 +227,10 @@ public static unsafe class Ccw
 
     public static void Log(string line)
     {
-        lock (logLock) File.AppendAllText(logPath, $"{Environment.CurrentManagedThreadId}: {line}{Environment.NewLine}");
+        /* never throws: it is called where an exception would leave an ABI method (Fail, the calls log), and the file
+         * may be in use by another XamlShim process or the disk full */
+        try { lock (logLock) File.AppendAllText(logPath, $"{Environment.CurrentManagedThreadId}: {line}{Environment.NewLine}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
     }
     public static void Trace(string line) { if (Tracing) Log(line); }
     public static void NotImplemented(string what) => Log("not implemented: " + what);
@@ -235,6 +238,10 @@ public static unsafe class Ccw
     {
         if (e is NotImplementedException) return unchecked((int)0x80004001);   /* already logged as not implemented */
         Log($"exception in {what}: {e}");
+        /* a member called by reflection: the application gets its exception's result (E_INVALIDARG, E_BOUNDS), not
+         * COR_E_TARGETINVOCATION */
+        while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
+        if (e is NotImplementedException) return unchecked((int)0x80004001);
         return e.HResult != 0 ? e.HResult : unchecked((int)0x80004005);
     }
 
@@ -251,8 +258,11 @@ public static unsafe class Ccw
     /* IWeakReferenceSource (IUnknown, GetWeakReference): QueryInterface and the references are the object's */
     static IntPtr MakeWeakReferenceSource()
     {
+        /* FillInspectable writes six slots; this table has four */
+        var six = stackalloc IntPtr[6];
+        FillInspectable(six);
         var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(Ccw), sizeof(IntPtr) * 4);
-        FillInspectable(v);
+        v[0] = six[0]; v[1] = six[1]; v[2] = six[2];
         v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetWeakReference;
         return (IntPtr)v;
     }

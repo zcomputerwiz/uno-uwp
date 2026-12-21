@@ -184,7 +184,15 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
 
     [DllImport("user32.dll")] static extern int IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
-    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+    /* 32-bit user32 has no ...LongPtr exports (the SDK maps them to GetWindowLongW/SetWindowLongW) */
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLong64(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLong64(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong32(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong32(IntPtr hwnd, int index, int value);
+    static IntPtr GetWindowLongPtrW(IntPtr hwnd, int index) =>
+        IntPtr.Size == 8 ? GetWindowLong64(hwnd, index) : (IntPtr)GetWindowLong32(hwnd, index);
+    static IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value) =>
+        IntPtr.Size == 8 ? SetWindowLong64(hwnd, index, value) : (IntPtr)SetWindowLong32(hwnd, index, unchecked((int)(long)value));
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
     [DllImport("user32.dll")] static extern int GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern int GetClientRect(IntPtr hwnd, out RECT rect);
@@ -202,7 +210,6 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
     [DllImport("gdi32.dll")] static extern int DeleteObject(IntPtr o);
     [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
-    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value);
     [DllImport("user32.dll")] static extern int SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int ShowWindow(IntPtr hwnd, int cmd);
     [DllImport("user32.dll")] static extern int EnumThreadWindows(int thread, delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int> f, IntPtr param);
@@ -287,8 +294,13 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
     static IntPtr IslandProc(IntPtr h, uint msg, IntPtr w, IntPtr l)
     {
         if (!islandProcs.TryGetValue(h, out var old)) return IntPtr.Zero;
-        /* a stroke over an InkCanvas is the ink's before the XAML tree's, as on Windows */
-        if (msg is >= 0x0245 and <= 0x0247 or 0x024C && Microsoft.UI.Xaml.Controls.InkCanvas.IndependentInput(h, msg, w)) return IntPtr.Zero;
+        /* a stroke over an InkCanvas is the ink's before the XAML tree's, as on Windows. An exception must not leave
+         * a window procedure (it would end the process): it is logged and the message goes on to Uno's procedure. */
+        try
+        {
+            if (msg is >= 0x0245 and <= 0x0247 or 0x024C && Microsoft.UI.Xaml.Controls.InkCanvas.IndependentInput(h, msg, w)) return IntPtr.Zero;
+        }
+        catch (Exception e) { Ccw.Log($"exception in the island's window procedure, message {msg:x}: {e}"); }
         if (msg == WM_WINDOWPOSCHANGING)
         {
             var pos = (WINDOWPOS*)l;
@@ -305,8 +317,9 @@ public unsafe partial class UI_Xaml_Hosting_DesktopWindowXamlSource
         }
         var r2 = CallWindowProcW(old, h, msg, w, l);
         if (msg == 0x0005 /* WM_SIZE */ && Ccw.Calls)
-            Ccw.Log($"island {h:x} WM_SIZE {(long)l & 0xffff}x{((long)l >> 16) & 0xffff}: " +
-                    string.Join(", ", sources.Where(s => s.hwnd == h).Select(s => $"bounds {s.window?.Bounds}, content {(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualWidth}x{(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualHeight}, {RenderInfo(s.window?.Content)}")));
+            try { Ccw.Log($"island {h:x} WM_SIZE {(long)l & 0xffff}x{((long)l >> 16) & 0xffff}: " +
+                    string.Join(", ", sources.Where(s => s.hwnd == h).Select(s => $"bounds {s.window?.Bounds}, content {(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualWidth}x{(s.window?.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualHeight}, {RenderInfo(s.window?.Content)}"))); }
+            catch (Exception e) { Ccw.Log($"island {h:x} WM_SIZE: {e.Message}"); }
         return r2;
     }
 
