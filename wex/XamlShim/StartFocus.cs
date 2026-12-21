@@ -99,10 +99,60 @@ static class StartFocus
         shiftDown = (GetKeyState(0x10) & 0x8000) != 0;
     }
 
+    /* BXAML-52: WinUI raises Window.Activated first and gives the start focus after it (Win10-B g4, g5: "window activated,
+       focus nothing", then GettingFocus, LostFocus, GotFocus), so an application that focuses an element in its Activated
+       handler keeps it, with no start focus before. A CoreWindow application's Window.Activated is the CoreWindow's event
+       (Wux.cs Relay), which Wine raises after WM_ACTIVATE; the start focus waits for that raise and is queued from it, so it
+       runs after every handler of the raise, whatever their order. Without a raise within a second (a CoreWindow that
+       raised it before XamlShim watched, or never does) it is given anyway, as before. */
+    static readonly Guid coreActivatedHandler = new("26a73b35-a7f9-52db-88d6-15726deb2523");   /* TypedEventHandler<CoreWindow, WindowActivatedEventArgs> */
+    static NativeDelegate? coreWatch;
+    static bool watching, coreRaised;
+    static FrameworkElement? pending;
+
+    static unsafe void WatchCore()
+    {
+        if (coreWatch != null || FrameworkView.CoreWindow == IntPtr.Zero) return;
+        coreWatch = new NativeDelegate(coreActivatedHandler, (sender, args) =>
+        {
+            /* IWindowActivatedEventArgs.get_WindowActivationState, the first method after IInspectable's */
+            int state = 1;
+            if (args != IntPtr.Zero) ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)(*(IntPtr**)args)[6])(args, &state);
+            if (state == 1 /* CoreWindowActivationState.Deactivated */ || coreRaised) return;
+            coreRaised = true;
+            Ccw.Trace($"focus at start: CoreWindow.Activated raised, state {state}, waiting {pending != null}");
+            if (pending is { } content) { pending = null; Queue(content, 1); }
+        });
+        var r = Ccw.Get(coreWatch, coreActivatedHandler);
+        long token;
+        int hr = UI_Core_ICoreWindow_Call.add_Activated(FrameworkView.CoreWindow, r, &token);
+        Ccw.ComRelease(r);
+        watching = hr >= 0;
+        if (!watching) Ccw.Log($"focus at start: CoreWindow.Activated not watched: {hr:x8}");
+    }
+
+    /* the content has loaded: the start focus after the CoreWindow's Activated raise, or now when there is none to wait for */
+    static void Proceed(FrameworkElement content, int turns)
+    {
+        if (!watching || coreRaised) { Queue(content, turns); return; }
+        pending = content;
+        var late = new Microsoft.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        late.Tick += (s, e) =>
+        {
+            late.Stop();
+            if (pending != content) return;
+            pending = null;
+            Ccw.Log("focus at start: no CoreWindow.Activated raise within a second; given without it");
+            Queue(content, turns);
+        };
+        late.Start();
+    }
+
     /* the CoreWindow was activated or deactivated */
     public static void CoreActivated(bool on)
     {
         if (!on) return;
+        WatchCore();
         active = true;
         NoteShift();
         if (waiting is { } window) Start(window, 1);
@@ -112,6 +162,7 @@ static class StartFocus
     public static void After(Window window)
     {
         if (done) return;
+        WatchCore();
         Ccw.Trace($"focus at start: Window.Activate, CoreWindow activated before {active}, in front {FrameworkView.CoreHwnd != IntPtr.Zero && GetForegroundWindow() == FrameworkView.CoreHwnd}");
         if (active || (FrameworkView.CoreHwnd != IntPtr.Zero && GetForegroundWindow() == FrameworkView.CoreHwnd)) { NoteShift(); Start(window, 2); return; }
         waiting = window;
@@ -135,8 +186,8 @@ static class StartFocus
         waiting = null;
         Prepare(window, content);
         FocusRect.Hook();
-        if (content.IsLoaded) { Queue(content, turns); return; }
-        void Loaded(object sender, RoutedEventArgs e) { content.Loaded -= Loaded; Queue(content, turns); }
+        if (content.IsLoaded) { Proceed(content, turns); return; }
+        void Loaded(object sender, RoutedEventArgs e) { content.Loaded -= Loaded; Proceed(content, turns); }
         content.Loaded += Loaded;
     }
 
@@ -150,11 +201,16 @@ static class StartFocus
     {
         try
         {
-            if (content.XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is { } had)
+            if (content.XamlRoot is not { } root)
             {
-                Ccw.Trace($"focus at start: not given (root {content.XamlRoot != null}, focused already {(content.XamlRoot == null ? "-" : FocusManager.GetFocusedElement(content.XamlRoot)?.GetType().Name)}, last input device {LastDevice(content)})");
+                Ccw.Trace($"focus at start: not given (no root, last input device {LastDevice(content)})");
                 return false;
             }
+            /* BXAML-52: with an element focused already (by the application's Activated handler, a Page, a dialog),
+               SetWindowFocus is still called, as WinUI does at the activation: it raises the focus events again for that
+               element, from nothing, as a new change (Win10-B g6: "lost focus nothing", "got focus 'box'", change 2) */
+            var had = FocusManager.GetFocusedElement(root);
+            if (had != null) Ccw.Trace($"focus at start: focused already {had.GetType().Name} {(had as FrameworkElement)?.Name}, its focus raised again");
             if (Missing.Length != 0)
             {
                 if (!told) Ccw.Log($"focus at start: Uno's members not found: {Missing}");
