@@ -167,3 +167,15 @@ every other Uno assembly is the unchanged 7.0.65 package.
       A first-element fallback inside the popup is dropped without a further search; with a focusable control in the page
       behind the popup this does not happen (the page's control comes first), and with none the focus is cleared, as for
       a page with nothing focusable.
+12. The focus after a light-dismiss or flyout popup closes (`src/Uno.UI/UI/Xaml/Controls/Popup/Popup.Base.cs`,
+    `Popup.WithPopupRoot.cs`, `Popup.h.mux.cs`, `PopupRoot.mux.cs`, `src/Uno.UI/UI/Xaml/Input/FocusManager.mux.cs`), from
+    microsoft-ui-xaml (MIT), `popup.cpp` (`CPopup::Close`), and Windows 10 recordings (BXAML-58).
+    - After the popup's panel is removed, if the popup itself, an element of its child, or nothing has the focus, the
+      focus goes to the element focused when the popup opened, else to the first focusable element from the root
+      (`GetFirstFocusableElementFromRoot`, now internal), else it is cleared. Before, Uno only focused the saved element,
+      before the panel was removed, and only for `IsLightDismissEnabled`; a flyout shown with nothing focused kept the
+      focus on its closed `Popup`. Windows 10 moves it from the `Popup` to the page's first button in one change.
+    - The focus state is the one `PopupRoot.CloseTopmostPopup` asks for (`m_focusStateAfterClosing`, the Uno Todo there:
+      Keyboard for Escape), else the one saved at opening, else Programmatic, as WinUI. Windows 10 reports `Keyboard`
+      after Escape.
+    - Not ported: WinUI's `isForLightDismiss` flag on the focus movement (Uno's `FocusMovement` has none).

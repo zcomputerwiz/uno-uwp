@@ -76,6 +76,7 @@ public partial class Popup
 			{
 				_closePopup.Disposable = null;
 				PopupPanel.Visibility = Visibility.Collapsed;
+				RestoreFocusAfterClose();
 			}
 		}
 

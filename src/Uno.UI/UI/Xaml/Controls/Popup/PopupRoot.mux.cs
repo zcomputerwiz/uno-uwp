@@ -146,8 +146,8 @@ internal partial class PopupRoot
 			// xref_ptr<CPopup> popup(popupNoRef);
 			var popup = popupNoRef;
 
-			// Uno Todo
-			// popup.m_focusStateAfterClosing = focusStateAfterClosing;
+			// WineExplorer (BXAML-58): used by Popup.RestoreFocusAfterClose.
+			popup.m_focusStateAfterClosing = focusStateAfterClosing;
 			popup.IsOpen = false;
 			didCloseAPopup = true;
 		}

@@ -9,6 +9,9 @@ public partial class Popup
 	private bool m_fIsLightDismiss;
 	private bool m_shouldTakeFocus = true;
 
+	// WineExplorer (BXAML-58): the focus state PopupRoot.CloseTopmostPopup asks for (Keyboard for Escape).
+	internal FocusState m_focusStateAfterClosing = FocusState.Unfocused;
+
 	internal bool IsFlyout => AssociatedFlyout is not null;
 
 	internal void SetShouldTakeFocus(bool value) => m_shouldTakeFocus = value;

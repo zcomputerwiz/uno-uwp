@@ -1,10 +1,11 @@
-﻿using System;
+using System;
 using DirectUI;
 using Uno.UI;
 using Uno.UI.DataBinding;
 using Uno.UI.Helpers.Boxes;
 using Uno.UI.Xaml.Controls;
 using Uno.UI.Xaml.Core;
+using Uno.UI.Xaml.Input;
 using Windows.Foundation;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -124,33 +125,102 @@ public partial class Popup : FrameworkElement, IPopup, IBackButtonListener
 
 			BackButtonIntegration.UnregisterListener(this);
 
-			if (IsLightDismissEnabled)
-			{
-				var focusManager = VisualTree.GetFocusManagerForElement(this);
-				var focusedElement = focusManager?.FocusedElement as UIElement;
-
-				if (_lastFocusedElement != null && _lastFocusedElement.Target is UIElement target && focusedElement != target)
-				{
-#if __SKIA__
-					// Ported from: Popup.cpp Close (lines 1233-1244)
-					// When restoring focus to an element inside an opened text control flyout,
-					// use Keyboard focus instead of Pointer to preserve selection highlight.
-					var focusState = _lastFocusState;
-					if (focusState == FocusState.Pointer
-						&& Internal.TextControlFlyoutHelper.IsElementChildOfOpenedFlyout(target))
-					{
-						focusState = FocusState.Keyboard;
-					}
-					target.Focus(focusState);
-#else
-					target.Focus(_lastFocusState);
-#endif
-					_lastFocusedElement = null;
-				}
-			}
+			// WineExplorer (BXAML-58): as in WinUI's CPopup::Close, the focus is moved after the child has left the
+			// popup root (RestoreFocusAfterClose, called from OnIsOpenChangedPartialNative), for a light-dismiss
+			// popup or a flyout's popup.
+			_restoreFocusAfterClose = m_fIsLightDismiss || IsLightDismissEnabled || IsFlyout;
 
 			m_fIsLightDismiss = false;
 		}
+	}
+
+	private bool _restoreFocusAfterClose;
+
+	/// <summary>
+	/// WineExplorer (BXAML-58), ported from WinUI's CPopup::Close: if the closed popup still has the focus, or one of
+	/// its child's elements has it, or nothing has it, the focus goes to the element that had it when the popup
+	/// opened; failing that to the first focusable element from the root; failing that it is cleared. The focus
+	/// state is the one the close asked for (Keyboard for Escape), else the one saved at opening, else Programmatic.
+	/// </summary>
+	private void RestoreFocusAfterClose()
+	{
+		var focusStateAfterClosing = m_focusStateAfterClosing;
+		m_focusStateAfterClosing = FocusState.Unfocused;
+
+		if (!_restoreFocusAfterClose)
+		{
+			return;
+		}
+
+		_restoreFocusAfterClose = false;
+
+		var previous = _lastFocusedElement?.Target as DependencyObject;
+		var savedFocusState = _lastFocusState;
+		_lastFocusedElement = null;
+		_lastFocusState = FocusState.Unfocused;
+
+		var focusManager = VisualTree.GetFocusManagerForElement(this);
+		if (focusManager is null)
+		{
+			return;
+		}
+
+		var focused = focusManager.FocusedElement;
+		if (focused is not null && focused != this && !IsInChild(focused))
+		{
+			return;
+		}
+
+		var focusState = focusStateAfterClosing;
+		if (focusState == FocusState.Unfocused)
+		{
+			focusState = savedFocusState == FocusState.Unfocused ? FocusState.Programmatic : savedFocusState;
+		}
+
+		var wasFocused = false;
+
+		// #1. The element that had the focus when the popup opened.
+		if (previous is not null && FocusProperties.IsFocusable(previous))
+		{
+			var previousState = focusState;
+#if __SKIA__
+			// Ported from: Popup.cpp Close: when the focus goes back to an element inside an opened text control
+			// flyout, Keyboard rather than Pointer, to keep the selection highlight.
+			if (previousState == FocusState.Pointer
+				&& previous is UIElement previousElement
+				&& Internal.TextControlFlyoutHelper.IsElementChildOfOpenedFlyout(previousElement))
+			{
+				previousState = FocusState.Keyboard;
+			}
+#endif
+			wasFocused = focusManager.SetFocusedElement(new FocusMovement(previous, FocusNavigationDirection.None, previousState)).WasMoved;
+		}
+
+		// #2. The first focusable element from the root.
+		if (!wasFocused && focusManager.GetFirstFocusableElementFromRoot(useReverseDirection: false) is { } first)
+		{
+			wasFocused = focusManager.SetFocusedElement(new FocusMovement(first, FocusNavigationDirection.None, focusState)).WasMoved;
+		}
+
+		// #3. Clear the focus, so the popup does not keep it.
+		if (!wasFocused)
+		{
+			focusManager.ClearFocus();
+		}
+	}
+
+	private bool IsInChild(DependencyObject element)
+	{
+		var child = Child;
+		for (var current = element; current is not null; current = VisualTreeHelper.GetParent(current) ?? (current as FrameworkElement)?.Parent)
+		{
+			if (current == child)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	partial void OnChildChangedPartial(UIElement oldChild, UIElement newChild)
