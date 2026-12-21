@@ -179,3 +179,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
       Keyboard for Escape), else the one saved at opening, else Programmatic, as WinUI. Windows 10 reports `Keyboard`
       after Escape.
     - Not ported: WinUI's `isForLightDismiss` flag on the focus movement (Uno's `FocusMovement` has none).
+    - While such a popup's panel is removed, the focus leaving one of its controls goes to the `Popup` itself
+      (`FocusManager.LeavingPopup`, internal, set by `PopupRoot` with `LeavingSubtree`; the popup stays focusable until
+      the restore has run), then the restore moves it on. Windows 10 goes from a control in the flyout to its `Popup`
+      and on to the element focused before it opened (Escape, a click outside, `Hide`), and from an invoked menu item
+      to its `Popup` and on to the first control. Without this the BXAML-56 path moved the focus straight to the
+      page's first control, before the restore could run.

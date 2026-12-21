@@ -176,6 +176,12 @@ namespace Microsoft.UI.Xaml.Input
 		/// </summary>
 		internal DependencyObject? LeavingChild { get; set; }
 
+		/// <summary>
+		/// wex (BXAML-58): with LeavingSubtree, the closing popup when it will move the focus itself after the close
+		/// (light dismiss or flyout): the focus leaving its child's controls goes to it.
+		/// </summary>
+		internal UIElement? LeavingPopup { get; set; }
+
 		private bool IsInLeavingSubtree(DependencyObject? element)
 		{
 			var leaving = LeavingSubtree;
@@ -2303,6 +2309,13 @@ namespace Microsoft.UI.Xaml.Input
 				{
 					nextFocusableElement = null;
 				}
+			}
+			// wex (BXAML-58): a closing light-dismiss or flyout popup takes the focus itself, and moves it on once its
+			// panel is gone (Popup.RestoreFocusAfterClose); Windows 10 goes from the flyout's control to its Popup, then
+			// back to the element focused before
+			if (LeavingPopup is { } leavingPopup && IsInLeavingSubtree(_focusedElement) && IsFocusable(leavingPopup))
+			{
+				nextFocusableElement = leavingPopup;
 			}
 
 			//On Xbox, we want to give them the power dictate where the focus should go when the currently focused element is

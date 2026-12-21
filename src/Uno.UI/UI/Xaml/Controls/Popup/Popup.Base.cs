@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using DirectUI;
 using Uno.UI;
 using Uno.UI.DataBinding;
@@ -130,11 +130,20 @@ public partial class Popup : FrameworkElement, IPopup, IBackButtonListener
 			// popup or a flyout's popup.
 			_restoreFocusAfterClose = m_fIsLightDismiss || IsLightDismissEnabled || IsFlyout;
 
-			m_fIsLightDismiss = false;
+			// While the restore is pending the popup stays focusable (IsFocusable needs m_fIsLightDismiss): the focus
+			// leaving its child's controls goes to the popup itself (FocusManager.LeavingPopup), as on Windows 10, and
+			// RestoreFocusAfterClose clears the flag.
+			if (!_restoreFocusAfterClose)
+			{
+				m_fIsLightDismiss = false;
+			}
 		}
 	}
 
 	private bool _restoreFocusAfterClose;
+
+	/// <summary>WineExplorer (BXAML-58): the popup is closing and RestoreFocusAfterClose will move the focus.</summary>
+	internal bool RestoresFocusAfterClose => _restoreFocusAfterClose;
 
 	/// <summary>
 	/// WineExplorer (BXAML-58), ported from WinUI's CPopup::Close: if the closed popup still has the focus, or one of
@@ -153,6 +162,7 @@ public partial class Popup : FrameworkElement, IPopup, IBackButtonListener
 		}
 
 		_restoreFocusAfterClose = false;
+		m_fIsLightDismiss = false;
 
 		var previous = _lastFocusedElement?.Target as DependencyObject;
 		var savedFocusState = _lastFocusState;

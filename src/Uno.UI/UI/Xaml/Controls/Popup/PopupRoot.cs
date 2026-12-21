@@ -203,10 +203,13 @@ internal partial class PopupRoot : Canvas
 			var focusManager = VisualTree.GetFocusManagerForElement(this);
 			var previousLeaving = focusManager?.LeavingSubtree;
 			var previousLeavingChild = focusManager?.LeavingChild;
+			var previousLeavingPopup = focusManager?.LeavingPopup;
 			if (focusManager is not null)
 			{
 				focusManager.LeavingSubtree = popupPanel;
 				focusManager.LeavingChild = popup.Child;
+				// wex (BXAML-58): see FocusManager.LeavingPopup
+				focusManager.LeavingPopup = popup.RestoresFocusAfterClose ? popup : null;
 			}
 			try
 			{
@@ -218,6 +221,7 @@ internal partial class PopupRoot : Canvas
 				{
 					focusManager.LeavingSubtree = previousLeaving;
 					focusManager.LeavingChild = previousLeavingChild;
+					focusManager.LeavingPopup = previousLeavingPopup;
 				}
 			}
 
