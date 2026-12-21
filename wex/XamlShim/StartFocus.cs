@@ -123,11 +123,16 @@ static class StartFocus
                it, each a new change; the focused element stays) */
             if (coreRaised)
             {
-                bool on = state != 1;
-                if (given is { } window) window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () => WindowFocus(window, on));
+                QueueWindowFocus(state != 1);
                 return;
             }
-            if (state == 1 /* CoreWindowActivationState.Deactivated */) return;
+            if (state == 1 /* CoreWindowActivationState.Deactivated */)
+            {
+                /* the start focus given without a raise (the fallback below): this deactivation is the first later
+                   change (review S2); a later first raise in state 0 still gives no second GotFocus */
+                if (given != null) { coreRaised = true; QueueWindowFocus(false); }
+                return;
+            }
             coreRaised = true;
             Ccw.Trace($"focus at start: CoreWindow.Activated raised, state {state}, waiting {pending != null}");
             if (pending is { } content) { pending = null; Queue(content, 1); }
@@ -193,6 +198,7 @@ static class StartFocus
         Ccw.Trace($"focus at start: started, {turns} turns, content loaded {content.IsLoaded}");
         done = true;
         waiting = null;
+        started = window;
         Prepare(window, content);
         FocusRect.Hook();
         if (content.IsLoaded) { Proceed(content, turns); return; }
@@ -206,20 +212,32 @@ static class StartFocus
             if (turns > 1) Queue(content, turns - 1); else Give(content);
         });
 
-    /* the content the start focus was given to: later activation changes go to its focus manager */
-    static UIElement? given;
+    /* BXAML-54: the window the start focus was given in (set when it was given); each later activation change of the
+       CoreWindow goes to the focus manager of its root, resolved each time, since the application may replace
+       Window.Content (an extended splash page, then a Frame; review S1). A CoreWindow application's window only: a
+       DesktopWindowXamlSource never takes this path (WatchCore is the CoreWindow's; review M1 of BXAML-33/40, N2) */
+    static Window? started, given;
 
-    static void WindowFocus(UIElement content, bool on)
+    /* queued from the raise, so it runs after the application's Activated handlers (Win10-B g7); Shift as at the
+       activation (review N1) */
+    static void QueueWindowFocus(bool on)
+    {
+        if (given is not { } window) return;
+        bool shift = (GetKeyState(0x10) & 0x8000) != 0;
+        window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () => WindowFocus(window, on, shift));
+    }
+
+    static void WindowFocus(Window window, bool on, bool shift)
     {
         if (Missing.Length != 0) return;
         try
         {
+            if ((rootElement!.GetValue(window) as UIElement ?? window.Content) is not { } element) return;
             var parameters = managerOf!.GetParameters();
-            var manager = managerOf.Invoke(null, parameters.Length == 2 ? [content, parameters[1].DefaultValue] : [content]);
-            if (manager == null) return;
-            bool shift = (GetKeyState(0x10) & 0x8000) != 0;
+            var manager = managerOf.Invoke(null, parameters.Length == 2 ? [element, parameters[1].DefaultValue] : [element]);
+            if (manager == null) { Ccw.Log($"window focus {(on ? "on" : "off")}: no focus manager for the window's root ({element.GetType().Name})"); return; }
             setWindowFocus!.Invoke(manager, [on, shift]);
-            var now = content.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
+            var now = element.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
             Ccw.Trace($"window focus {(on ? "on" : "off")}: {now?.GetType().Name ?? "none"} {(now as FrameworkElement)?.Name}");
         }
         catch (Exception e) { Ccw.Log($"window focus {(on ? "on" : "off")} failed: {e.GetType().Name} {e.Message}"); }
@@ -248,7 +266,7 @@ static class StartFocus
             var parameters = managerOf!.GetParameters();
             var manager = managerOf.Invoke(null, parameters.Length == 2 ? [content, parameters[1].DefaultValue] : [content]);
             if (manager == null) return false;
-            given = content;
+            given = started;
             /* the first element (the last with Shift down) by code: by keyboard after a key, by pointer otherwise */
             setWindowFocus!.Invoke(manager, [true, shiftDown]);
             var now = FocusManager.GetFocusedElement(root);
