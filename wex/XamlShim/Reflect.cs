@@ -136,7 +136,9 @@ public static class Reflect
         }
         var candidates = type?.GetMethods(flags).Where(m => m.Name == name && m.GetParameters().Length == args.Length &&
                                                             (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly)).ToList() ?? [];
-        var method = candidates.FirstOrDefault(m => m.GetParameters().Zip(args).All(p => p.Second == null || Accepts(p.First.ParameterType, p.Second)))
+        /* among overloads first the one whose parameters are of the arguments' own kinds (a Rect for a Rect, not a Point) */
+        var method = (candidates.Count > 1 ? candidates.FirstOrDefault(m => m.GetParameters().Zip(args).All(p => p.Second == null || Fits(p.First.ParameterType, p.Second.GetType()))) : null)
+                     ?? candidates.FirstOrDefault(m => m.GetParameters().Zip(args).All(p => p.Second == null || Accepts(p.First.ParameterType, p.Second)))
                      ?? candidates.FirstOrDefault();
         /* a factory's CreateInstance... (not composable): Uno's constructor with those parameters */
         if (method == null && shim is ShimFactory && name.StartsWith("CreateInstance", StringComparison.Ordinal) && type != null)
@@ -158,6 +160,31 @@ public static class Reflect
         for (int i = 0; i < args.Length; i++) converted[i] = ConvertArgument(args[i], parameters[i].ParameterType);
         if (Ccw.Calls) Ccw.Log($"Reflect.Call {method.DeclaringType?.Name}.{name}");
         return method.Invoke(target, converted);
+    }
+
+    /* for the self-test: the Uno methods a generated body could call, by name and number of parameters as Call looks them up */
+    internal static List<MethodInfo> Candidates(string className, bool isStatic, string name, int count)
+    {
+        var flags = BindingFlags.Public | BindingFlags.FlattenHierarchy | (isStatic ? BindingFlags.Static : BindingFlags.Instance | BindingFlags.NonPublic);
+        var type = ShimFactory.UnoTypeOf(className);
+        /* compositor objects are never activatable, so UnoTypeOf does not know them; their shims call Uno's object */
+        const string composition = "Windows.UI.Composition.";
+        if (!isStatic && className.StartsWith(composition, StringComparison.Ordinal))
+            type = typeof(Microsoft.UI.Composition.Compositor).Assembly.GetType("Microsoft.UI.Composition." + className[composition.Length..]);
+        return type?.GetMethods(flags)
+            .Where(m => m.Name == name && m.GetParameters().Length == count && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly)).ToList() ?? [];
+    }
+
+    /* a parameter of the argument's own kind: bool, a number, or the struct of the same name (Foundation_Rect: Rect); any
+     * other argument (typeof(object): an object, a string, an enumeration's number) as Accepts has it */
+    internal static bool Fits(Type parameter, Type argument)
+    {
+        var t = Nullable.GetUnderlyingType(parameter) ?? parameter;
+        if (argument == typeof(object)) return !t.IsValueType;
+        if (argument == typeof(bool)) return t == typeof(bool);
+        if (argument.IsPrimitive) return t.IsPrimitive && t != typeof(bool) || t.IsEnum && argument == typeof(long);
+        if (argument.IsValueType) return t == argument || t.IsValueType && argument.Name.EndsWith("_" + t.Name, StringComparison.Ordinal);
+        return t.IsAssignableFrom(argument);
     }
 
     static bool Accepts(Type parameter, object value)

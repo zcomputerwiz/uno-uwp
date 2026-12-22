@@ -47,6 +47,7 @@ static unsafe class SelfTest
             TitleBarButtons();
             BoldFace();
             NativeListTest.Run(Check);
+            Overloads();
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.SetWindowFocus(bool, bool), " +
@@ -116,6 +117,53 @@ static unsafe class SelfTest
     }
 
     /* bindings whose source is a resource, as XbfKit writes them */
+    /* A generated body calls the Uno method of the same name, number and kinds of parameters; with none it answers
+     * E_NOTIMPL, with several Reflect.Call may take the wrong one. So each overloaded method has exactly one, a body
+     * written by hand, or is listed here with the reason. */
+    static readonly Dictionary<string, string> knownOverloads = new()
+    {
+        ["Windows.UI.Composition.CompositionEasingFunction.CreateStepEasingFunctionWithStepCount"] = "Uno's statics take no owner; E_NOTIMPL (the compositor's own method works)",
+        ["Windows.UI.Input.PointerPoint.GetCurrentPointTransformed"] = "the application gets its points from events; E_NOTIMPL",
+        ["Windows.UI.Input.PointerPoint.GetIntermediatePointsTransformed"] = "the same",
+    };
+
+    static unsafe void Overloads()
+    {
+        /* two of the same number of parameters, both structs: the second is taken for a Rect */
+        Foundation_Rect a = new() { X = 0, Y = 0, Width = 10, Height = 10 }, b = new() { X = 20, Y = 30, Width = 5, Height = 5 }, union, withPoint;
+        IUI_Xaml_IRectHelperStatics_Abi rects = new UI_Xaml_RectHelper_Factory();
+        int hr = rects.UnionWithRect(a, b, &union);
+        hr |= rects.UnionWithPoint(a, new Foundation_Point { X = 20, Y = 30 }, &withPoint);
+        Check(hr == 0 && (union.Width, union.Height) == (25f, 35f) && (withPoint.Width, withPoint.Height) == (20f, 30f),
+              $"overloads told apart by their structs: {hr:x8}, {union.Width}x{union.Height} with a rectangle, {withPoint.Width}x{withPoint.Height} with a point");
+        IntPtr hits = IntPtr.Zero;
+        IUI_Xaml_Media_IVisualTreeHelperStatics_Abi tree = new UI_Xaml_Media_VisualTreeHelper_Factory();
+        IntPtr subtree = Ccw.Get(Shim.For(new Mux.Controls.Grid()), Iids.UI_Xaml_IUIElement);
+        hr = tree.FindElementsInHostCoordinatesPoint(new Foundation_Point { X = 1, Y = 1 }, subtree, &hits);
+        Ccw.ComRelease(subtree);
+        Check(hr == 0 && hits != IntPtr.Zero, $"elements in host coordinates come as a collection: {hr:x8}");
+        if (hits != IntPtr.Zero) Ccw.ComRelease(hits);
+
+        int written = 0, byKind = 0;
+        var wrong = new List<string>();
+        var known = new HashSet<string>();
+        foreach (var (shim, iface, abi, className, method, arguments) in ClassTable.Overloads)
+        {
+            var map = shim.GetInterfaceMap(iface);
+            var i = Array.FindIndex(map.InterfaceMethods, m => m.Name == abi);
+            if (i >= 0 && map.TargetMethods[i].DeclaringType is { IsInterface: false }) { written++; continue; }
+            var found = Reflect.Candidates(className, shim.Name.EndsWith("_Factory", StringComparison.Ordinal), method, arguments.Length);
+            if (found.Count == 1) continue;
+            if (found.Count(m => m.GetParameters().Zip(arguments).All(p => Reflect.Fits(p.First.ParameterType, p.Second))) == 1) { byKind++; continue; }
+            if (knownOverloads.ContainsKey($"{className}.{abi}")) { known.Add($"{className}.{abi}"); continue; }
+            wrong.Add($"{className}.{abi}({string.Join(", ", arguments.Select(a => a.Name))}): {found.Count} Uno methods" +
+                      string.Concat(found.Select(m => $" [{string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name))}]")));
+        }
+        Check(wrong.Count == 0, $"overloaded methods: {ClassTable.Overloads.Length}, {written} written by hand, {known.Count} listed, {byKind} told apart by their arguments, the others with one Uno method each" +
+              string.Concat(wrong.Select(w => "\n       " + w)));
+        Check(known.Count == knownOverloads.Count, $"every listed overload is still needed: {string.Join(", ", knownOverloads.Keys.Except(known))}");
+    }
+
     static void SourceBindings()
     {
         System.Xml.Linq.XNamespace shim = "using:XamlShim.Abi";

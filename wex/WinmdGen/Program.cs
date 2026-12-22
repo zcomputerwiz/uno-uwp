@@ -519,6 +519,12 @@ sealed class Generator
                 : PropertyBody(mname, ps) ?? EventBody(mname, ps) ?? AttachedBody(mname, ps) ?? MethodBody(mname, md.GetString(m.Name), ps) ??
                   $"{{ Ccw.NotImplemented(\"{name}.{mname}\"); return unchecked((int)0x80004001); }}";
             s.AppendLine($"    int {mname}({string.Join(", ", ps.Select(p => p.Decl))}) {body}");
+            var projected = md.GetString(m.Name);
+            if (projected != mname && body.Contains("Reflect.Call("))
+                overloads.Add((name, mname, projected, ps.Where(p => p.Name != "result").Select(p => p.Type!.Kind switch
+                {
+                    "string" => "string", "bool" => "bool", "enum" => "long", "object" => "object", _ => p.Type.Cs,
+                }).ToList()));
         }
         s.AppendLine("}");
         s.AppendLine($"public static unsafe class {id}_Vtbl");
@@ -699,6 +705,9 @@ sealed class Generator
         }
     }
 
+    /* the overloaded methods with a generated body, called by a name Uno has several methods of (SelfTest) */
+    readonly List<(string Interface, string Abi, string Method, List<string> Arguments)> overloads = new();
+
     void EmitClassTable(StringBuilder s)
     {
         s.AppendLine("public static class ClassTable");
@@ -720,6 +729,19 @@ sealed class Generator
             var list = info.Factories.Concat(info.Statics).Concat(info.Composable).Select(i => $"({Ident(i)}_Vtbl.Iid, {Ident(i)}_Vtbl.Vtbl, {Ident(i)}_Vtbl.Implements)");
             s.AppendLine($"        [\"{name}\"] = new (Guid, IntPtr, Func<object, bool>)[] {{ {string.Join(", ", list)} }},");
         }
+        s.AppendLine("    };");
+        s.AppendLine("    /* overloaded methods whose generated body calls Uno by the method's name: the shim and the interface that have it,");
+        s.AppendLine("       its name there, the runtime class, Uno's name and the arguments' types as Reflect.Call gets them */");
+        s.AppendLine("    public static readonly (Type Shim, Type Interface, string Abi, string Class, string Method, Type[] Arguments)[] Overloads =");
+        s.AppendLine("    {");
+        foreach (var (iface, abi, method, arguments) in overloads)
+            foreach (var (name, info) in classes)
+            {
+                var isStatic = info.Statics.Contains(iface);
+                if (!isStatic && (!info.Interfaces.Contains(iface) || info.Base != null && classes[info.Base].Interfaces.Contains(iface))) continue;
+                s.AppendLine($"        (typeof({Ident(name)}{(isStatic ? "_Factory" : "")}), typeof(I{Ident(iface)}_Abi), \"{abi}\", \"{name}\", \"{method}\", " +
+                             $"new Type[] {{ {string.Join(", ", arguments.Select(a => $"typeof({a})"))} }}),");
+            }
         s.AppendLine("    };");
         s.AppendLine("    public static readonly HashSet<string> DefaultActivatable = new() { " +
                      string.Join(", ", classes.Where(c => c.Value.Activatable).Select(c => $"\"{c.Key}\"")) + " };");

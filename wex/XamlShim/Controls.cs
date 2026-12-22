@@ -126,6 +126,37 @@ public unsafe partial class UI_Xaml_UIElement
     }
 }
 
+/* VisualTreeHelper.FindElementsInHostCoordinates: IIterable<UIElement> over Uno's result */
+public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
+{
+    static readonly Guid elements = PInterface.Iid($"pinterface({{faa585ea-6214-4217-afda-7f46de5869b3}};rc(Windows.UI.Xaml.UIElement;{Iids.UI_Xaml_IUIElement:B}))");
+
+    static int Found(IEnumerable<Mux.UIElement> found, IntPtr* result)
+    {
+        *result = Ccw.Get(new VectorShim(new AbiList<Mux.UIElement>(found.ToList()), true, "Windows.Foundation.Collections.IIterable`1<Windows.UI.Xaml.UIElement>"), elements);
+        return 0;
+    }
+
+    static Mux.UIElement? Tree(IntPtr subtree) => subtree == IntPtr.Zero ? null : Shim.UnoOf(subtree) as Mux.UIElement;
+    static Windows.Foundation.Point At(Foundation_Point p) => new(p.X, p.Y);
+    /* Uno's methods that take a rectangle throw NotSupportedException */
+    static int NoRectangle(IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        Ccw.NotImplemented("VisualTreeHelper.FindElementsInHostCoordinates with a rectangle");
+        return unchecked((int)0x80004001);
+    }
+
+    int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindElementsInHostCoordinatesPoint(Foundation_Point point, IntPtr subtree, IntPtr* result) =>
+        Found(Mux.Media.VisualTreeHelper.FindElementsInHostCoordinates(At(point), Tree(subtree)), result);
+    int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindElementsInHostCoordinatesRect(Foundation_Rect rect, IntPtr subtree, IntPtr* result) =>
+        NoRectangle(result);
+    int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindAllElementsInHostCoordinatesPoint(Foundation_Point point, IntPtr subtree, byte all, IntPtr* result) =>
+        Found(Mux.Media.VisualTreeHelper.FindElementsInHostCoordinates(At(point), Tree(subtree), all != 0), result);
+    int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindAllElementsInHostCoordinatesRect(Foundation_Rect rect, IntPtr subtree, byte all, IntPtr* result) =>
+        NoRectangle(result);
+}
+
 /* MenuFlyout.Items: a MenuFlyoutItemBaseCollection, IVector<MenuFlyoutItemBase> over Uno's */
 public unsafe partial class UI_Xaml_Controls_MenuFlyout
 {
