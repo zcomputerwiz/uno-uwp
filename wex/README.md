@@ -28,7 +28,7 @@ For 32-bit applications publish `-r win-x86` as well and add ICU 77.1 for x86 (`
 <component directory>`, needs the Visual Studio 2022 C++ tools): uno.icu-win has only win-x64 and win-arm64 libraries.
 
 The projects build against the released `Uno.Sdk` (`XamlShim/global.json`), with one exception: `Uno.UI.dll` is
-modified. Its changes are on this repository's branch `wex/uno-ui-7.0.65`: Uno's release commit for 7.0.65 plus the
+modified. Its changes are in this repository at the pinned commit (`packaging/uno-ui.pin.props`): Uno's release commit for 7.0.65 plus the
 changes listed in `WINEEXPLORER-CHANGES.md` there (the focused list item is held instead of recycled, several items
 per line, `WrapGridLayout` for the virtualizing GridView panel `XamlShim/WrapGridPanel.cs`,
 `InternalsVisibleTo("XamlShim")`).

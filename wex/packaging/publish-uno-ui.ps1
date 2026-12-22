@@ -56,7 +56,7 @@ $sums = $files | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 "$out\$_").
 [IO.File]::WriteAllText("$out\SHA256SUMS", ($sums -join "`n") + "`n")
 $notes = @"
 Uno.UI.dll of Uno Platform $($pin.WexUnoUiVersion) (release commit $($pin.WexUnoUiBase)), modified by WineExplorer: built
-from $Repo commit $commit (branch wex/uno-ui-$($pin.WexUnoUiVersion)) by wex/packaging/build-uno-ui.ps1 with the .NET SDK $sdk.
+from $Repo commit $commit by wex/packaging/build-uno-ui.ps1 with the .NET SDK $sdk.
 The changes are listed in WINEEXPLORER-CHANGES.md. Apache License 2.0 (License.md); WrapGridLayout ports layout rules
 from microsoft-ui-xaml, MIT License (microsoft-ui-xaml-LICENSE.txt). This asset is the canonical build of that commit
 (XamlShim's CI and releases take it, not a rebuild); XamlShim checks its SHA-256 $sha.
