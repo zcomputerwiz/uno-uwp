@@ -155,6 +155,8 @@ static unsafe class SelfTest
                   "; " + Names(new(40, 40, 100, 100), false);
         Check(got == "raised inner back root; raised empty inner back root; inner back root; empty inner back root; back root; empty back root; ; empty root; ; ; inner back root",
               $"elements in host coordinates, the order of Windows 10: {got}");
+        /* margins, turned elements and clips: only in a window (outside a live tree Uno's TransformToVisual is the identity),
+         * so the probe's session has them */
     }
 
     /* the first element VisualTreeHelper.FindElementsInHostCoordinates gives an application for a point */

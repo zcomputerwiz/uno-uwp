@@ -129,8 +129,11 @@ public unsafe partial class UI_Xaml_UIElement
 /* VisualTreeHelper.FindElementsInHostCoordinates: IIterable<UIElement>, in the order Windows 10 gives (cx-probe session
  * groupstickybutton): the front-most first, an element after those in it. An element counts when the point or rectangle
  * meets it and it can be hit there (a panel without a background cannot, but includeAllElements takes it too), or when
- * one in it counts; one that is not hit test visible never, with all in it. Uno's method goes the other way round, names
- * elements twice and has no rectangle. */
+ * one in it counts; one that is not hit test visible never, with all in it. Nothing outside a Clip or a scroller's viewport
+ * counts. A point is tested in the element's own space, so a turned element has its own shape; for a rectangle it is the
+ * bounds of the turned element (not recorded). Without a subtree it is the window's content. Uno's method goes the other way
+ * round, names elements twice and has no rectangle. Every element's transform is computed up to the root: an application that
+ * asks at each pointer move over a large tree would want it carried down. */
 public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
 {
     static readonly Guid elements = PInterface.Iid($"pinterface({{faa585ea-6214-4217-afda-7f46de5869b3}};rc(Windows.UI.Xaml.UIElement;{Iids.UI_Xaml_IUIElement:B}))");
@@ -141,9 +144,22 @@ public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
         if (subtree != null) Visit(subtree);
         return found;
 
-        bool Meets(Mux.UIElement e, Windows.Foundation.Rect own)
+        bool Meets(Mux.UIElement e, Windows.Foundation.Rect own, Mux.Media.Transform? more = null)
         {
-            var r = e.TransformToVisual(null).TransformBounds(own);
+            var toRoot = e.TransformToVisual(null);
+            if (area.Width == 0 && area.Height == 0)
+            {
+                /* TransformPoint: Uno's TryTransform answers false for the identity */
+                if (toRoot.Inverse is not { } back) return false;
+                var p = back.TransformPoint(new(area.X, area.Y));
+                if (more != null)
+                {
+                    if (more.Inverse is not { } undo) return false;
+                    p = undo.TransformPoint(p);
+                }
+                return p.X >= own.X && p.Y >= own.Y && p.X < own.X + own.Width && p.Y < own.Y + own.Height;
+            }
+            var r = toRoot.TransformBounds(more?.TransformBounds(own) ?? own);
             return r.Width > 0 && r.Height > 0 && area.X < r.X + r.Width && area.Y < r.Y + r.Height && area.X + area.Width >= r.X && area.Y + area.Height >= r.Y;
         }
 
@@ -152,7 +168,7 @@ public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
             if (e.Visibility != Mux.Visibility.Visible || !e.IsHitTestVisible) return false;
             var size = new Windows.Foundation.Rect(0, 0, e.ActualSize.X, e.ActualSize.Y);
             /* what is clipped away is not there */
-            if (e.Clip is { } clip && !Meets(e, clip.Rect) || e is UnoControls.ScrollContentPresenter && !Meets(e, size)) return false;
+            if (e.Clip is { } clip && !Meets(e, clip.Rect, clip.Transform) || e is UnoControls.ScrollContentPresenter && !Meets(e, size)) return false;
             var inside = false;
             var children = Enumerable.Range(0, Mux.Media.VisualTreeHelper.GetChildrenCount(e))
                 .Select(n => Mux.Media.VisualTreeHelper.GetChild(e, n)).OfType<Mux.UIElement>().Reverse().OrderByDescending(UnoControls.Canvas.GetZIndex);
@@ -165,7 +181,7 @@ public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
 
     static int Found(Windows.Foundation.Rect area, IntPtr subtree, bool all, IntPtr* result)
     {
-        var tree = subtree == IntPtr.Zero ? null : Shim.UnoOf(subtree) as Mux.UIElement;
+        var tree = subtree == IntPtr.Zero ? UI_Xaml_Window.Current?.Content : Shim.UnoOf(subtree) as Mux.UIElement;
         *result = Ccw.Get(new VectorShim(new AbiList<Mux.UIElement>(Hits(area, tree, all)), true, "Windows.Foundation.Collections.IIterable`1<Windows.UI.Xaml.UIElement>"), elements);
         return 0;
     }
