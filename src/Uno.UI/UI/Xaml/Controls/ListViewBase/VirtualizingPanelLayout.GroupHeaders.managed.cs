@@ -33,6 +33,8 @@ namespace Microsoft.UI.Xaml.Controls
 		private (ContentControl view, int section)? _stickyHeader;
 		/// <summary>The header drawn over the items, wherever it is held.</summary>
 		private ContentControl? _raisedHeader;
+		/// <summary>The item containers under the sticky header, with the clip that hides what it covers.</summary>
+		private readonly Dictionary<FrameworkElement, Media.RectangleGeometry> _coveredItems = new();
 
 		/// <summary>Whether this layout places group headers (one item per line; the wrap grid has no sections yet).</summary>
 		private protected virtual bool HasGroupHeaders => false;
@@ -320,6 +322,7 @@ namespace Microsoft.UI.Xaml.Controls
 
 			if (view is null)
 			{
+				ClipCoveredItems(double.NegativeInfinity);
 				return;
 			}
 
@@ -340,7 +343,67 @@ namespace Microsoft.UI.Xaml.Controls
 				bounds.Y = start;
 			}
 			view.Arrange(GetElementArrangeBounds(-1, bounds, window, finalSize));
+			ClipCoveredItems(start + GetExtent(view.DesiredSize));
 		}
+
+		/// <summary>
+		/// The header's own background is transparent: Windows does not draw the items under it, up to the end of its
+		/// margin (<paramref name="headerEnd"/>).
+		/// </summary>
+		private void ClipCoveredItems(double headerEnd)
+		{
+			List<FrameworkElement>? uncovered = null;
+			foreach (var container in _coveredItems.Keys)
+			{
+				(uncovered ??= new()).Add(container);
+			}
+
+			for (var i = 0; i < _materializedLines.Count; i++)
+			{
+				var line = _materializedLines[i];
+				if (GetMeasuredStart(line.FirstView) >= headerEnd)
+				{
+					break;
+				}
+
+				foreach (var (container, _) in line.Items)
+				{
+					var ours = _coveredItems.TryGetValue(container, out var geometry);
+					if (!ours && container.Clip is not null)
+					{
+						continue; // the application's own
+					}
+
+					var margin = container.Margin;
+					var covered = Math.Max(0, headerEnd - GetMeasuredStart(container) - (IsHorizontal ? margin.Left : margin.Top));
+					var rect = IsHorizontal
+						? new Rect(covered, -UncoveredExtent, UncoveredExtent, 2 * UncoveredExtent)
+						: new Rect(-UncoveredExtent, covered, 2 * UncoveredExtent, UncoveredExtent);
+					uncovered?.Remove(container);
+					if (!ours)
+					{
+						container.Clip = _coveredItems[container] = new Media.RectangleGeometry { Rect = rect };
+					}
+					else if (geometry!.Rect != rect)
+					{
+						geometry.Rect = rect;
+					}
+				}
+			}
+
+			if (uncovered is not null)
+			{
+				foreach (var container in uncovered)
+				{
+					if (_coveredItems.Remove(container, out var geometry) && container.Clip == geometry)
+					{
+						container.Clip = null;
+					}
+				}
+			}
+		}
+
+		private const double UncoveredExtent = 100000;
 
 		/// <summary>What the sticky header covers at the viewport's start when the items of a group are there.</summary>
 		private double GetStickyHeaderExtent(int section)

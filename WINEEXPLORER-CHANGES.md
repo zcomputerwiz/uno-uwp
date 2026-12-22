@@ -211,7 +211,8 @@ every other Uno assembly is the unchanged 7.0.65 package.
     - Only for one item per line (`ItemsStackPanel`); the wrap grid has no sections yet.
     - Sticky headers (`AreStickyGroupHeadersEnabled`): the header of the group at the viewport's start stays there,
       over the items, until the next group's header pushes it out; it is kept outside the lines when its own line is
-      gone. `ScrollIntoView` leaves room for it.
+      gone. The items under it are clipped at its end (its background is transparent). `ScrollIntoView` leaves room
+      for it.
     - A jump or a `ScrollIntoView` in a grouped list starts from the item's group (was a row of the first group).
     - Not done: the headers of a
       source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,
