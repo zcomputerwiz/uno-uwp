@@ -1,23 +1,29 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 WineExplorer contributors
 #
-# Builds the XamlShim component (folder wex/, WineExplorer's Windows.UI.Xaml on Uno) and publishes it as a GitHub
-# release. A tag wex-xamlshim-vX.Y.Z builds that commit and publishes the release; the tag's annotation, if any, opens
-# the release description. A push to wex/xamlshim that touches wex/ only builds (version 0.0.0, an artifact). Run by hand (Actions, "wex XamlShim release") to build a version as an artifact only, or
-# with "publish" to also create the release and its tag at the commit that was built.
+# Builds the XamlShim component (folder wex/, WineExplorer's Windows.UI.Xaml on Uno) and releases a build that was
+# tested: a release is never built again, it is the files of an earlier run of this workflow.
+#   1. Build: run by hand (Actions, "wex XamlShim release") with the version. The run keeps the archives, the
+#      licence texts, SHA256SUMS and notes.md as the artifact xamlshim-<version>. (A push to wex/xamlshim that touches
+#      wex/ also builds, as version 0.0.0.)
+#   2. Test: download that artifact and test its archives. Note the run's id and the SHA-256 of its SHA256SUMS file.
+#   3. Promote: run by hand again with the same version, "promote_run" = the build run's id and "sha256sums" = that
+#      SHA-256. The run downloads the build run's artifact, checks every file against SHA256SUMS and SHA256SUMS
+#      against the value given, and with "publish" creates the release wex-xamlshim-v<version> from exactly those
+#      files, at the commit the build run built. Without "publish" it only checks and says what it would release.
+#      A tag wex-xamlshim-v<version> pushed before (at that commit) is used, and its annotation opens the release
+#      description; otherwise the release creates the tag. Pushing a tag builds nothing.
 # The build itself is wex/packaging/build-release.ps1, which works the same on a developer's machine; ICU 77.1 for
 # win-x86 is built from source there (build-icu.ps1) with the runner image's Visual Studio C++ tools. The .NET SDK and
 # runtime and the generated ABI are pinned (wex/packaging/tools.pin.props), and each component runs its self-test
-# before it is packed: the same checks as a developer's build, so a release is the build that was tested. The modified
-# Uno.UI.dll it builds against is downloaded from this fork's release named by wex/packaging/uno-ui.pin.props.
+# before it is packed. The modified Uno.UI.dll it builds against is downloaded from this fork's release named by
+# wex/packaging/uno-ui.pin.props.
 
 name: wex XamlShim release
 
 on:
   push:
-    tags:
-      - 'wex-xamlshim-v*'
-    # a change to the component builds it (as version 0.0.0, not published)
+    # a change to the component builds it (as version 0.0.0, not released)
     branches:
       - 'wex/xamlshim'
     paths:
@@ -29,8 +35,18 @@ on:
         description: 'Version (MAJOR.MINOR.PATCH)'
         required: true
         type: string
+      promote_run:
+        description: 'Promote: the id of the build run whose artifact xamlshim-<version> was tested (empty: build)'
+        required: false
+        default: ''
+        type: string
+      sha256sums:
+        description: 'Promote: the SHA-256 of that artifact''s SHA256SUMS file, as noted when it was tested'
+        required: false
+        default: ''
+        type: string
       publish:
-        description: 'Create the release wex-xamlshim-v<version> and its tag at this commit'
+        description: 'Promote: create the release wex-xamlshim-v<version> (off: check only)'
         required: false
         default: false
         type: boolean
@@ -45,12 +61,9 @@ concurrency:
 jobs:
   build:
     name: Build win-x64 and win-x86
-    if: github.repository == 'zcomputerwiz/uno-uwp'
+    if: github.repository == 'zcomputerwiz/uno-uwp' && !inputs.promote_run
     runs-on: windows-2025
     timeout-minutes: 60
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
     env:
       NUGET_PACKAGES: ${{ github.workspace }}\.nuget\packages
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -66,25 +79,10 @@ jobs:
         shell: pwsh
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
-          $version = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME -replace '^wex-xamlshim-v', '' }
-                     elseif ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { '0.0.0' }
+          $version = if ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { '0.0.0' }
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "version must be MAJOR.MINOR.PATCH: '$version'" }
           "version=$version" >> $env:GITHUB_OUTPUT
-          "tag=wex-xamlshim-v$version" >> $env:GITHUB_OUTPUT
-
-      - name: Release notes from the tag annotation
-        if: github.ref_type == 'tag'
-        shell: pwsh
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          git fetch --no-tags --depth=1 origin "+refs/tags/${env:TAG}:refs/tags/${env:TAG}"
-          if ((git cat-file -t "refs/tags/${env:TAG}") -eq 'tag') {
-            git tag -l --format='%(contents)' $env:TAG | Out-File -Encoding utf8 "$env:RUNNER_TEMP\notes-in.md"
-          }
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -122,7 +120,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: >
           ./wex/packaging/build-release.ps1 -Version $env:VERSION -OutDir "$env:RUNNER_TEMP\release"
-          -Commit $env:GITHUB_SHA -NotesFile "$env:RUNNER_TEMP\notes-in.md"
+          -Commit $env:GITHUB_SHA
 
       # a failed build keeps the generated ABI: when its hash is not the pin, this is what to compare
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -133,9 +131,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # what to give a later "promote" run: this run's id and the SHA-256 of SHA256SUMS
       - name: Summary
         shell: pwsh
-        run: Get-Content "$env:RUNNER_TEMP\release\notes.md" >> $env:GITHUB_STEP_SUMMARY
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $sums = (Get-FileHash -Algorithm SHA256 "$env:RUNNER_TEMP\release\SHA256SUMS").Hash.ToLowerInvariant()
+          @("Artifact ``xamlshim-$env:VERSION`` of run ``$env:GITHUB_RUN_ID`` (commit $env:GITHUB_SHA). To release these files after testing them: run this workflow with version ``$env:VERSION``, promote_run ``$env:GITHUB_RUN_ID`` and sha256sums ``$sums``.", '') >> $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:RUNNER_TEMP\release\notes.md" >> $env:GITHUB_STEP_SUMMARY
+          "promote with: version $env:VERSION, promote_run $env:GITHUB_RUN_ID, sha256sums $sums"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -144,36 +149,99 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  publish:
-    name: Publish release
-    needs: build
-    if: github.ref_type == 'tag' || inputs.publish
+  promote:
+    name: Release the files of a tested build run
+    if: github.repository == 'zcomputerwiz/uno-uwp' && github.event_name == 'workflow_dispatch' && inputs.promote_run
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      RUN: ${{ inputs.promote_run }}
+      SUMS: ${{ inputs.sha256sums }}
+      PUBLISH: ${{ inputs.publish }}
     steps:
+      # the run named must be a finished, successful run of this workflow in this repository; its commit is the
+      # release's commit
+      - name: The build run
+        id: run
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be MAJOR.MINOR.PATCH: '$VERSION'"; exit 1; }
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "::error::promote_run must be a run id: '$RUN'"; exit 1; }
+          [[ "$SUMS" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::sha256sums must be the SHA-256 (64 lower-case hex digits) of the tested SHA256SUMS file"; exit 1; }
+          gh api "repos/$GH_REPO/actions/runs/$RUN" > run.json
+          path=$(jq -r .path run.json); conclusion=$(jq -r .conclusion run.json); sha=$(jq -r .head_sha run.json)
+          [ "$path" = ".github/workflows/wex-xamlshim-release.yml" ] || { echo "::error::run $RUN is a run of $path"; exit 1; }
+          [ "$conclusion" = success ] || { echo "::error::run $RUN ended with '$conclusion'"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run $RUN: commit $sha, branch $(jq -r .head_branch run.json), $(jq -r .created_at run.json)"
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: xamlshim-${{ needs.build.outputs.version }}
+          name: xamlshim-${{ inputs.version }}
           path: release
+          run-id: ${{ inputs.promote_run }}
+          github-token: ${{ github.token }}
 
+      # the files are the tested ones: SHA256SUMS is the file whose hash was noted, and every file matches it
       - name: Verify
         working-directory: release
-        run: sha256sum -c SHA256SUMS
+        run: |
+          set -euo pipefail
+          got=$(sha256sum SHA256SUMS | cut -d' ' -f1)
+          [ "$got" = "$SUMS" ] || { echo "::error::SHA256SUMS of run $RUN has SHA-256 $got, not the $SUMS given"; exit 1; }
+          sha256sum -c SHA256SUMS
+          for f in "xamlshim-$VERSION-win-x64.zip" "xamlshim-$VERSION-win-x86.zip" TERMS.txt LICENSE.txt NOTICE.txt; do
+            grep -q "  $f\$" SHA256SUMS || { echo "::error::SHA256SUMS does not list $f"; exit 1; }
+          done
+          # the archives say which commit they were built from
+          unzip -p "xamlshim-$VERSION-win-x64.zip" XamlShim/README.txt | grep -q "commit ${{ steps.run.outputs.sha }}," \
+            || { echo "::error::the archive's README.txt does not name commit ${{ steps.run.outputs.sha }}"; exit 1; }
 
-      - name: Create the release
+      - name: Release
         working-directory: release
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.build.outputs.tag }}
-          VERSION: ${{ needs.build.outputs.version }}
+          SHA: ${{ steps.run.outputs.sha }}
         run: |
+          set -euo pipefail
+          TAG="wex-xamlshim-v$VERSION"
           # a published version is never replaced: WineExplorer setup pins its hashes
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "::error::release $TAG exists already"
             exit 1
           fi
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "XamlShim $VERSION" --notes-file notes.md \
+          # a tag pushed before must be at the build's commit; an annotated one opens the description
+          : > intro.md
+          tagged=no
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" > ref.json 2> /dev/null; then
+            tagged=yes
+            at=$(jq -r .object.sha ref.json)
+            if [ "$(jq -r .object.type ref.json)" = tag ]; then
+              gh api "repos/$GH_REPO/git/tags/$at" > tag.json
+              at=$(jq -r .object.sha tag.json)
+              jq -r .message tag.json > intro.md
+            fi
+            [ "$at" = "$SHA" ] || { echo "::error::tag $TAG is at $at, the build run built $SHA"; exit 1; }
+          fi
+          {
+            if [ -s intro.md ]; then cat intro.md; echo; fi
+            cat notes.md
+            echo
+            echo "Released from the files of build run $RUN (commit $SHA), unchanged: \`SHA256SUMS\` has SHA-256 $SUMS,"
+            echo "as noted when that run's archives were tested."
+          } > release-notes.md
+          rm -f intro.md ref.json tag.json
+          echo "release $TAG at $SHA (tag exists: $tagged), files:"; cat SHA256SUMS
+          { echo "### $TAG from run $RUN (publish: $PUBLISH)"; echo; cat release-notes.md; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PUBLISH" != true ]; then
+            echo "check only: nothing is released (publish is off)"
+            exit 0
+          fi
+          if [ "$tagged" = yes ]; then where=(--verify-tag); else where=(--target "$SHA"); fi
+          gh release create "$TAG" "${where[@]}" --title "XamlShim $VERSION" --notes-file release-notes.md \
             "xamlshim-$VERSION-win-x64.zip" "xamlshim-$VERSION-win-x86.zip" TERMS.txt LICENSE.txt NOTICE.txt SHA256SUMS

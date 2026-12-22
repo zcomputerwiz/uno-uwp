@@ -82,10 +82,15 @@ release assets (the component zips for win-x64 and win-x86, `TERMS.txt`, `LICENS
 `collect_notices.py` (NOTICE.txt from the build's packages plus `packaging/extra-licenses`) and `zipdir.py`;
 `adapt_generic.py` regenerates `UwpGeneric.xaml` from upstream's `generic.xaml`.
 
-Releases are built by `.github/workflows/wex-xamlshim-release.yml`: pushing a tag `wex-xamlshim-vX.Y.Z` builds that
-commit and publishes the release (the tag's annotation opens its description); running the workflow by hand builds a
-version as an artifact, and with "publish" also creates the release and its tag. A published version is never replaced,
-since WineExplorer setup pins the hashes of its assets.
+Releases are made by `.github/workflows/wex-xamlshim-release.yml`, and a release is the files that were tested, not a
+second build. Run the workflow by hand with the version: it builds with the pinned .NET SDK, runtime and generated ABI
+(`packaging/tools.pin.props`), self-tests both components and keeps the files as the artifact `xamlshim-<version>`; its
+summary gives the run id and the SHA-256 of `SHA256SUMS`. Test that artifact's archives. Then run the workflow again
+with the same version, `promote_run` = that run id and `sha256sums` = that SHA-256: it checks the files against both
+and, with "publish", creates the release from exactly them at the commit that was built (without "publish" it only
+checks). A tag `wex-xamlshim-vX.Y.Z` pushed before at that commit is used and its annotation opens the description;
+pushing a tag builds nothing. A published version is never replaced, since WineExplorer setup pins the hashes of its
+assets.
 
 Status (2026-11-14): an unmodified compiled C++/CX XAML test application (WineExplorer `tests/uwp/xaml/cx-probe`)
 runs on Wine x64 through this component: start-up through `CoreApplication.Run` with the real launch arguments,
