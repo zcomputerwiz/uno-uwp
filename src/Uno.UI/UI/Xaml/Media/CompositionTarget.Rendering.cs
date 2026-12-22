@@ -479,6 +479,23 @@ public partial class CompositionTarget
 
 	private IGeometry Draw(ISwapChain swapChain, Matrix4x4? rootTransform = null, Action<IDrawingSession>? overlay = null)
 	{
+		try
+		{
+			return DrawLastFrame(swapChain, rootTransform, overlay);
+		}
+		catch
+		{
+			// The frame and its damage are gone with it: the next one repaints everything.
+			lock (_frameGate)
+			{
+				_repaintWhole = true;
+			}
+			throw;
+		}
+	}
+
+	private IGeometry DrawLastFrame(ISwapChain swapChain, Matrix4x4? rootTransform, Action<IDrawingSession>? overlay)
+	{
 		this.LogTrace()?.Trace($"CompositionTarget#{GetHashCode()}: {nameof(Draw)}");
 		var phaseDrawT0 = _logFramePhases ? Stopwatch.GetTimestamp() : 0;
 
@@ -490,11 +507,14 @@ public partial class CompositionTarget
 
 		(FrameHold frame, IGeometry nativeElementClipPath, Rect[]? damage)? lastRenderedFrameNullable;
 		var repaintWhole = false;
+		// The size the borrowed frame was recorded at: both are set together, under the gate.
+		var frameSize = default(Size);
 		lock (_frameGate)
 		{
 			lastRenderedFrameNullable = _lastRenderedFrame;
 			if (lastRenderedFrameNullable is not null)
 			{
+				frameSize = _lastRecordedSize;
 				repaintWhole = _repaintWhole;
 				_repaintWhole = false;
 			}
@@ -518,7 +538,9 @@ public partial class CompositionTarget
 				xamlRootBounds = _xamlRootBounds;
 				rasterizationScale = _xamlRootRasterizationScale;
 			}
-			if (xamlRootBounds.Width <= 0 || xamlRootBounds.Height <= 0)
+			// Nor is a frame shown that was recorded without a size, once the window has one again: its layout is not the
+			// window's. The pixels presented last stay until the first frame of the new size.
+			if (xamlRootBounds.Width <= 0 || xamlRootBounds.Height <= 0 || frameSize.Width <= 0 || frameSize.Height <= 0)
 			{
 				if (repaintWhole)
 				{
@@ -665,6 +687,10 @@ public partial class CompositionTarget
 			{
 				// The damage is a plain rect array now; only the frame holds unmanaged state.
 				frameToDelete = frame.frame;
+
+				// Damage of a frame that was not presented. The newer frame was recorded while this one was borrowed, so
+				// it could not carry it over.
+				_repaintWhole |= frame.damage is not null;
 			}
 		}
 
