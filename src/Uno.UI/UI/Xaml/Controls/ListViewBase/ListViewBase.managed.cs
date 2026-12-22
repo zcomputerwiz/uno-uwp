@@ -130,7 +130,10 @@ namespace Microsoft.UI.Xaml.Controls
 						? (offsetXY.Y, element.ActualSize.Y, presenter.VerticalOffset, presenter.ViewportHeight)
 						: (offsetXY.X, element.ActualSize.X, presenter.HorizontalOffset, presenter.ViewportWidth);
 
-				if (presenterOffset <= elementOffset && elementOffset + elementLength <= presenterOffset + presenterViewportLength)
+				// WINEEXPLORER CHANGE (BXAML-19): not under the group header that sticks to the viewport's start
+				var covered = VirtualizingPanel?.GetLayouter()?.GetStickyHeaderExtent(element) ?? 0;
+
+				if (presenterOffset + covered <= elementOffset && elementOffset + elementLength <= presenterOffset + presenterViewportLength)
 				{
 					// if the element is within the visible viewport, do nothing.
 					return;
@@ -140,9 +143,9 @@ namespace Microsoft.UI.Xaml.Controls
 				// For the default alignment, we move the element to either of the viewport ends (i.e. to the top or the bottom of the
 				// viewport. To move to the bottom, we scroll one "viewport page" less. This brings the element's start right after the
 				// viewport's length ends we then scroll again by elementLength so that the end of the element is the end of the viewport.
-				var newOffset = alignment is ScrollIntoViewAlignment.Default && presenterOffset < elementOffset
+				var newOffset = alignment is ScrollIntoViewAlignment.Default && presenterOffset + covered < elementOffset
 					? elementOffset - presenterViewportLength + elementLength
-					: elementOffset;
+					: elementOffset - covered;
 
 				if (orientation is Orientation.Vertical)
 				{

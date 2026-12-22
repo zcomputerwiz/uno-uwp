@@ -298,9 +298,16 @@ namespace Microsoft.UI.Xaml.Controls
 				// Set the seed start to use the approximate position of
 				// the line based on the average line height.
 				// WINEEXPLORER CHANGE: the line at the offset, and its first item (a line holds GetItemsPerLine() items)
-				var lineIndex = (int)(ScrollOffset / _averageLineHeight);
-				var index = lineIndex * GetItemsPerLine();
-				SetDynamicSeed(Uno.UI.IndexPath.FromRowSection(index - 1, 0), lineIndex * _averageLineHeight);
+				if (ItemsControl is { IsGrouping: true })
+				{
+					SetGroupedSeed(ScrollOffset); // WINEEXPLORER CHANGE (BXAML-19)
+				}
+				else
+				{
+					var lineIndex = (int)(ScrollOffset / _averageLineHeight);
+					var index = lineIndex * GetItemsPerLine();
+					SetDynamicSeed(Uno.UI.IndexPath.FromRowSection(index - 1, 0), lineIndex * _averageLineHeight);
+				}
 			}
 
 			while (unappliedDelta > 0)
@@ -327,6 +334,7 @@ namespace Microsoft.UI.Xaml.Controls
 #endif
 			}
 
+			UpdateStickyHeader(); // WINEEXPLORER CHANGE (BXAML-19): before the arrange
 			ArrangeElements(_availableSize, ViewportSize);
 			UpdateCompleted();
 
@@ -466,6 +474,7 @@ namespace Microsoft.UI.Xaml.Controls
 					header.Arrange(GetElementArrangeBounds(-1, GetBoundsForElement(header), adjustedVisibleWindow, finalSize));
 				}
 			}
+			ArrangeStickyHeader(finalSize, adjustedVisibleWindow); // WINEEXPLORER CHANGE (BXAML-19)
 
 			// The held focused container is in no line: far off screen, where it is not drawn (WINEEXPLORER CHANGE)
 			if (Generator.HeldContainer is { } held)
@@ -524,7 +533,8 @@ namespace Microsoft.UI.Xaml.Controls
 			OwnerPanel.ShouldInterceptInvalidate = ShouldMeasuredBreadthStretch;
 
 			Generator.ClearScrappedViews();
-			ClearScrappedHeaders(); // WINEEXPLORER CHANGE (BXAML-19)
+			UpdateStickyHeader(); // WINEEXPLORER CHANGE (BXAML-19)
+			ClearScrappedHeaders();
 
 			OwnerPanel.ShouldInterceptInvalidate = false;
 		}
@@ -636,7 +646,7 @@ namespace Microsoft.UI.Xaml.Controls
 			{
 				Generator.RecycleViewForItem(line.Items[i].container, line.FirstItemFlat + i, clearContainer);
 			}
-			RecycleHeaders(line); // WINEEXPLORER CHANGE (BXAML-19)
+			RecycleHeaders(line, clearContainer); // WINEEXPLORER CHANGE (BXAML-19)
 		}
 
 		/// <summary>
@@ -960,6 +970,11 @@ namespace Microsoft.UI.Xaml.Controls
 				// a layout during this process (e.g., in Unloaded), we can update _materializedLines
 				// in MeasureOverride without issues. Even so, this causes some weird behaviour with
 				// pointer interaction, so we also disable measuring until ClearLines is done.
+				if (clearContainer)
+				{
+					ReleaseStickyHeader(); // WINEEXPLORER CHANGE (BXAML-19)
+				}
+
 				var lines = _materializedLines.ToArray();
 				_materializedLines.Clear();
 				foreach (var line in lines)
@@ -1434,11 +1449,13 @@ namespace Microsoft.UI.Xaml.Controls
 		{
 			if (index == -1) { return; }
 
-			var path = Uno.UI.IndexPath.FromRowSection(index, 0);
+			// WINEEXPLORER CHANGE (BXAML-19): the item's group too (was row index of the first group)
+			if (ItemsControl?.GetIndexPathFromIndex(index) is not { } path) { return; }
 
 			if (_pendingCollectionChanges.Any(x =>
 				x.Action == NotifyCollectionChangedAction.Add &&
-				x.StartingIndex.Row <= index && index < (x.StartingIndex.Row + x.Range)
+				x.StartingIndex.Section == path.Section &&
+				x.StartingIndex.Row <= path.Row && path.Row < (x.StartingIndex.Row + x.Range)
 			))
 			{
 				// We must wait until the ScrollViewer content size to be updated, before attempting to scroll.
@@ -1460,9 +1477,16 @@ namespace Microsoft.UI.Xaml.Controls
 			{
 				// skip to an estimate offset of where the target could be
 				// WINEEXPLORER CHANGE: the target's line (a line holds GetItemsPerLine() items; was index * line height)
-				var line = index / GetItemsPerLine();
-				adjustedOffset = line * _averageLineHeight;
-				SetDynamicSeed(Uno.UI.IndexPath.FromRowSection(index - 1, 0), adjustedOffset);
+				if (ItemsControl.IsGrouping)
+				{
+					adjustedOffset = SetGroupedSeed(path); // WINEEXPLORER CHANGE (BXAML-19)
+				}
+				else
+				{
+					var line = index / GetItemsPerLine();
+					adjustedOffset = line * _averageLineHeight;
+					SetDynamicSeed(Uno.UI.IndexPath.FromRowSection(index - 1, 0), adjustedOffset);
+				}
 				UpdateLayout(adjustedOffset - initialOffset, isScroll: true);
 
 				// scroll forward or backward as needed
@@ -1485,7 +1509,9 @@ namespace Microsoft.UI.Xaml.Controls
 			var end = GetMeasuredEnd(targetView);
 
 			// if the item is already fully within viewport AND we didn't need to scroll, then we are done here.
-			if (ViewportStart <= start && end <= ViewportEnd) { return; }
+			// WINEEXPLORER CHANGE (BXAML-19): not under the header that sticks to the viewport's start
+			var covered = GetStickyHeaderExtent(path.Section);
+			if (ViewportStart + covered <= start && end <= ViewportEnd) { return; }
 
 			// snap with alignment
 			// * if the item is larger than the viewport, follow the leading logic
@@ -1499,7 +1525,7 @@ namespace Microsoft.UI.Xaml.Controls
 				initialOffset > start; // when materialized items wasn't culled properly, "scrolling" will not occur, so we need to use target position to gauge scroll direction
 
 			adjustedOffset = snapToStart
-				? start
+				? start - covered
 				: end - viewportExtent;
 
 			// the scrollable zone can contains a padding from the ItemsPresenter, in which case:

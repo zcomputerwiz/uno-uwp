@@ -209,6 +209,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
     - Headers are kept over a light rebuild, pooled when their line leaves, and counted in the estimated extent.
     - `ListViewBase.ContainerFromGroupIndex` returns the materialized header (was `NotImplementedException`).
     - Only for one item per line (`ItemsStackPanel`); the wrap grid has no sections yet.
-    - Not done: sticky headers (`AreStickyGroupHeadersEnabled`, the default on Windows), the headers of a
+    - Sticky headers (`AreStickyGroupHeadersEnabled`): the header of the group at the viewport's start stays there,
+      over the items, until the next group's header pushes it out; it is kept outside the lines when its own line is
+      gone. `ScrollIntoView` leaves room for it.
+    - A jump or a `ScrollIntoView` in a grouped list starts from the item's group (was a row of the first group).
+    - Not done: the headers of a
       source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,
       `GroupHeaderContainerFromItemContainer`.

@@ -7,6 +7,11 @@
 // rest of the layout keeps thinking in lines of items: a line starts at its first header and ends at its items. The
 // header of an empty group that is shown (GroupStyle.HidesIfEmpty false) goes with the next group that has items, or,
 // when none follows, after the last item. A source of empty groups only has no line and gets no header yet.
+//
+// With AreStickyGroupHeadersEnabled (the default of ItemsStackPanel) the header of the group at the viewport's start
+// stays there while its items scroll, until the next header, at its own place, pushes it out. Its line may have gone
+// by then: the header is then kept outside the lines (_stickyHeader). Places as Windows 10 19045 shows them
+// (tests/uwp/xaml/cx-probe of WineExplorer, session groupsticky).
 
 using System;
 using System.Collections.Generic;
@@ -23,6 +28,10 @@ namespace Microsoft.UI.Xaml.Controls
 		private readonly Stack<ContentControl> _headerPool = new();
 		private const int HeaderPoolLimit = 8;
 		private double _lastHeaderExtent;
+		/// <summary>The header of the group at the viewport's start while no line holds it.</summary>
+		private (ContentControl view, int section)? _stickyHeader;
+		/// <summary>The header drawn over the items, wherever it is held.</summary>
+		private ContentControl? _raisedHeader;
 
 		/// <summary>Whether this layout places group headers (one item per line; the wrap grid has no sections yet).</summary>
 		private protected virtual bool HasGroupHeaders => false;
@@ -30,10 +39,14 @@ namespace Microsoft.UI.Xaml.Controls
 		private bool ShowsGroupHeaders
 			=> HasGroupHeaders && ItemsControl is { IsGrouping: true } itemsControl && itemsControl.GetGroupStyle() is not null;
 
-		private bool IsHeaderMaterialized(int section) => GetGroupHeaderContainer(section) is not null;
+		/// <summary>Whether a line holds the header.</summary>
+		private bool IsHeaderMaterialized(int section) => GetLineHeader(section) is not null;
 
 		/// <summary>The materialized header of a display section, or null.</summary>
 		internal ContentControl? GetGroupHeaderContainer(int section)
+			=> GetLineHeader(section) ?? (_stickyHeader is { } sticky && sticky.section == section ? sticky.view : null);
+
+		private ContentControl? GetLineHeader(int section)
 		{
 			for (var i = 0; i < _materializedLines.Count; i++)
 			{
@@ -160,7 +173,13 @@ namespace Microsoft.UI.Xaml.Controls
 			var itemsControl = ItemsControl!;
 			var group = itemsControl.GetGroupAtDisplaySection(section)?.Group;
 
-			if (!_scrappedHeaders.Remove(section, out var view))
+			ContentControl? view;
+			if (_stickyHeader is { } sticky && sticky.section == section)
+			{
+				_stickyHeader = null; // its line is back
+				view = sticky.view;
+			}
+			else if (!_scrappedHeaders.Remove(section, out view))
 			{
 				view = _headerPool.Count > 0 ? _headerPool.Pop() : itemsControl.GetGroupHeaderContainer(null);
 			}
@@ -194,12 +213,209 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 		}
 
-		private void RecycleHeaders(Line line)
+		private void RecycleHeaders(Line line, bool clearContainer)
 		{
+			if (!clearContainer)
+			{
+				// one of them may be the sticky header of this layout; the rest go at its end (UpdateCompleted)
+				ScrapHeaders(line);
+				return;
+			}
+
 			foreach (var (view, _) in line.AllHeaders)
 			{
 				ReleaseHeader(view);
 			}
+		}
+
+		private bool HasStickyHeaders => AreStickyGroupHeadersEnabled && ShowsGroupHeaders;
+
+		/// <summary>The group at the viewport's start: the last one whose header begins there or before; -1 for none.</summary>
+		private int GetSectionAtViewportStart()
+		{
+			var result = -1;
+			var viewportStart = ViewportStart;
+			for (var i = 0; i < _materializedLines.Count; i++)
+			{
+				var line = _materializedLines[i];
+				if (line.Headers is { Count: > 0 } headers)
+				{
+					if (result < 0 && GetMeasuredStart(headers[0].view) > viewportStart)
+					{
+						return headers[0].section - 1;
+					}
+				}
+				else if (GetMeasuredStart(line.FirstView) <= viewportStart || result < 0)
+				{
+					result = Math.Max(result, line.FirstItem.Section);
+				}
+
+				foreach (var (view, section) in line.AllHeaders)
+				{
+					if (GetMeasuredStart(view) <= viewportStart)
+					{
+						result = Math.Max(result, section);
+					}
+				}
+
+				if (GetMeasuredStart(line.StartView) > viewportStart)
+				{
+					break;
+				}
+			}
+
+			return result;
+		}
+
+		/// <summary>
+		/// At the end of a layout: the header of the group at the viewport's start, when its line is not there, is taken
+		/// from the scrapped ones or made.
+		/// </summary>
+		private void UpdateStickyHeader()
+		{
+			var section = HasStickyHeaders ? GetSectionAtViewportStart() : -1;
+			if (section >= 0 && _stickyHeader is { } current && current.section == section && !IsHeaderMaterialized(section))
+			{
+				return;
+			}
+
+			ReleaseStickyHeader();
+			if (section >= 0 && !IsHeaderMaterialized(section))
+			{
+				var intercept = OwnerPanel.ShouldInterceptInvalidate;
+				OwnerPanel.ShouldInterceptInvalidate = true;
+				var view = GetHeader(section);
+				AddView(view, Backward, ViewportStart, 0);
+				_stickyHeader = (view, section);
+				OwnerPanel.ShouldInterceptInvalidate = intercept;
+			}
+		}
+
+		private void ReleaseStickyHeader()
+		{
+			if (_stickyHeader is { } sticky)
+			{
+				_stickyHeader = null;
+				ReleaseHeader(sticky.view);
+			}
+		}
+
+		/// <summary>After the lines are arranged: the header at the viewport's start, over the items.</summary>
+		private void ArrangeStickyHeader(Size finalSize, Size window)
+		{
+			var section = HasStickyHeaders ? GetSectionAtViewportStart() : -1;
+			var view = section < 0 ? null
+				: GetGroupHeaderContainer(section);
+
+			if (_raisedHeader != view)
+			{
+				_raisedHeader?.ClearValue(Canvas.ZIndexProperty);
+				_raisedHeader = view;
+				if (view is not null)
+				{
+					Canvas.SetZIndex(view, 1);
+				}
+			}
+
+			if (view is null)
+			{
+				return;
+			}
+
+			var start = ViewportStart;
+			if (GetLineHeader(section + 1) is { } next)
+			{
+				start = Math.Min(start, GetMeasuredStart(next) - GetExtent(view.DesiredSize));
+			}
+
+			// the arranged place only: the bounds stay those of the header's own place, which the lines are measured by
+			var bounds = GetBoundsForElement(view);
+			if (IsHorizontal)
+			{
+				bounds.X = start;
+			}
+			else
+			{
+				bounds.Y = start;
+			}
+			view.Arrange(GetElementArrangeBounds(-1, bounds, window, finalSize));
+		}
+
+		/// <summary>What the sticky header covers at the viewport's start when the items of a group are there.</summary>
+		private double GetStickyHeaderExtent(int section)
+		{
+			if (!HasStickyHeaders)
+			{
+				return 0;
+			}
+
+			return GetGroupHeaderContainer(section) is { } view ? GetExtent(view.DesiredSize) : _lastHeaderExtent;
+		}
+
+		/// <summary>The same for a materialized item container, for a scroll that brings it into view.</summary>
+		internal double GetStickyHeaderExtent(DependencyObject container)
+		{
+			var index = ItemsControl?.IndexFromContainer(container) ?? -1;
+			return index >= 0 && ItemsControl!.GetIndexPathFromIndex(index) is { } path ? GetStickyHeaderExtent(path.Section) : 0;
+		}
+
+		/// <summary>
+		/// Before a layout from a new place in a grouped list: the item at an offset, with every line of average and every
+		/// header of the last header's extent.
+		/// </summary>
+		private void SetGroupedSeed(double offset)
+		{
+			var itemsControl = ItemsControl!;
+			var perLine = GetItemsPerLine();
+			var header = ShowsGroupHeaders ? _lastHeaderExtent : 0;
+			var start = 0d;
+			Uno.UI.IndexPath? found = null;
+			for (var section = 0; section < itemsControl.NumberOfDisplayGroups; section++)
+			{
+				var count = itemsControl.GetDisplayGroupCount(section);
+				var lines = (count + perLine - 1) / perLine;
+				var end = start + header + lines * _averageLineHeight;
+				if (count > 0)
+				{
+					var line = Math.Clamp((int)((offset - start - header) / _averageLineHeight), 0, lines - 1);
+					found = Uno.UI.IndexPath.FromRowSection(line * perLine, section);
+					if (offset < end)
+					{
+						break;
+					}
+				}
+				start = end;
+			}
+
+			if (found is { } path)
+			{
+				SetGroupedSeed(path);
+			}
+		}
+
+		/// <summary>The same from an item. Returns the item's estimated start.</summary>
+		private double SetGroupedSeed(Uno.UI.IndexPath path)
+		{
+			var itemsControl = ItemsControl!;
+			var perLine = GetItemsPerLine();
+			var header = ShowsGroupHeaders ? _lastHeaderExtent : 0;
+			var start = 0d;
+			var emptyBefore = 0;
+			for (var section = 0; section < path.Section; section++)
+			{
+				var count = itemsControl.GetDisplayGroupCount(section);
+				start += header + (count + perLine - 1) / perLine * _averageLineHeight;
+				emptyBefore = count == 0 ? emptyBefore + 1 : 0;
+			}
+			start += header + path.Row / perLine * _averageLineHeight;
+
+			// a layout from the first item of a group places the headers before it first
+			var lineStart = path.Row == 0 ? start - header * (1 + emptyBefore) : start;
+			var before = path.Row > 0
+				? Uno.UI.IndexPath.FromRowSection(path.Row - 1, path.Section)
+				: itemsControl.GetNextItemIndex(path, -1) ?? Uno.UI.IndexPath.FromRowSection(-1, path.Section);
+			SetDynamicSeed(before, lineStart);
+			return start;
 		}
 
 		/// <summary>The headers that the rebuild did not take back.</summary>
@@ -225,6 +441,11 @@ namespace Microsoft.UI.Xaml.Controls
 				parent.Children.Remove(view);
 			}
 
+			if (_raisedHeader == view)
+			{
+				view.ClearValue(Canvas.ZIndexProperty);
+				_raisedHeader = null;
+			}
 			view.Content = null;
 			view.DataContext = null;
 			if (_headerPool.Count < HeaderPoolLimit)
