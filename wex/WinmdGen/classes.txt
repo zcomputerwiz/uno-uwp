@@ -576,3 +576,9 @@ Windows.UI.Xaml.Input.FocusManagerLostFocusEventArgs
 Windows.UI.Xaml.Input.GettingFocusEventArgs
 --class
 Windows.UI.Xaml.Input.NoFocusCandidateFoundEventArgs
+--class
+Windows.UI.Xaml.Controls.GroupStyle
+--class
+Windows.UI.Xaml.Controls.ListViewHeaderItem
+--class
+Windows.UI.Xaml.Controls.GridViewHeaderItem

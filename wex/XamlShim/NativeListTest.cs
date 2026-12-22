@@ -255,6 +255,8 @@ static unsafe class NativeListTest
         (items[0], items[1]) = (Boxing.Box("x"), Boxing.Box("cde"));
         Report(0, 0, 2);
 
+        GroupStyles(check);
+
         foreach (bool byGroups in new[] { false, true })
         {
             size = 0;
@@ -445,6 +447,29 @@ static unsafe class NativeListTest
         upper.SelectionChanged -= another;
         check(result == 0 && turns == 1 && lower.Items.Count == 2 && lower.SelectedItems.Count == 0 && string.Join("+", told.Select(t => t.Split('>')[0]).SelectMany(t => t.Split('+')).Order()) == "b+d",
               $"a handler gives the second list another source: each item is told to leave once: \"{Told()}\"");
+    }
+
+    /* ItemsControl.GroupStyle as an application written in C++ fills it */
+    static void GroupStyles(Action<bool, string> check)
+    {
+        var list = new Microsoft.UI.Xaml.Controls.ListView();
+        var style = new Microsoft.UI.Xaml.Controls.GroupStyle { HidesIfEmpty = true };
+        IntPtr control = Ccw.Get(Shim.For(list), Iids.UI_Xaml_Controls_IItemsControl), native = Ccw.Get(Shim.For(style), Iids.UI_Xaml_Controls_IGroupStyle);
+        IntPtr styles = IntPtr.Zero, back = IntPtr.Zero;
+        byte hides = 0;
+        int hr = UI_Xaml_Controls_IItemsControl_Call.get_GroupStyle(control, &styles);
+        if (hr == 0)
+        {
+            hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)(*(IntPtr**)styles)[13])(styles, native);     /* Append */
+            hr |= ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)(*(IntPtr**)styles)[6])(styles, 0, &back);     /* GetAt */
+            if (back != IntPtr.Zero) hr |= UI_Xaml_Controls_IGroupStyle_Call.get_HidesIfEmpty(back, &hides);
+        }
+        check(hr == 0 && list.GroupStyle.Count == 1 && ReferenceEquals(list.GroupStyle[0], style) && back == native && hides != 0,
+              $"a GroupStyle goes into a list's GroupStyle and comes back: {hr:x8}, {list.GroupStyle.Count} styles");
+        if (back != IntPtr.Zero) Ccw.ComRelease(back);
+        if (styles != IntPtr.Zero) Ccw.ComRelease(styles);
+        Ccw.ComRelease(native);
+        Ccw.ComRelease(control);
     }
 
     sealed class Sources : System.ComponentModel.INotifyPropertyChanged

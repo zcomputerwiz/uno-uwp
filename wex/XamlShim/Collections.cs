@@ -319,7 +319,8 @@ public unsafe class VectorShim : ShimObject
     IntPtr ToNative(object? item)
     {
         if (elementIid is not { } iid) return Boxing.BoxObject(item);
-        return item is Mux.DependencyObject d ? Ccw.Get(Shim.For(d), iid) : IntPtr.Zero;
+        /* Uno's GroupStyle is no DependencyObject */
+        return item is Mux.DependencyObject or Mux.Controls.GroupStyle ? Ccw.Get(Shim.For(item), iid) : IntPtr.Zero;
     }
 
     object? FromNative(IntPtr p) => elementIid != null ? Shim.UnoOf(p) : Boxing.UnboxObject(p);

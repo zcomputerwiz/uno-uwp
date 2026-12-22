@@ -22,7 +22,17 @@ public unsafe partial class UI_Xaml_Controls_Panel
 
 public unsafe partial class UI_Xaml_Controls_ItemsControl
 {
-    VectorShim? items;
+    VectorShim? items, groupStyles;
+
+    /* IObservableVector<GroupStyle> over Uno's */
+    int IUI_Xaml_Controls_IItemsControl_Abi.get_GroupStyle(IntPtr* result)
+    {
+        groupStyles ??= new VectorShim(new AbiList<UnoControls.GroupStyle>(((UnoControls.ItemsControl)UnoObject!).GroupStyle),
+                                       ("Windows.UI.Xaml.Controls.GroupStyle", Iids.UI_Xaml_Controls_IGroupStyle),
+                                       "Windows.Foundation.Collections.IObservableVector`1<Windows.UI.Xaml.Controls.GroupStyle>");
+        *result = Ccw.GetDefault(groupStyles);
+        return 0;
+    }
 
     int IUI_Xaml_Controls_IItemsControl_Abi.get_Items(IntPtr* result)
     {

@@ -106,8 +106,13 @@ sealed class Generator
         case HandleKind.TypeReference:
             var r = md.GetTypeReference((TypeReferenceHandle)h);
             var refName = md.GetString(r.Namespace) + "." + md.GetString(r.Name);
-            /* metadata built with .NET projections names Windows.Foundation.IClosable by its projection */
-            return refName == "System.IDisposable" ? "Windows.Foundation.IClosable" : refName;
+            /* metadata built with .NET projections names some interfaces by their projections */
+            return refName switch
+            {
+                "System.IDisposable" => "Windows.Foundation.IClosable",
+                "System.ComponentModel.INotifyPropertyChanged" => "Windows.UI.Xaml.Data.INotifyPropertyChanged",
+                _ => refName,
+            };
         case HandleKind.TypeSpecification:
             return "<generic>";
         }
@@ -511,7 +516,7 @@ sealed class Generator
                              ps[1].Name == "@innerInterface" && ps[2].Name == "result";
             var body = composable
                 ? "=> ShimFactory.ComposeDefault(this, @baseInterface, @innerInterface, result);"
-                : PropertyBody(mname, ps) ?? EventBody(mname, ps) ?? AttachedBody(mname, ps) ?? MethodBody(mname, ps) ??
+                : PropertyBody(mname, ps) ?? EventBody(mname, ps) ?? AttachedBody(mname, ps) ?? MethodBody(mname, md.GetString(m.Name), ps) ??
                   $"{{ Ccw.NotImplemented(\"{name}.{mname}\"); return unchecked((int)0x80004001); }}";
             s.AppendLine($"    int {mname}({string.Join(", ", ps.Select(p => p.Decl))}) {body}");
         }
@@ -625,12 +630,13 @@ sealed class Generator
         return null;
     }
 
-    /* a default body for any other method: the Uno method of the same name and parameter count (Reflect.Call, XamlShim):
+    /* a default body for any other method: the Uno method of the same name and parameter count (Reflect.Call, XamlShim;
+     * projected: the name in the metadata, which an overload has beside its name in the ABI, ScrollIntoViewWithAlignment):
      * a static method for a statics interface, the Uno object's method otherwise. Methods with out, by-ref or array
      * parameters and asynchronous ones (Uno's .NET tasks are not WinRT async operations) keep no body. */
-    static string? MethodBody(string mname, List<(string Decl, string Name, AbiType? Type)> ps)
+    static string? MethodBody(string mname, string projected, List<(string Decl, string Name, AbiType? Type)> ps)
     {
-        if (mname.EndsWith("Async", StringComparison.Ordinal) || ps.Any(p => p.Type == null)) return null;
+        if (projected.EndsWith("Async", StringComparison.Ordinal) || ps.Any(p => p.Type == null)) return null;
         var hasResult = ps.Count > 0 && ps[^1].Name == "result";
         var inputs = hasResult ? ps.Take(ps.Count - 1).ToList() : ps;
         var args = new List<string>();
@@ -649,7 +655,7 @@ sealed class Generator
             if (arg == null) return null;
             args.Add(arg);
         }
-        var call = $"Reflect.Call(this, \"{mname}\", new object?[] {{ {string.Join(", ", args)} }})";
+        var call = $"Reflect.Call(this, \"{projected}\", new object?[] {{ {string.Join(", ", args)} }})";
         if (!hasResult) return $"{{ {call}; return 0; }}";
         var t = ps[^1].Type!;
         return t.Kind switch
