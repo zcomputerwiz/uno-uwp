@@ -45,6 +45,7 @@ static unsafe class SelfTest
             FocusOperations();
             AccentColors();
             TitleBarButtons();
+            RedrawTest.Run(Check);
             BoldFace();
             NativeListTest.Run(Check);
             Overloads();
