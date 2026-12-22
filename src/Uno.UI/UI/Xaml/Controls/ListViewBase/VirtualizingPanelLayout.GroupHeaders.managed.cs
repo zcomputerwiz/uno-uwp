@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Uno.UI;
+using Windows.Foundation;
 using static Microsoft.UI.Xaml.Controls.Primitives.GeneratorDirection;
 
 namespace Microsoft.UI.Xaml.Controls
