@@ -150,12 +150,20 @@ sealed class Generator
                 foreach (var i in classes[b].Interfaces) if (!info.Interfaces.Contains(i)) info.Interfaces.Add(i);
             }
         }
+        /* by interface name, not in the metadata's order: two servicing builds of the Windows SDK 10.0.26100 hold a
+           class's attributes in different orders, and the generated file must be the same from both (its hash is
+           pinned) */
+        var attributes = new List<(string aname, string? first)>();
         foreach (var ah in t.GetCustomAttributes())
         {
             var a = md.GetCustomAttribute(ah);
             var aname = AttributeName(a);
             if (aname != "ActivatableAttribute" && aname != "StaticAttribute" && aname != "ComposableAttribute") continue;
-            var first = TypeArgument(a);
+            attributes.Add((aname, TypeArgument(a)));
+        }
+        attributes.Sort((x, y) => string.CompareOrdinal(x.first ?? "", y.first ?? ""));
+        foreach (var (aname, first) in attributes)
+        {
             switch (aname)
             {
             case "ActivatableAttribute":
