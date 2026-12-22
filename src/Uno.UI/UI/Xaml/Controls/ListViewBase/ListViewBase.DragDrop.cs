@@ -141,7 +141,9 @@ namespace Microsoft.UI.Xaml.Controls
 
 				// The ListView must have both CanReorderItems and AllowDrop flags set to allow re-ordering (UWP)
 				// We also do not allow re-ordering if we where not able to find the item (as it has to be hidden in the view) (Uno only)
-				if (that.CanReorderItems && that.AllowDrop && draggedItem is { })
+				// WINEEXPLORER CHANGE (BXAML-19): nor in a grouped list, which Windows does not reorder (see GetIsDragEnabled); a
+				// row of it dragged over the others spoiled the layout
+				if (that.CanReorderItems && !that.IsGrouping && that.AllowDrop && draggedItem is { })
 				{
 					args.Data.SetData(ReorderOwnerFormatId, that);
 					args.Data.SetData(ReorderItemFormatId, draggedItem);
