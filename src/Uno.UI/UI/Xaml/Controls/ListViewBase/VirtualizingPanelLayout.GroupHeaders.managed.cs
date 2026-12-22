@@ -405,6 +405,37 @@ namespace Microsoft.UI.Xaml.Controls
 
 		private const double UncoveredExtent = 100000;
 
+		/// <summary>
+		/// The first and the last item in view, as ItemsStackPanel reports them on Windows: those that begin before the
+		/// viewport's end, and end after its start and after the sticky header with its margin. -1 for none.
+		/// </summary>
+		internal (int First, int Last) GetItemsInView()
+		{
+			var start = ViewportStart;
+			var section = HasStickyHeaders ? GetSectionAtViewportStart() : -1;
+			if (section >= 0 && GetGroupHeaderContainer(section) is { } view)
+			{
+				start += GetExtent(view.DesiredSize);
+				if (GetLineHeader(section + 1) is { } next)
+				{
+					start = Math.Max(ViewportStart, Math.Min(start, GetMeasuredStart(next)));
+				}
+			}
+
+			var (first, last) = (-1, -1);
+			for (var i = 0; i < _materializedLines.Count; i++)
+			{
+				var line = _materializedLines[i];
+				if (GetMeasuredEnd(line.LastView) > start && GetMeasuredStart(line.FirstView) < ViewportEnd)
+				{
+					first = first < 0 ? line.FirstItemFlat : Math.Min(first, line.FirstItemFlat);
+					last = Math.Max(last, line.FirstItemFlat + line.Items.Length - 1);
+				}
+			}
+
+			return (first, last);
+		}
+
 		/// <summary>What the sticky header covers at the viewport's start when the items of a group are there.</summary>
 		private double GetStickyHeaderExtent(int section)
 		{

@@ -18,11 +18,12 @@ namespace Microsoft.UI.Xaml.Controls
 #if UNO_REFERENCE_API
 		[NotImplemented]
 #endif
-		public int FirstVisibleIndex => _layout?.FirstVisibleIndex ?? -1;
+		// WINEEXPLORER CHANGE (BXAML-19): the items in view, without the buffered ones around them (here and below)
+		public int FirstVisibleIndex => _layout?.GetItemsInView().First ?? -1;
 #if UNO_REFERENCE_API
 		[NotImplemented]
 #endif
-		public int LastVisibleIndex => _layout?.LastVisibleIndex ?? -1;
+		public int LastVisibleIndex => _layout?.GetItemsInView().Last ?? -1;
 
 		internal override Orientation? PhysicalOrientation => Orientation;
 

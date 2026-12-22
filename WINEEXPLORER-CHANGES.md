@@ -213,6 +213,8 @@ every other Uno assembly is the unchanged 7.0.65 package.
       over the items, until the next group's header pushes it out; it is kept outside the lines when its own line is
       gone. The items under it are clipped at its end (its background is transparent). `ScrollIntoView` leaves room
       for it.
+    - `ItemsStackPanel.FirstVisibleIndex` and `LastVisibleIndex` are the items in view, not under the sticky header
+      (were the first and last with a container, the buffered ones included).
     - A jump or a `ScrollIntoView` in a grouped list starts from the item's group (was a row of the first group).
     - Not done: the headers of a
       source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,
