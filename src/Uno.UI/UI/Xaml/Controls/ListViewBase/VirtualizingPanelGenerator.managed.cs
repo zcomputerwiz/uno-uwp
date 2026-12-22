@@ -319,7 +319,7 @@ namespace Microsoft.UI.Xaml.Controls
 		/// <summary>
 		/// True if the focused element is <paramref name="container"/> or inside it.
 		/// </summary>
-		private static bool HasFocus(FrameworkElement container)
+		internal static bool HasFocus(FrameworkElement container)
 		{
 			if (container.XamlRoot is not { } root)
 			{

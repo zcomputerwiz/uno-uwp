@@ -972,7 +972,7 @@ namespace Microsoft.UI.Xaml.Controls
 				// pointer interaction, so we also disable measuring until ClearLines is done.
 				if (clearContainer)
 				{
-					ReleaseStickyHeader(); // WINEEXPLORER CHANGE (BXAML-19)
+					ReleaseKeptHeaders(); // WINEEXPLORER CHANGE (BXAML-19)
 				}
 
 				var lines = _materializedLines.ToArray();
@@ -1598,7 +1598,9 @@ namespace Microsoft.UI.Xaml.Controls
 			public FrameworkElement EndView => TrailingHeaders is { Count: > 0 } headers ? headers[headers.Count - 1].view : LastView;
 
 			public IEnumerable<(ContentControl view, int section)> AllHeaders
-				=> (Headers ?? Enumerable.Empty<(ContentControl view, int section)>()).Concat(TrailingHeaders ?? Enumerable.Empty<(ContentControl view, int section)>());
+				=> TrailingHeaders is null ? Headers ?? (IEnumerable<(ContentControl view, int section)>)Array.Empty<(ContentControl view, int section)>()
+					: Headers is null ? TrailingHeaders
+					: Headers.Concat(TrailingHeaders);
 
 			public Line(int firstItemFlat, params (FrameworkElement container, Uno.UI.IndexPath index)[] items)
 			{

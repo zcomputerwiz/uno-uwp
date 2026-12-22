@@ -215,8 +215,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
       for it.
     - `ItemsStackPanel.FirstVisibleIndex` and `LastVisibleIndex` are the items in view, not under the sticky header
       (were the first and last with a container, the buffered ones included).
-    - The arrow keys stop at each header, that of an empty group too; the selection stays. A header with the focus is
-      kept when its line scrolls away.
+    - The arrow keys stop at each header, that of an empty group too; the selection stays. A header with the focus (or
+      with the focused control in it) is kept when its line scrolls away. A header that has no container yet
+      (`CacheLength` 0, at the viewport's end) is passed over.
     - A jump or a `ScrollIntoView` in a grouped list starts from the item's group (was a row of the first group).
     - Not done: the headers of a
       source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,

@@ -218,9 +218,16 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			var style = itemsControl.GetGroupStyle();
-			if (style?.HeaderContainerStyle is { } containerStyle && !ReferenceEquals(view.Style, containerStyle))
+			if (style?.HeaderContainerStyle is { } containerStyle)
 			{
-				view.Style = containerStyle;
+				if (!ReferenceEquals(view.Style, containerStyle))
+				{
+					view.Style = containerStyle;
+				}
+			}
+			else if (view.ReadLocalValue(FrameworkElement.StyleProperty) != DependencyProperty.UnsetValue)
+			{
+				view.ClearValue(FrameworkElement.StyleProperty); // a pooled one, from before the GroupStyle changed
 			}
 
 			var template = DataTemplateHelper.ResolveTemplate(style?.HeaderTemplate, style?.HeaderTemplateSelector, group, view);
@@ -324,12 +331,34 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 		}
 
+		/// <summary>Another header sticks now: the last one goes, or waits out of view if it has the focus.</summary>
 		private void ReleaseStickyHeader()
 		{
 			if (_stickyHeader is { } sticky)
 			{
 				_stickyHeader = null;
+				if (_scrappedHeaders.Remove(sticky.section, out var other))
+				{
+					ReleaseHeader(other);
+				}
+				_scrappedHeaders[sticky.section] = sticky.view; // ClearScrappedHeaders decides
+			}
+		}
+
+		/// <summary>The items were reset: no header keeps its group, not even one that has the focus.</summary>
+		private void ReleaseKeptHeaders()
+		{
+			if (_stickyHeader is { } sticky)
+			{
+				_stickyHeader = null;
 				ReleaseHeader(sticky.view);
+			}
+
+			var views = new List<ContentControl>(_scrappedHeaders.Values);
+			_scrappedHeaders.Clear();
+			foreach (var view in views)
+			{
+				ReleaseHeader(view);
 			}
 		}
 
@@ -551,11 +580,16 @@ namespace Microsoft.UI.Xaml.Controls
 		/// <summary>The headers that the rebuild did not take back.</summary>
 		private void ClearScrappedHeaders()
 		{
-			// one that has the focus stays, out of view (ArrangeStickyHeader), until its line is back or the focus has left
+			if (_scrappedHeaders.Count == 0)
+			{
+				return;
+			}
+
+			// one that has the focus, or a control inside it, stays, out of view (ArrangeStickyHeader), until its line is back or the focus has left
 			var sections = new List<int>(_scrappedHeaders.Keys);
 			foreach (var section in sections)
 			{
-				if (_scrappedHeaders[section] is var view && view.FocusState == FocusState.Unfocused)
+				if (_scrappedHeaders.TryGetValue(section, out var view) && !VirtualizingPanelGenerator.HasFocus(view))
 				{
 					_scrappedHeaders.Remove(section);
 					ReleaseHeader(view);
