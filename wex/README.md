@@ -85,12 +85,21 @@ release assets (the component zips for win-x64 and win-x86, `TERMS.txt`, `LICENS
 Releases are made by `.github/workflows/wex-xamlshim-release.yml`, and a release is the files that were tested, not a
 second build. Run the workflow by hand with the version: it builds with the pinned .NET SDK, runtime and generated ABI
 (`packaging/tools.pin.props`), self-tests both components and keeps the files as the artifact `xamlshim-<version>`; its
-summary gives the run id and the SHA-256 of `SHA256SUMS`. Test that artifact's archives. Then run the workflow again
-with the same version, `promote_run` = that run id and `sha256sums` = that SHA-256: it checks the files against both
+summary gives the run id. Download that artifact, check its files against its `SHA256SUMS`, test its archives, and
+note the SHA-256 of that downloaded `SHA256SUMS`: compute it from the files that were tested, never copy it from the
+run, because a re-run of the build replaces the artifact under the same run id and only this value shows it. Then run
+the workflow again within 30 days (the artifact's lifetime) with the same version, `promote_run` = that run id and
+`sha256sums` = that SHA-256: it checks the files against both
 and, with "publish", creates the release from exactly them at the commit that was built (without "publish" it only
 checks). A tag `wex-xamlshim-vX.Y.Z` pushed before at that commit is used and its annotation opens the description;
 pushing a tag builds nothing. A published version is never replaced, since WineExplorer setup pins the hashes of its
 assets.
+
+The pins do not move by themselves. The component ships the .NET runtime, so a runtime security update reaches users
+only when someone moves `global.json` and `packaging/tools.pin.props` (SDK and the runtime it bundles) to the new
+patch and a release is cut: whoever cuts a release checks for a newer .NET 10 SDK patch first, and a runtime security
+update is a reason for a release of its own. The build fails until both files name the same SDK. The ABI pin moves
+with `generate.ps1 -UpdatePin`, in the commit that changes the generator, `WinmdGen/classes.txt` or the metadata.
 
 Status (2026-11-14): an unmodified compiled C++/CX XAML test application (WineExplorer `tests/uwp/xaml/cx-probe`)
 runs on Wine x64 through this component: start-up through `CoreApplication.Run` with the real launch arguments,

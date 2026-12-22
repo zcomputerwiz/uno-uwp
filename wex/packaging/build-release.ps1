@@ -42,9 +42,11 @@ $rids = 'win-x64', 'win-x86'
 $tools = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'tools.pin.props'))).Project.PropertyGroup
 $globalSdk = (Get-Content -Raw (Join-Path $wex 'global.json') | ConvertFrom-Json).sdk.version
 if ($globalSdk -ne $tools.WexDotnetSdk) { throw "global.json names the .NET SDK $globalSdk, tools.pin.props $($tools.WexDotnetSdk)" }
+$origin = (Get-Location).Path
+trap { Set-Location $origin; break }   # a failed build leaves the caller's shell where it was
 Set-Location $wex
-$sdk = (dotnet --version | Select-Object -Last 1).Trim()
-if ($LASTEXITCODE -ne 0 -or $sdk -ne $tools.WexDotnetSdk) { throw "the .NET SDK here is '$sdk', the pin $($tools.WexDotnetSdk) (install it; global.json allows no other)" }
+$sdk = "$(dotnet --version 2>$null | Select-Object -Last 1)".Trim()
+if ($LASTEXITCODE -ne 0 -or -not $sdk -or $sdk -ne $tools.WexDotnetSdk) { throw "the .NET SDK here is '$sdk', the pin $($tools.WexDotnetSdk) (install it; global.json allows no other)" }
 $selftests = @{}
 
 # 1. the ABI from the Windows SDK metadata, ICU for x86, then the component for each architecture
@@ -81,7 +83,8 @@ foreach ($rid in $rids) {
     if ($p.ExitCode -ne 0 -or -not (Test-Path $list)) { throw "XamlShim --classes failed ($rid)" }
     # the self-test of what is about to be packed; its result file stays outside the component
     $test = Join-Path $work "selftest-$rid.txt"
-    $before = @(Get-ChildItem $dir -Recurse -File | ForEach-Object FullName)
+    $before = @{}
+    Get-ChildItem $dir -Recurse -File | ForEach-Object { $before[$_.FullName] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
     $p = Start-Process -FilePath (Join-Path $dir 'XamlShim.exe') -ArgumentList '--selftest', "`"$test`"" -Wait -PassThru -NoNewWindow
     if (-not (Test-Path $test)) { throw "XamlShim --selftest wrote no result ($rid, exit code $($p.ExitCode))" }
     $result = Get-Content $test | Select-Object -Last 1
@@ -89,8 +92,11 @@ foreach ($rid in $rids) {
         Get-Content $test | Where-Object { $_ -notmatch '^ok ' } | Select-Object -First 40 | ForEach-Object { Write-Host $_ }
         throw "XamlShim --selftest failed ($rid, exit code $($p.ExitCode)): $result"
     }
-    $left = @(Get-ChildItem $dir -Recurse -File | ForEach-Object FullName | Where-Object { $before -notcontains $_ })
-    if ($left) { throw "the self-test left files in the component ($rid): $($left -join ', ')" }
+    # the test must leave the component as it was: no file added, removed or changed
+    $after = @{}
+    Get-ChildItem $dir -Recurse -File | ForEach-Object { $after[$_.FullName] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+    $touched = @($after.Keys | Where-Object { $before[$_] -ne $after[$_] }) + @($before.Keys | Where-Object { -not $after.ContainsKey($_) })
+    if ($touched) { throw "the self-test added, removed or changed files of the component ($rid): $($touched -join ', ')" }
     $selftests[$rid] = $result
 }
 $classes = Read-Text (Join-Path $work 'win-x64\XamlShim\classes.txt')
@@ -167,3 +173,4 @@ foreach ($rid in $rids) { "${rid}: self-test $($selftests[$rid])" }
 foreach ($rid in $rids) { "${rid}: classes $((Get-Content (Join-Path $work "$rid\XamlShim\classes.txt")).Count), files $((Get-ChildItem (Join-Path $work "$rid\XamlShim") -Recurse -File).Count)" }
 Remove-Item $work -Recurse -Force
 Get-Content (Join-Path $OutDir 'SHA256SUMS')
+Set-Location $origin

@@ -6,7 +6,10 @@
 #   1. Build: run by hand (Actions, "wex XamlShim release") with the version. The run keeps the archives, the
 #      licence texts, SHA256SUMS and notes.md as the artifact xamlshim-<version>. (A push to wex/xamlshim that touches
 #      wex/ also builds, as version 0.0.0.)
-#   2. Test: download that artifact and test its archives. Note the run's id and the SHA-256 of its SHA256SUMS file.
+#   2. Test: download that artifact, check its files against its SHA256SUMS and test its archives. Note the run's id
+#      and the SHA-256 of SHA256SUMS, computed from the downloaded file that the tested archives were checked
+#      against: a re-run of the build run replaces the artifact under the same run id, and only this value shows it.
+#      The artifact is kept for 30 days; promote within that time.
 #   3. Promote: run by hand again with the same version, "promote_run" = the build run's id and "sha256sums" = that
 #      SHA-256. The run downloads the build run's artifact, checks every file against SHA256SUMS and SHA256SUMS
 #      against the value given, and with "publish" creates the release wex-xamlshim-v<version> from exactly those
@@ -136,11 +139,11 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          PROMOTE_INPUTS: ${{ (inputs.publish || inputs.sha256sums) && '1' || '' }}
         run: |
-          $sums = (Get-FileHash -Algorithm SHA256 "$env:RUNNER_TEMP\release\SHA256SUMS").Hash.ToLowerInvariant()
-          @("Artifact ``xamlshim-$env:VERSION`` of run ``$env:GITHUB_RUN_ID`` (commit $env:GITHUB_SHA). To release these files after testing them: run this workflow with version ``$env:VERSION``, promote_run ``$env:GITHUB_RUN_ID`` and sha256sums ``$sums``.", '') >> $env:GITHUB_STEP_SUMMARY
+          @("Artifact ``xamlshim-$env:VERSION`` of run ``$env:GITHUB_RUN_ID``, attempt $env:GITHUB_RUN_ATTEMPT (commit $env:GITHUB_SHA). To release these files after testing them: run this workflow with version ``$env:VERSION``, promote_run ``$env:GITHUB_RUN_ID`` and sha256sums = the SHA-256 of the SHA256SUMS file you downloaded and tested against (not copied from here).", '') >> $env:GITHUB_STEP_SUMMARY
           Get-Content "$env:RUNNER_TEMP\release\notes.md" >> $env:GITHUB_STEP_SUMMARY
-          "promote with: version $env:VERSION, promote_run $env:GITHUB_RUN_ID, sha256sums $sums"
+          if ($env:PROMOTE_INPUTS) { Write-Output "::warning::this run builds: 'publish' and 'sha256sums' only count together with 'promote_run' and were ignored" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -179,6 +182,8 @@ jobs:
           [ "$path" = ".github/workflows/wex-xamlshim-release.yml" ] || { echo "::error::run $RUN is a run of $path"; exit 1; }
           [ "$conclusion" = success ] || { echo "::error::run $RUN ended with '$conclusion'"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "branch=$(jq -r .head_branch run.json)" >> "$GITHUB_OUTPUT"
+          echo "attempt=$(jq -r .run_attempt run.json)" >> "$GITHUB_OUTPUT"
           echo "run $RUN: commit $sha, branch $(jq -r .head_branch run.json), $(jq -r .created_at run.json)"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -191,6 +196,8 @@ jobs:
       # the files are the tested ones: SHA256SUMS is the file whose hash was noted, and every file matches it
       - name: Verify
         working-directory: release
+        env:
+          SHA: ${{ steps.run.outputs.sha }}
         run: |
           set -euo pipefail
           got=$(sha256sum SHA256SUMS | cut -d' ' -f1)
@@ -200,13 +207,15 @@ jobs:
             grep -q "  $f\$" SHA256SUMS || { echo "::error::SHA256SUMS does not list $f"; exit 1; }
           done
           # the archives say which commit they were built from
-          unzip -p "xamlshim-$VERSION-win-x64.zip" XamlShim/README.txt | grep -q "commit ${{ steps.run.outputs.sha }}," \
-            || { echo "::error::the archive's README.txt does not name commit ${{ steps.run.outputs.sha }}"; exit 1; }
+          unzip -p "xamlshim-$VERSION-win-x64.zip" XamlShim/README.txt | grep -q "commit $SHA," \
+            || { echo "::error::the archive's README.txt does not name commit $SHA"; exit 1; }
 
       - name: Release
         working-directory: release
         env:
           SHA: ${{ steps.run.outputs.sha }}
+          BRANCH: ${{ steps.run.outputs.branch }}
+          ATTEMPT: ${{ steps.run.outputs.attempt }}
         run: |
           set -euo pipefail
           TAG="wex-xamlshim-v$VERSION"
@@ -232,7 +241,7 @@ jobs:
             if [ -s intro.md ]; then cat intro.md; echo; fi
             cat notes.md
             echo
-            echo "Released from the files of build run $RUN (commit $SHA), unchanged: \`SHA256SUMS\` has SHA-256 $SUMS,"
+            echo "Released from the files of build run $RUN, attempt $ATTEMPT (branch \`$BRANCH\`, commit $SHA), unchanged: \`SHA256SUMS\` has SHA-256 $SUMS,"
             echo "as noted when that run's archives were tested."
           } > release-notes.md
           rm -f intro.md ref.json tag.json

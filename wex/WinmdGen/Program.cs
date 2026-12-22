@@ -161,7 +161,11 @@ sealed class Generator
             if (aname != "ActivatableAttribute" && aname != "StaticAttribute" && aname != "ComposableAttribute") continue;
             attributes.Add((aname, TypeArgument(a)));
         }
-        attributes.Sort((x, y) => string.CompareOrdinal(x.first ?? "", y.first ?? ""));
+        attributes.Sort((x, y) =>
+        {
+            int c = string.CompareOrdinal(x.first ?? "", y.first ?? "");
+            return c != 0 ? c : string.CompareOrdinal(x.aname, y.aname);
+        });
         foreach (var (aname, first) in attributes)
         {
             switch (aname)
