@@ -124,6 +124,15 @@ jobs:
           ./wex/packaging/build-release.ps1 -Version $env:VERSION -OutDir "$env:RUNNER_TEMP\release"
           -Commit $env:GITHUB_SHA -NotesFile "$env:RUNNER_TEMP\notes-in.md"
 
+      # a failed build keeps the generated ABI: when its hash is not the pin, this is what to compare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failed-build-abi
+          path: wex/XamlShim/Abi.g.cs
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Summary
         shell: pwsh
         run: Get-Content "$env:RUNNER_TEMP\release\notes.md" >> $env:GITHUB_STEP_SUMMARY
