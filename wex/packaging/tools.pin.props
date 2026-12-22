@@ -1,0 +1,17 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright 2026 WineExplorer contributors
+What every build of the wex projects must be made with, so that a released XamlShim is the build that was tested:
+the .NET SDK (the same version as in ..\global.json, which selects it for a build started below wex\), the .NET
+runtime that SDK puts into a self-contained program, and the SHA-256 of the generated XamlShim\Abi.g.cs (WinmdGen
+writes it with LF line ends; generate.ps1 -UpdatePin records a new one after a deliberate change of the generator,
+of WinmdGen\classes.txt or of the metadata). Imported by ..\Directory.Build.props; checked by
+..\Directory.Build.targets and XamlShim.csproj in every build, and by build-release.ps1.
+-->
+<Project>
+  <PropertyGroup>
+    <WexDotnetSdk>10.0.405</WexDotnetSdk>
+    <WexDotnetRuntime>10.0.16</WexDotnetRuntime>
+    <WexAbiSha256>8b3eae56558c137314d933e27408c2c21212334aaa5435445df77e0e8adf9323</WexAbiSha256>
+  </PropertyGroup>
+</Project>

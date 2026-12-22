@@ -4,6 +4,8 @@ Copyright 2026 WineExplorer contributors
 Stops MSBuild here: the wex projects build against the released Uno.Sdk, not with the repository's own build settings.
 -->
 <Project>
+  <!-- the pinned .NET SDK and runtime and the hash of the generated ABI -->
+  <Import Project="$(MSBuildThisFileDirectory)packaging\tools.pin.props" />
   <!-- PriFormat is third-party code copied unchanged; the repository's .globalconfig would make this rule an error -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'PriFormat'">
     <NoWarn>$(NoWarn);CA1826</NoWarn>

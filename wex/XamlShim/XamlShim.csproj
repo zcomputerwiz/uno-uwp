@@ -31,6 +31,16 @@ self-contained; the native proxy (xamlshim.dll) starts it with hostfxr and calls
     <Content Include="Assets\Fonts\*.ttf;Assets\Fonts\*.manifest;Assets\Fonts\Selawik-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The generated ABI must be the pinned one (packaging/tools.pin.props): it is not in the repository, and a build
+       from other metadata or an older generator run would otherwise compile without a word -->
+  <Target Name="WexAbiPin" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\Abi.g.cs')" Text="No Abi.g.cs: run wex/generate.ps1." />
+    <GetFileHash Files="$(MSBuildProjectDirectory)\Abi.g.cs" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_WexAbiHash" />
+    </GetFileHash>
+    <Error Condition="'$(_WexAbiHash.ToLowerInvariant())' != '$(WexAbiSha256)'" Text="Abi.g.cs has SHA-256 $(_WexAbiHash.ToLowerInvariant()), the pin (wex/packaging/tools.pin.props) $(WexAbiSha256): run wex/generate.ps1; after a deliberate change of the generator, classes.txt or the metadata, generate.ps1 -UpdatePin." />
+  </Target>
+
   <!-- The modified Uno.UI.dll (packaging/build-uno-ui.ps1, uno-ui.pin.props) in place of the package's, for compiling
        and in the output: from the cache (WexUnoUiCache, else WEX_UNO_UI_CACHE, else the host's component cache), only
        with the pinned SHA-256 and only over the Uno.UI package version it was built from -->

@@ -6,7 +6,9 @@
 # the release description. A push to wex/xamlshim that touches wex/ only builds (version 0.0.0, an artifact). Run by hand (Actions, "wex XamlShim release") to build a version as an artifact only, or
 # with "publish" to also create the release and its tag at the commit that was built.
 # The build itself is wex/packaging/build-release.ps1, which works the same on a developer's machine; ICU 77.1 for
-# win-x86 is built from source there (build-icu.ps1) with the runner image's Visual Studio C++ tools. The modified
+# win-x86 is built from source there (build-icu.ps1) with the runner image's Visual Studio C++ tools. The .NET SDK and
+# runtime and the generated ABI are pinned (wex/packaging/tools.pin.props), and each component runs its self-test
+# before it is packed: the same checks as a developer's build, so a release is the build that was tested. The modified
 # Uno.UI.dll it builds against is downloaded from this fork's release named by wex/packaging/uno-ui.pin.props.
 
 name: wex XamlShim release
@@ -86,7 +88,8 @@ jobs:
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          # the pinned SDK (wex/global.json, wex/packaging/tools.pin.props); the build refuses any other
+          global-json-file: wex/global.json
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

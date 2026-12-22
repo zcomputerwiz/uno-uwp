@@ -32,7 +32,8 @@ for (int i = 3; i + 1 < args.Length; i += 2)
         default: Console.Error.WriteLine($"unknown option {args[i]}"); return 2;
     }
 }
-File.WriteAllText(args[1], gen.Emit(args[2]));
+/* LF line ends whatever the checkout's are: the file is pinned by its hash (packaging/tools.pin.props) */
+File.WriteAllText(args[1], gen.Emit(args[2]).Replace("\r\n", "\n"));
 Console.WriteLine($"{gen.InterfaceCount} interfaces, {gen.MethodCount} methods, {gen.StructCount} structs, {gen.ClassCount} classes");
 return 0;
 

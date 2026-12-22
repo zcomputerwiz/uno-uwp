@@ -1,5 +1,12 @@
 <!--
 SPDX-License-Identifier: Apache-2.0
 Copyright 2026 WineExplorer contributors
+Every wex project builds only with the pinned .NET SDK and runtime (packaging\tools.pin.props): global.json selects
+the SDK only for a build started below wex\, so a build started elsewhere is stopped here.
 -->
-<Project />
+<Project>
+  <Target Name="WexToolsPin" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(NETCoreSdkVersion)' != '$(WexDotnetSdk)'" Text="This build runs with the .NET SDK $(NETCoreSdkVersion); the pin (wex/packaging/tools.pin.props) is $(WexDotnetSdk). Start the build in a folder below wex/ (global.json selects the SDK there) and install that SDK." />
+    <Error Condition="'$(BundledNETCoreAppPackageVersion)' != '$(WexDotnetRuntime)'" Text="The .NET SDK $(NETCoreSdkVersion) carries the runtime $(BundledNETCoreAppPackageVersion); the pin (wex/packaging/tools.pin.props) is $(WexDotnetRuntime)." />
+  </Target>
+</Project>

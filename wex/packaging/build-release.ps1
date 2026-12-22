@@ -12,7 +12,10 @@
 # Used by .github/workflows/wex-xamlshim-release.yml; runs the same on a developer's machine (Windows, .NET 10 SDK,
 # Windows SDK 10.0.26100, Visual Studio 2022 C++ build tools for ICU, Python 3). Needs the modified Uno.UI.dll of
 # uno-ui.pin.props in the cache (build-uno-ui.ps1; WexUnoUiCache or WEX_UNO_UI_CACHE names it); fails without it,
-# and if a build ships another Uno.UI.dll.
+# and if a build ships another Uno.UI.dll. The .NET SDK and runtime and the generated ABI are pinned (tools.pin.props):
+# the build stops with another SDK, another runtime in the output or another Abi.g.cs. Each architecture's component
+# runs its self-test (XamlShim.exe --selftest) before it is packed; a failed check stops the build. notes.md says
+# what the build was made with.
 param(
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$OutDir,
@@ -35,6 +38,14 @@ $OutDir = (Resolve-Path $OutDir).Path
 $work = Join-Path $OutDir 'work'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 $rids = 'win-x64', 'win-x86'
+# the pinned tools: global.json selects the SDK for a dotnet started below wex\, so everything here runs from there
+$tools = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'tools.pin.props'))).Project.PropertyGroup
+$globalSdk = (Get-Content -Raw (Join-Path $wex 'global.json') | ConvertFrom-Json).sdk.version
+if ($globalSdk -ne $tools.WexDotnetSdk) { throw "global.json names the .NET SDK $globalSdk, tools.pin.props $($tools.WexDotnetSdk)" }
+Set-Location $wex
+$sdk = (dotnet --version | Select-Object -Last 1).Trim()
+if ($LASTEXITCODE -ne 0 -or $sdk -ne $tools.WexDotnetSdk) { throw "the .NET SDK here is '$sdk', the pin $($tools.WexDotnetSdk) (install it; global.json allows no other)" }
+$selftests = @{}
 
 # 1. the ABI from the Windows SDK metadata, ICU for x86, then the component for each architecture
 if ($WinMd) { & (Join-Path $wex 'generate.ps1') -WinMd $WinMd } else { & (Join-Path $wex 'generate.ps1') }
@@ -51,6 +62,10 @@ foreach ($rid in $rids) {
     dotnet publish (Join-Path $wex 'XamlShim') -c Release -f net10.0-desktop -r $rid --self-contained -o $dir -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish $rid failed" }
     Get-ChildItem $dir -Recurse -Filter *.pdb | Remove-Item
+    # the runtime in the output is the pinned one (the SDK decides it; this reads what was shipped)
+    $deps = Get-Content -Raw (Join-Path $dir 'XamlShim.deps.json')
+    $pack = "runtimepack.Microsoft.NETCore.App.Runtime.$rid/$($tools.WexDotnetRuntime)`""
+    if (-not $deps.Contains($pack)) { throw "the $rid build does not carry the pinned .NET runtime $($tools.WexDotnetRuntime) (XamlShim.deps.json)" }
     $shipped = (Get-FileHash (Join-Path $dir 'Uno.UI.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($shipped -ne $unoUi.WexUnoUiSha256) { throw "the $rid build ships Uno.UI.dll $shipped, not the pinned modified one $($unoUi.WexUnoUiSha256)" }
     # uno.icu-win has win-x64 and win-arm64 libraries only
@@ -64,6 +79,19 @@ foreach ($rid in $rids) {
     $list = Join-Path $dir 'classes.txt'
     $p = Start-Process -FilePath (Join-Path $dir 'XamlShim.exe') -ArgumentList '--classes', "`"$list`"" -Wait -PassThru -NoNewWindow
     if ($p.ExitCode -ne 0 -or -not (Test-Path $list)) { throw "XamlShim --classes failed ($rid)" }
+    # the self-test of what is about to be packed; its result file stays outside the component
+    $test = Join-Path $work "selftest-$rid.txt"
+    $before = @(Get-ChildItem $dir -Recurse -File | ForEach-Object FullName)
+    $p = Start-Process -FilePath (Join-Path $dir 'XamlShim.exe') -ArgumentList '--selftest', "`"$test`"" -Wait -PassThru -NoNewWindow
+    if (-not (Test-Path $test)) { throw "XamlShim --selftest wrote no result ($rid, exit code $($p.ExitCode))" }
+    $result = Get-Content $test | Select-Object -Last 1
+    if ($p.ExitCode -ne 0 -or $result -notmatch '^[1-9]\d* ok, 0 failed$') {
+        Get-Content $test | Where-Object { $_ -notmatch '^ok ' } | Select-Object -First 40 | ForEach-Object { Write-Host $_ }
+        throw "XamlShim --selftest failed ($rid, exit code $($p.ExitCode)): $result"
+    }
+    $left = @(Get-ChildItem $dir -Recurse -File | ForEach-Object FullName | Where-Object { $before -notcontains $_ })
+    if ($left) { throw "the self-test left files in the component ($rid): $($left -join ', ')" }
+    $selftests[$rid] = $result
 }
 $classes = Read-Text (Join-Path $work 'win-x64\XamlShim\classes.txt')
 if ($classes -ne (Read-Text (Join-Path $work 'win-x86\XamlShim\classes.txt'))) { throw 'the architectures serve different classes' }
@@ -128,10 +156,14 @@ Write-Text (Join-Path $OutDir 'notes.md') ((@(
     '',
     $unoUiLine,
     '',
+    "Built with the .NET SDK $sdk, runtime $($tools.WexDotnetRuntime); generated ABI ``Abi.g.cs`` SHA-256 $($tools.WexAbiSha256)",
+    "(``wex/packaging/tools.pin.props``). Self-test of the packed components: win-x64 $($selftests['win-x64']); win-x86 $($selftests['win-x86']).",
+    '',
     'Licence: Apache License 2.0 (`LICENSE.txt`); third-party software and its licences, including the .NET runtime,',
     'SkiaSharp, HarfBuzz and ICU: `NOTICE.txt`. WineExplorer setup shows `TERMS.txt` before it downloads the component.',
     ''
 ) + $table -join "`n") + "`n")
+foreach ($rid in $rids) { "${rid}: self-test $($selftests[$rid])" }
 foreach ($rid in $rids) { "${rid}: classes $((Get-Content (Join-Path $work "$rid\XamlShim\classes.txt")).Count), files $((Get-ChildItem (Join-Path $work "$rid\XamlShim") -Recurse -File).Count)" }
 Remove-Item $work -Recurse -Force
 Get-Content (Join-Path $OutDir 'SHA256SUMS')
