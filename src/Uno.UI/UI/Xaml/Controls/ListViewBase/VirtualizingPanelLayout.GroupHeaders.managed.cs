@@ -5,9 +5,10 @@
 //
 // A header belongs to the line of the first item of its group and lies before that line along the extent, so the
 // rest of the layout keeps thinking in lines of items: a line starts at its first header and ends at its items. The
-// header of an empty group that is shown (GroupStyle.HidesIfEmpty false) goes with the next group that has items;
-// empty groups after the last item, and a source of empty groups only, get no header yet.
+// header of an empty group that is shown (GroupStyle.HidesIfEmpty false) goes with the next group that has items, or,
+// when none follows, after the last item. A source of empty groups only has no line and gets no header yet.
 
+using System;
 using System.Collections.Generic;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Uno.UI;
@@ -36,14 +37,11 @@ namespace Microsoft.UI.Xaml.Controls
 		{
 			for (var i = 0; i < _materializedLines.Count; i++)
 			{
-				if (_materializedLines[i].Headers is { } headers)
+				foreach (var (view, headerSection) in _materializedLines[i].AllHeaders)
 				{
-					foreach (var (view, headerSection) in headers)
+					if (headerSection == section)
 					{
-						if (headerSection == section)
-						{
-							return view;
-						}
+						return view;
 					}
 				}
 			}
@@ -130,6 +128,33 @@ namespace Microsoft.UI.Xaml.Controls
 			return headers;
 		}
 
+		/// <summary>After the line of the source's last item: the headers of the empty groups that follow it.</summary>
+		private List<(ContentControl view, int section)>? AddTrailingHeaders(Line line)
+		{
+			if (!ShowsGroupHeaders || ItemsControl!.GetLastItem() is not { } last || line.LastItem != last)
+			{
+				return null;
+			}
+
+			List<(ContentControl view, int section)>? headers = null;
+			var end = GetMeasuredEnd(line.LastView);
+			for (var section = last.Section + 1; section < ItemsControl.NumberOfDisplayGroups; section++)
+			{
+				if (IsHeaderMaterialized(section))
+				{
+					continue;
+				}
+
+				var view = GetHeader(section);
+				AddView(view, Forward, end, 0);
+				_lastHeaderExtent = GetExtent(view.DesiredSize);
+				end += _lastHeaderExtent;
+				(headers ??= new()).Add((view, section));
+			}
+
+			return headers;
+		}
+
 		private ContentControl GetHeader(int section)
 		{
 			var itemsControl = ItemsControl!;
@@ -159,27 +184,21 @@ namespace Microsoft.UI.Xaml.Controls
 
 		private void ScrapHeaders(Line line)
 		{
-			if (line.Headers is { } headers)
+			foreach (var (view, section) in line.AllHeaders)
 			{
-				foreach (var (view, section) in headers)
+				if (_scrappedHeaders.Remove(section, out var other))
 				{
-					if (_scrappedHeaders.Remove(section, out var other))
-					{
-						ReleaseHeader(other);
-					}
-					_scrappedHeaders[section] = view;
+					ReleaseHeader(other);
 				}
+				_scrappedHeaders[section] = view;
 			}
 		}
 
 		private void RecycleHeaders(Line line)
 		{
-			if (line.Headers is { } headers)
+			foreach (var (view, _) in line.AllHeaders)
 			{
-				foreach (var (view, _) in headers)
-				{
-					ReleaseHeader(view);
-				}
+				ReleaseHeader(view);
 			}
 		}
 
@@ -214,7 +233,7 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 		}
 
-		/// <summary>The headers of the groups after <paramref name="lastSection"/> that have items, by the last header's extent.</summary>
+		/// <summary>The headers after the last item of <paramref name="lastSection"/>, by the last header's extent.</summary>
 		private double EstimateRemainingHeadersExtent(int lastSection)
 		{
 			if (!ShowsGroupHeaders || _lastHeaderExtent <= 0)
@@ -222,17 +241,12 @@ namespace Microsoft.UI.Xaml.Controls
 				return 0;
 			}
 
-			var itemsControl = ItemsControl!;
-			var count = 0;
-			for (var section = itemsControl.NumberOfDisplayGroups - 1; section > lastSection; section--)
+			if (GetLastMaterializedLine() is { TrailingHeaders: not null } line)
 			{
-				if (count > 0 || itemsControl.GetDisplayGroupCount(section) > 0)
-				{
-					count++;
-				}
+				return GetMeasuredEnd(line.EndView) - GetMeasuredEnd(line.LastView);
 			}
 
-			return count * _lastHeaderExtent;
+			return Math.Max(0, ItemsControl!.NumberOfDisplayGroups - 1 - lastSection) * _lastHeaderExtent;
 		}
 	}
 }

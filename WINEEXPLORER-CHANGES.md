@@ -205,10 +205,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
       template from `HeaderTemplate` or `HeaderTemplateSelector`, and the group (`ICollectionViewGroup.Group`) as
       content and data context.
     - A header belongs to the line of its group's first item and lies before it, so a line starts at its first header.
-      The header of an empty group that is shown goes with the next group that has items.
+      The header of an empty group that is shown goes with the next group that has items, or after the last item.
     - Headers are kept over a light rebuild, pooled when their line leaves, and counted in the estimated extent.
     - `ListViewBase.ContainerFromGroupIndex` returns the materialized header (was `NotImplementedException`).
     - Only for one item per line (`ItemsStackPanel`); the wrap grid has no sections yet.
-    - Not done: sticky headers (`AreStickyGroupHeadersEnabled`, the default on Windows), headers of empty groups after
-      the last item or in a source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,
+    - Not done: sticky headers (`AreStickyGroupHeadersEnabled`, the default on Windows), the headers of a
+      source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,
       `GroupHeaderContainerFromItemContainer`.

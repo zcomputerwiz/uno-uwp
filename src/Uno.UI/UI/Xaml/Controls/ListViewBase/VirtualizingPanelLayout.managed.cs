@@ -460,13 +460,10 @@ namespace Microsoft.UI.Xaml.Controls
 					item.container.Arrange(arrangedBounds);
 				}
 
-				// WINEEXPLORER CHANGE (BXAML-19): the group headers before the line
-				if (line.Headers is { } headers)
+				// WINEEXPLORER CHANGE (BXAML-19): the group headers of the line
+				foreach (var (header, _) in line.AllHeaders)
 				{
-					foreach (var (header, _) in headers)
-					{
-						header.Arrange(GetElementArrangeBounds(-1, GetBoundsForElement(header), adjustedVisibleWindow, finalSize));
-					}
+					header.Arrange(GetElementArrangeBounds(-1, GetBoundsForElement(header), adjustedVisibleWindow, finalSize));
 				}
 			}
 
@@ -607,7 +604,7 @@ namespace Microsoft.UI.Xaml.Controls
 			void UnfillBackward()
 			{
 				var firstMaterializedLine = GetFirstMaterializedLine();
-				while (firstMaterializedLine != null && GetMeasuredEnd(firstMaterializedLine.FirstView) < ExtendedViewportStart + extentAdjustment)
+				while (firstMaterializedLine != null && GetMeasuredEnd(firstMaterializedLine.TrailingHeaders is null ? firstMaterializedLine.FirstView : firstMaterializedLine.EndView) < ExtendedViewportStart + extentAdjustment)
 				{
 					// Dematerialize lines that are entirely outside extended viewport
 					RecycleLine(firstMaterializedLine, clearContainer: false);
@@ -685,14 +682,11 @@ namespace Microsoft.UI.Xaml.Controls
 							IncrementStart(ref bounds, neededCorrection);
 							SetBounds(item.container, bounds);
 						}
-						if (line.Headers is { } headers) // WINEEXPLORER CHANGE (BXAML-19)
+						foreach (var (header, _) in line.AllHeaders) // WINEEXPLORER CHANGE (BXAML-19)
 						{
-							foreach (var (header, _) in headers)
-							{
-								var bounds = GetBoundsForElement(header);
-								IncrementStart(ref bounds, neededCorrection);
-								SetBounds(header, bounds);
-							}
+							var bounds = GetBoundsForElement(header);
+							IncrementStart(ref bounds, neededCorrection);
+							SetBounds(header, bounds);
 						}
 					}
 				}
@@ -1051,6 +1045,7 @@ namespace Microsoft.UI.Xaml.Controls
 			var headers = fillDirection == Forward ? AddHeadersForward(nextVisibleItem, ref extentOffset) : null;
 			var line = CreateLine(fillDirection, extentOffset, AvailableBreadth, nextVisibleItem);
 			line.Headers = fillDirection == Forward ? headers : AddHeadersBackward(line);
+			line.TrailingHeaders = AddTrailingHeaders(line);
 
 			if (fillDirection == Backward)
 			{
@@ -1231,7 +1226,7 @@ namespace Microsoft.UI.Xaml.Controls
 			double? end = null;
 			for (var i = 0; i < _materializedLines.Count; i++)
 			{
-				var lineEnd = GetMeasuredEnd(_materializedLines[i].LastView);
+				var lineEnd = GetMeasuredEnd(_materializedLines[i].EndView);
 				if (end is null || lineEnd > end)
 				{
 					end = lineEnd;
@@ -1569,6 +1564,15 @@ namespace Microsoft.UI.Xaml.Controls
 
 			/// <summary>The view the line starts with along the extent: its first header, or its first item.</summary>
 			public FrameworkElement StartView => Headers is { Count: > 0 } headers ? headers[0].view : FirstView;
+
+			/// <summary>After the last item: the headers of the shown empty groups that end the source.</summary>
+			public List<(ContentControl view, int section)>? TrailingHeaders { get; set; }
+
+			/// <summary>The view the line ends with along the extent: its last trailing header, or its last item.</summary>
+			public FrameworkElement EndView => TrailingHeaders is { Count: > 0 } headers ? headers[headers.Count - 1].view : LastView;
+
+			public IEnumerable<(ContentControl view, int section)> AllHeaders
+				=> (Headers ?? Enumerable.Empty<(ContentControl view, int section)>()).Concat(TrailingHeaders ?? Enumerable.Empty<(ContentControl view, int section)>());
 
 			public Line(int firstItemFlat, params (FrameworkElement container, Uno.UI.IndexPath index)[] items)
 			{
