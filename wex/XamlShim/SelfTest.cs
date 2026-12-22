@@ -116,7 +116,6 @@ static unsafe class SelfTest
         Ccw.ComRelease(p);
     }
 
-    /* bindings whose source is a resource, as XbfKit writes them */
     /* A generated body calls the Uno method of the same name, number and kinds of parameters; with none it answers
      * E_NOTIMPL, with several Reflect.Call may take the wrong one. So each overloaded method has exactly one, a body
      * written by hand, or is listed here with the reason. */
@@ -127,6 +126,53 @@ static unsafe class SelfTest
         ["Windows.UI.Input.PointerPoint.GetIntermediatePointsTransformed"] = "the same",
     };
 
+    /* the tree of the probe's session groupstickybutton, and what Windows 10 19045 gives for it */
+    static void HitOrder()
+    {
+        static Mux.Controls.Border Square(string name, double size, int z, bool visible)
+        {
+            var b = new Mux.Controls.Border
+            {
+                Name = name, Width = size, Height = size, IsHitTestVisible = visible, Background = new Mux.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray),
+                HorizontalAlignment = Mux.HorizontalAlignment.Left, VerticalAlignment = Mux.VerticalAlignment.Top,
+            };
+            Mux.Controls.Canvas.SetZIndex(b, z);
+            return b;
+        }
+        var root = new Mux.Controls.Grid { Name = "root", Width = 200, Height = 200 };
+        root.Children.Add(Square("raised", 20, 1, true));
+        var back = Square("back", 100, 0, true);
+        back.Child = Square("inner", 50, 0, true);
+        root.Children.Add(back);
+        root.Children.Add(new Mux.Controls.Grid { Name = "empty" });
+        root.Children.Add(Square("untouchable", 100, 0, false));
+        root.Measure(new Windows.Foundation.Size(200, 200));
+        root.Arrange(new Windows.Foundation.Rect(0, 0, 200, 200));
+        string Names(Windows.Foundation.Rect area, bool all) =>
+            string.Join(" ", UI_Xaml_Media_VisualTreeHelper_Factory.Hits(area, root, all).Select(e => ((Mux.FrameworkElement)e).Name));
+        int[] places = [10, 40, 80, 150, 250];
+        var got = string.Join("; ", places.Select(p => Names(new(p, p, 0, 0), false) + "; " + Names(new(p, p, 0, 0), true))) +
+                  "; " + Names(new(40, 40, 100, 100), false);
+        Check(got == "raised inner back root; raised empty inner back root; inner back root; empty inner back root; back root; empty back root; ; empty root; ; ; inner back root",
+              $"elements in host coordinates, the order of Windows 10: {got}");
+    }
+
+    /* the first element VisualTreeHelper.FindElementsInHostCoordinates gives an application for a point */
+    static unsafe (IntPtr First, int Hr) FirstHit(Mux.UIElement root, float x, float y)
+    {
+        IUI_Xaml_Media_IVisualTreeHelperStatics_Abi tree = new UI_Xaml_Media_VisualTreeHelper_Factory();
+        IntPtr subtree = Ccw.Get(Shim.For(root), Iids.UI_Xaml_IUIElement), hits = IntPtr.Zero, iterator = IntPtr.Zero, first = IntPtr.Zero;
+        byte any = 0;
+        int hr = tree.FindElementsInHostCoordinatesPoint(new Foundation_Point { X = x, Y = y }, subtree, &hits);
+        if (hr == 0) hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)hits)[6])(hits, &iterator);     /* First */
+        if (hr == 0) hr = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)(*(IntPtr**)iterator)[7])(iterator, &any);     /* HasCurrent */
+        if (hr == 0 && any != 0) hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)iterator)[6])(iterator, &first);     /* Current */
+        if (iterator != IntPtr.Zero) Ccw.ComRelease(iterator);
+        if (hits != IntPtr.Zero) Ccw.ComRelease(hits);
+        Ccw.ComRelease(subtree);
+        return (first, hr);
+    }
+
     static unsafe void Overloads()
     {
         /* two of the same number of parameters, both structs: the second is taken for a Rect */
@@ -136,13 +182,21 @@ static unsafe class SelfTest
         hr |= rects.UnionWithPoint(a, new Foundation_Point { X = 20, Y = 30 }, &withPoint);
         Check(hr == 0 && (union.Width, union.Height) == (25f, 35f) && (withPoint.Width, withPoint.Height) == (20f, 30f),
               $"overloads told apart by their structs: {hr:x8}, {union.Width}x{union.Height} with a rectangle, {withPoint.Width}x{withPoint.Height} with a point");
-        IntPtr hits = IntPtr.Zero;
-        IUI_Xaml_Media_IVisualTreeHelperStatics_Abi tree = new UI_Xaml_Media_VisualTreeHelper_Factory();
-        IntPtr subtree = Ccw.Get(Shim.For(new Mux.Controls.Grid()), Iids.UI_Xaml_IUIElement);
-        hr = tree.FindElementsInHostCoordinatesPoint(new Foundation_Point { X = 1, Y = 1 }, subtree, &hits);
-        Ccw.ComRelease(subtree);
-        Check(hr == 0 && hits != IntPtr.Zero, $"elements in host coordinates come as a collection: {hr:x8}");
-        if (hits != IntPtr.Zero) Ccw.ComRelease(hits);
+        var inner = new Mux.Controls.Border { Width = 20, Height = 20, Background = new Mux.Media.SolidColorBrush(Microsoft.UI.Colors.Red),
+                                              HorizontalAlignment = Mux.HorizontalAlignment.Left, VerticalAlignment = Mux.VerticalAlignment.Top };
+        var outer = new Mux.Controls.Grid { Width = 100, Height = 100 };
+        outer.Children.Add(inner);
+        outer.Measure(new Windows.Foundation.Size(100, 100));
+        outer.Arrange(new Windows.Foundation.Rect(0, 0, 100, 100));
+        var (at, atHr) = FirstHit(outer, 5, 5);
+        var (beside, besideHr) = FirstHit(outer, 60, 60);
+        IntPtr same = Ccw.Get(Shim.For(inner), Iids.UI_Xaml_IUIElement);
+        Check(atHr == 0 && besideHr == 0 && at == same && beside == IntPtr.Zero,
+              $"elements in host coordinates: the element at the point first, none beside it: {atHr:x8} {at == same}, {besideHr:x8} {beside == IntPtr.Zero}");
+        Ccw.ComRelease(same);
+        if (at != IntPtr.Zero) Ccw.ComRelease(at);
+        if (beside != IntPtr.Zero) Ccw.ComRelease(beside);
+        HitOrder();
 
         int written = 0, byKind = 0;
         var wrong = new List<string>();
@@ -164,6 +218,7 @@ static unsafe class SelfTest
         Check(known.Count == knownOverloads.Count, $"every listed overload is still needed: {string.Join(", ", knownOverloads.Keys.Except(known))}");
     }
 
+    /* bindings whose source is a resource, as XbfKit writes them */
     static void SourceBindings()
     {
         System.Xml.Linq.XNamespace shim = "using:XamlShim.Abi";

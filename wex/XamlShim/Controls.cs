@@ -126,35 +126,61 @@ public unsafe partial class UI_Xaml_UIElement
     }
 }
 
-/* VisualTreeHelper.FindElementsInHostCoordinates: IIterable<UIElement> over Uno's result */
+/* VisualTreeHelper.FindElementsInHostCoordinates: IIterable<UIElement>, in the order Windows 10 gives (cx-probe session
+ * groupstickybutton): the front-most first, an element after those in it. An element counts when the point or rectangle
+ * meets it and it can be hit there (a panel without a background cannot, but includeAllElements takes it too), or when
+ * one in it counts; one that is not hit test visible never, with all in it. Uno's method goes the other way round, names
+ * elements twice and has no rectangle. */
 public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
 {
     static readonly Guid elements = PInterface.Iid($"pinterface({{faa585ea-6214-4217-afda-7f46de5869b3}};rc(Windows.UI.Xaml.UIElement;{Iids.UI_Xaml_IUIElement:B}))");
 
-    static int Found(IEnumerable<Mux.UIElement> found, IntPtr* result)
+    internal static List<Mux.UIElement> Hits(Windows.Foundation.Rect area, Mux.UIElement? subtree, bool all)
     {
-        *result = Ccw.Get(new VectorShim(new AbiList<Mux.UIElement>(found.ToList()), true, "Windows.Foundation.Collections.IIterable`1<Windows.UI.Xaml.UIElement>"), elements);
+        var found = new List<Mux.UIElement>();
+        if (subtree != null) Visit(subtree);
+        return found;
+
+        bool Meets(Mux.UIElement e, Windows.Foundation.Rect own)
+        {
+            var r = e.TransformToVisual(null).TransformBounds(own);
+            return r.Width > 0 && r.Height > 0 && area.X < r.X + r.Width && area.Y < r.Y + r.Height && area.X + area.Width >= r.X && area.Y + area.Height >= r.Y;
+        }
+
+        bool Visit(Mux.UIElement e)
+        {
+            if (e.Visibility != Mux.Visibility.Visible || !e.IsHitTestVisible) return false;
+            var size = new Windows.Foundation.Rect(0, 0, e.ActualSize.X, e.ActualSize.Y);
+            /* what is clipped away is not there */
+            if (e.Clip is { } clip && !Meets(e, clip.Rect) || e is UnoControls.ScrollContentPresenter && !Meets(e, size)) return false;
+            var inside = false;
+            var children = Enumerable.Range(0, Mux.Media.VisualTreeHelper.GetChildrenCount(e))
+                .Select(n => Mux.Media.VisualTreeHelper.GetChild(e, n)).OfType<Mux.UIElement>().Reverse().OrderByDescending(UnoControls.Canvas.GetZIndex);
+            foreach (var child in children.ToList()) inside |= Visit(child);
+            if (!inside && !(Meets(e, size) && (all || e.IsViewHit()))) return false;
+            found.Add(e);
+            return true;
+        }
+    }
+
+    static int Found(Windows.Foundation.Rect area, IntPtr subtree, bool all, IntPtr* result)
+    {
+        var tree = subtree == IntPtr.Zero ? null : Shim.UnoOf(subtree) as Mux.UIElement;
+        *result = Ccw.Get(new VectorShim(new AbiList<Mux.UIElement>(Hits(area, tree, all)), true, "Windows.Foundation.Collections.IIterable`1<Windows.UI.Xaml.UIElement>"), elements);
         return 0;
     }
 
-    static Mux.UIElement? Tree(IntPtr subtree) => subtree == IntPtr.Zero ? null : Shim.UnoOf(subtree) as Mux.UIElement;
-    static Windows.Foundation.Point At(Foundation_Point p) => new(p.X, p.Y);
-    /* Uno's methods that take a rectangle throw NotSupportedException */
-    static int NoRectangle(IntPtr* result)
-    {
-        *result = IntPtr.Zero;
-        Ccw.NotImplemented("VisualTreeHelper.FindElementsInHostCoordinates with a rectangle");
-        return unchecked((int)0x80004001);
-    }
+    static Windows.Foundation.Rect At(Foundation_Point p) => new(p.X, p.Y, 0, 0);
+    static Windows.Foundation.Rect In(Foundation_Rect r) => new(r.X, r.Y, r.Width, r.Height);
 
     int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindElementsInHostCoordinatesPoint(Foundation_Point point, IntPtr subtree, IntPtr* result) =>
-        Found(Mux.Media.VisualTreeHelper.FindElementsInHostCoordinates(At(point), Tree(subtree)), result);
+        Found(At(point), subtree, false, result);
     int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindElementsInHostCoordinatesRect(Foundation_Rect rect, IntPtr subtree, IntPtr* result) =>
-        NoRectangle(result);
+        Found(In(rect), subtree, false, result);
     int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindAllElementsInHostCoordinatesPoint(Foundation_Point point, IntPtr subtree, byte all, IntPtr* result) =>
-        Found(Mux.Media.VisualTreeHelper.FindElementsInHostCoordinates(At(point), Tree(subtree), all != 0), result);
+        Found(At(point), subtree, all != 0, result);
     int IUI_Xaml_Media_IVisualTreeHelperStatics_Abi.FindAllElementsInHostCoordinatesRect(Foundation_Rect rect, IntPtr subtree, byte all, IntPtr* result) =>
-        NoRectangle(result);
+        Found(In(rect), subtree, all != 0, result);
 }
 
 /* MenuFlyout.Items: a MenuFlyoutItemBaseCollection, IVector<MenuFlyoutItemBase> over Uno's */
