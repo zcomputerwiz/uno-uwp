@@ -222,3 +222,8 @@ every other Uno assembly is the unchanged 7.0.65 package.
     - Not done: the headers of a
       source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,
       `GroupHeaderContainerFromItemContainer`.
+14. What changes while a window is minimized is drawn when it comes back
+    (`src/Uno.UI/UI/Xaml/Media/CompositionTarget.Rendering.cs`). A minimized window has no size: a frame recorded then
+    had its changed regions clamped to nothing and was not presented, and after the restore the size was the one
+    presented last, so only later changes were drawn. A frame whose size differs from the one recorded before makes
+    the next present repaint everything.

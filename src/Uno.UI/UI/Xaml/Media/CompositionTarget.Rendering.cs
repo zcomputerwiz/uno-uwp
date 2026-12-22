@@ -203,6 +203,10 @@ public partial class CompositionTarget
 	// Damage (dirty region) accumulated between frames from AddDamage; folded into each frame's own damage during
 	// Render. Guarded by _frameGate.
 	private readonly DamageRegion _pendingDamage = new();
+	// The size of the frame recorded last, and whether the next present repaints the frame whole because that size has
+	// changed since the last one presented. Guarded by _frameGate.
+	private Size _lastRecordedSize = Size.Empty;
+	private bool _repaintWhole;
 	// only set and read under _xamlRootBoundsGate
 	private Size _xamlRootBounds;
 	// only set and read under _xamlRootBoundsGate
@@ -378,6 +382,16 @@ public partial class CompositionTarget
 				}
 			}
 
+			// The clamp drops the damage outside this frame. When the size then goes back before a frame of this one is
+			// presented (a minimized window has no size, and its frames are not presented), the present sees the size it
+			// knows and would never repaint what was dropped here.
+			var recordedSize = new Size(bounds.Width, bounds.Height);
+			if (_lastRecordedSize != recordedSize)
+			{
+				_lastRecordedSize = recordedSize;
+				_repaintWhole = true;
+			}
+
 			frameDamage.ClampTo(frameRect);
 
 			_lastRenderedFrame = (new FrameHold(frame) { Sequence = ++_recordSequence }, path, frameDamage.Detach(damageScale));
@@ -475,9 +489,15 @@ public partial class CompositionTarget
 		}
 
 		(FrameHold frame, IGeometry nativeElementClipPath, Rect[]? damage)? lastRenderedFrameNullable;
+		var repaintWhole = false;
 		lock (_frameGate)
 		{
 			lastRenderedFrameNullable = _lastRenderedFrame;
+			if (lastRenderedFrameNullable is not null)
+			{
+				repaintWhole = _repaintWhole;
+				_repaintWhole = false;
+			}
 
 			// Borrow frame temporarily
 			_lastRenderedFrame = null;
@@ -500,6 +520,13 @@ public partial class CompositionTarget
 			}
 			if (xamlRootBounds.Width <= 0 || xamlRootBounds.Height <= 0)
 			{
+				if (repaintWhole)
+				{
+					lock (_frameGate)
+					{
+						_repaintWhole = true;
+					}
+				}
 				ReturnFrame(lastRenderedFrame);
 
 				// Besides being an optimization step, returning early here also avoids resizing
@@ -512,6 +539,7 @@ public partial class CompositionTarget
 				(int)Math.Round(xamlRootBounds.Width * rasterizationScale),
 				(int)Math.Round(xamlRootBounds.Height * rasterizationScale));
 			var resized = _lastCanvasSize != xamlRootBounds || _lastRasterizationScale != rasterizationScale;
+			resized |= repaintWhole;
 			if (resized)
 			{
 				_lastCanvasSize = xamlRootBounds;
