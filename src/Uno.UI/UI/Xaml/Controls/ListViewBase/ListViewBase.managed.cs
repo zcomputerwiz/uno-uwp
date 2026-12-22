@@ -109,7 +109,7 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 
 			int target;
-			if (FocusManager.GetFocusedElement(root) is ListViewBaseHeaderItem focused && layouter.GetSectionFromHeader(focused) is var section and >= 0)
+			if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) is ListViewBaseHeaderItem focused && layouter.GetSectionFromHeader(focused) is var section and >= 0)
 			{
 				if (offset > 0)
 				{
