@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Uno.UI;
@@ -33,6 +33,9 @@ namespace Microsoft.UI.Xaml.Controls
 		}
 
 		protected override int GetItemsPerLine() => 1;
+
+		// WINEEXPLORER CHANGE (BXAML-19)
+		private protected override bool HasGroupHeaders => true;
 
 		protected override Rect GetElementArrangeBounds(int elementIndex, Rect containerBounds, Size windowConstraint, Size finalSize)
 		{

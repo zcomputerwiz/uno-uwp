@@ -1,4 +1,4 @@
-﻿#if UNO_REFERENCE_API
+#if UNO_REFERENCE_API
 #pragma warning disable 108 // new keyword hiding
 #pragma warning disable 114 // new keyword hiding
 using System;
@@ -84,7 +84,8 @@ namespace Microsoft.UI.Xaml.Controls
 			Refresh();
 		}
 
-		private ContentControl ContainerFromGroupIndex(int groupIndex) => throw new NotImplementedException();
+		// WINEEXPLORER CHANGE (BXAML-19): the header of the group if it is materialized (was NotImplementedException)
+		private ContentControl ContainerFromGroupIndex(int groupIndex) => VirtualizingPanel?.GetLayouter()?.GetGroupHeaderContainer(AdjustGroupIndexForHidesIfEmpty(groupIndex));
 
 		private void TryLoadMoreItems()
 		{

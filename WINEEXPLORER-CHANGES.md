@@ -196,3 +196,19 @@ every other Uno assembly is the unchanged 7.0.65 package.
       false) is not focusable and gets no `Popup` step: the focus leaving its control goes the BXAML-56 way, to the
       page's first control, and the restore does not run because the focus is already on a page control. 0.3.27 did
       not restore for such a popup either.
+13. Group headers in the managed list layout (`src/Uno.UI/UI/Xaml/Controls/ListViewBase/VirtualizingPanelLayout.managed.cs`,
+    new `VirtualizingPanelLayout.GroupHeaders.managed.cs`, `ItemsStackPanel/ItemsStackPanelLayout.managed.cs`,
+    `ListViewBase.managed.cs`). Uno's managed layout walked a grouped source group by group but made no header (Uno
+    issue 21019); its native layouts, which did, are gone.
+    - A list with a `GroupStyle` and a grouped source shows a header before the first item of each group: the
+      container of `GetGroupHeaderContainer` (`ListViewHeaderItem`), with `GroupStyle.HeaderContainerStyle`, the
+      template from `HeaderTemplate` or `HeaderTemplateSelector`, and the group (`ICollectionViewGroup.Group`) as
+      content and data context.
+    - A header belongs to the line of its group's first item and lies before it, so a line starts at its first header.
+      The header of an empty group that is shown goes with the next group that has items.
+    - Headers are kept over a light rebuild, pooled when their line leaves, and counted in the estimated extent.
+    - `ListViewBase.ContainerFromGroupIndex` returns the materialized header (was `NotImplementedException`).
+    - Only for one item per line (`ItemsStackPanel`); the wrap grid has no sections yet.
+    - Not done: sticky headers (`AreStickyGroupHeadersEnabled`, the default on Windows), headers of empty groups after
+      the last item or in a source of empty groups only, `GroupHeaderPlacement`, `GroupPadding`,
+      `GroupHeaderContainerFromItemContainer`.

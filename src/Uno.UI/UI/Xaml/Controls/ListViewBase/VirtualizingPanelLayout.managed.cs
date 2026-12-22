@@ -459,6 +459,15 @@ namespace Microsoft.UI.Xaml.Controls
 					var arrangedBounds = GetElementArrangeBounds(line.FirstItemFlat + indexAdjustment, bounds, adjustedVisibleWindow, finalSize);
 					item.container.Arrange(arrangedBounds);
 				}
+
+				// WINEEXPLORER CHANGE (BXAML-19): the group headers before the line
+				if (line.Headers is { } headers)
+				{
+					foreach (var (header, _) in headers)
+					{
+						header.Arrange(GetElementArrangeBounds(-1, GetBoundsForElement(header), adjustedVisibleWindow, finalSize));
+					}
+				}
 			}
 
 			// The held focused container is in no line: far off screen, where it is not drawn (WINEEXPLORER CHANGE)
@@ -518,6 +527,7 @@ namespace Microsoft.UI.Xaml.Controls
 			OwnerPanel.ShouldInterceptInvalidate = ShouldMeasuredBreadthStretch;
 
 			Generator.ClearScrappedViews();
+			ClearScrappedHeaders(); // WINEEXPLORER CHANGE (BXAML-19)
 
 			OwnerPanel.ShouldInterceptInvalidate = false;
 		}
@@ -609,7 +619,7 @@ namespace Microsoft.UI.Xaml.Controls
 			void UnfillForward()
 			{
 				var lastMaterializedLine = GetLastMaterializedLine();
-				while (lastMaterializedLine != null && GetMeasuredStart(lastMaterializedLine.FirstView) > ExtendedViewportEnd + extentAdjustment)
+				while (lastMaterializedLine != null && GetMeasuredStart(lastMaterializedLine.StartView) > ExtendedViewportEnd + extentAdjustment)
 				{
 					// Dematerialize lines that are entirely outside extended viewport
 					RecycleLine(lastMaterializedLine, clearContainer: false);
@@ -629,6 +639,7 @@ namespace Microsoft.UI.Xaml.Controls
 			{
 				Generator.RecycleViewForItem(line.Items[i].container, line.FirstItemFlat + i, clearContainer);
 			}
+			RecycleHeaders(line); // WINEEXPLORER CHANGE (BXAML-19)
 		}
 
 		/// <summary>
@@ -640,6 +651,7 @@ namespace Microsoft.UI.Xaml.Controls
 			{
 				Generator.ScrapViewForItem(line.Items[i].container, line.FirstItemFlat + i);
 			}
+			ScrapHeaders(line); // WINEEXPLORER CHANGE (BXAML-19)
 		}
 
 		/// <summary>
@@ -651,7 +663,7 @@ namespace Microsoft.UI.Xaml.Controls
 			if (GetFirstMaterializedLine() is { } firstLine)
 			{
 				var neededCorrection = 0d;
-				var start = GetMeasuredStart(firstLine.FirstView);
+				var start = GetMeasuredStart(firstLine.StartView); // WINEEXPLORER CHANGE (BXAML-19): with its headers
 				if (firstLine.FirstItemFlat == 0)
 				{
 					neededCorrection = -start;
@@ -672,6 +684,15 @@ namespace Microsoft.UI.Xaml.Controls
 							var bounds = GetBoundsForElement(item.container);
 							IncrementStart(ref bounds, neededCorrection);
 							SetBounds(item.container, bounds);
+						}
+						if (line.Headers is { } headers) // WINEEXPLORER CHANGE (BXAML-19)
+						{
+							foreach (var (header, _) in headers)
+							{
+								var bounds = GetBoundsForElement(header);
+								IncrementStart(ref bounds, neededCorrection);
+								SetBounds(header, bounds);
+							}
 						}
 					}
 				}
@@ -831,7 +852,8 @@ namespace Microsoft.UI.Xaml.Controls
 			var contentEnd = FindViewByIndexPath(lastIndexPath.Value) is { } lastView
 				? GetMeasuredEnd(lastView)
 				: GetContentEnd();
-			double estimatedExtent = contentEnd + remainingLines * _averageLineHeight;
+			// WINEEXPLORER CHANGE (BXAML-19): and the headers of the groups still to come
+			double estimatedExtent = contentEnd + remainingLines * _averageLineHeight + EstimateRemainingHeadersExtent(lastIndexPath.Value.Section);
 
 			if (this.Log().IsEnabled(LogLevel.Debug))
 			{
@@ -1025,7 +1047,10 @@ namespace Microsoft.UI.Xaml.Controls
 		private void AddLine(GeneratorDirection fillDirection, Uno.UI.IndexPath nextVisibleItem)
 		{
 			var extentOffset = fillDirection == Backward ? GetContentStart() : GetContentEnd();
+			// WINEEXPLORER CHANGE (BXAML-19): the first item of a group brings the group's header, which lies before it
+			var headers = fillDirection == Forward ? AddHeadersForward(nextVisibleItem, ref extentOffset) : null;
 			var line = CreateLine(fillDirection, extentOffset, AvailableBreadth, nextVisibleItem);
+			line.Headers = fillDirection == Forward ? headers : AddHeadersBackward(line);
 
 			if (fillDirection == Backward)
 			{
@@ -1187,7 +1212,7 @@ namespace Microsoft.UI.Xaml.Controls
 			double? start = null;
 			for (var i = 0; i < _materializedLines.Count; i++)
 			{
-				var lineStart = GetMeasuredStart(_materializedLines[i].FirstView);
+				var lineStart = GetMeasuredStart(_materializedLines[i].StartView);
 				if (start is null || lineStart < start)
 				{
 					start = lineStart;
@@ -1538,6 +1563,12 @@ namespace Microsoft.UI.Xaml.Controls
 
 			public FrameworkElement FirstView => Items[0].container;
 			public FrameworkElement LastView => Items[Items.Length - 1].container;
+
+			// WINEEXPLORER CHANGE (BXAML-19): the group headers that lie before the items of this line, in order
+			public List<(ContentControl view, int section)>? Headers { get; set; }
+
+			/// <summary>The view the line starts with along the extent: its first header, or its first item.</summary>
+			public FrameworkElement StartView => Headers is { Count: > 0 } headers ? headers[0].view : FirstView;
 
 			public Line(int firstItemFlat, params (FrameworkElement container, Uno.UI.IndexPath index)[] items)
 			{
