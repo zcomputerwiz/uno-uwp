@@ -95,6 +95,71 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 		}
 
+#if __SKIA__
+		/// <summary>
+		/// WINEEXPLORER CHANGE (BXAML-19): an arrow key in a grouped list. As on Windows 10, the headers are stops between the
+		/// items, that of an empty group too, and the selection stays while one has the focus. False when the key goes to
+		/// an item; <paramref name="index"/> is then the index the move starts from (from a header, the one beside it).
+		/// </summary>
+		private bool TryMoveFocusToGroupHeader(int offset, ref int index)
+		{
+			if (!IsGrouping || VirtualizingPanel?.GetLayouter() is not { } layouter || XamlRoot is not { } root)
+			{
+				return false;
+			}
+
+			int target;
+			if (FocusManager.GetFocusedElement(root) is ListViewBaseHeaderItem focused && layouter.GetSectionFromHeader(focused) is var section and >= 0)
+			{
+				if (offset > 0)
+				{
+					if (GetDisplayGroupCount(section) > 0)
+					{
+						index = GetIndexFromIndexPath(Uno.UI.IndexPath.FromRowSection(0, section)) - offset;
+						return false;
+					}
+					target = section + 1;
+				}
+				else
+				{
+					if (section > 0 && GetDisplayGroupCount(section - 1) is var count and > 0)
+					{
+						index = GetIndexFromIndexPath(Uno.UI.IndexPath.FromRowSection(count - 1, section - 1)) - offset;
+						return false;
+					}
+					target = section - 1;
+				}
+
+				if (target < 0 || target >= NumberOfDisplayGroups)
+				{
+					return true; // the first or the last header: the focus stays
+				}
+			}
+			else
+			{
+				if (index < 0 || GetIndexPathFromIndex(index) is not { } path)
+				{
+					return false;
+				}
+				if (offset < 0 && path.Row == 0)
+				{
+					target = path.Section;
+				}
+				else if (offset > 0 && path.Row == GetDisplayGroupCount(path.Section) - 1)
+				{
+					target = path.Section + 1;
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			// no header (no GroupStyle, or not materialized): on to the item beyond it
+			return layouter.GetGroupHeaderContainer(target) is { } header && header.Focus(FocusState.Keyboard);
+		}
+#endif
+
 		public void ScrollIntoView(object item) => ScrollIntoView(item, ScrollIntoViewAlignment.Default);
 
 		public void ScrollIntoView(object item, ScrollIntoViewAlignment alignment)

@@ -142,6 +142,14 @@ namespace Microsoft.UI.Xaml.Controls
 				prevIndex = currentIndex;
 			}
 
+#if __SKIA__
+			// WINEEXPLORER CHANGE (BXAML-19): the group headers are stops of the arrow keys
+			if (TryMoveFocusToGroupHeader(offset, ref prevIndex))
+			{
+				return true;
+			}
+#endif
+
 			var newIndex = prevIndex + offset;
 			var newContainer = ContainerFromIndex(newIndex) as SelectorItem;
 			var newItem = ItemFromIndex(newIndex);

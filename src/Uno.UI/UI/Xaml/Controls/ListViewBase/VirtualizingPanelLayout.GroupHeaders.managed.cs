@@ -49,6 +49,36 @@ namespace Microsoft.UI.Xaml.Controls
 		internal ContentControl? GetGroupHeaderContainer(int section)
 			=> GetLineHeader(section) ?? (_stickyHeader is { } sticky && sticky.section == section ? sticky.view : null);
 
+		/// <summary>The display section a header stands for, or -1.</summary>
+		internal int GetSectionFromHeader(ContentControl header)
+		{
+			for (var i = 0; i < _materializedLines.Count; i++)
+			{
+				foreach (var (view, section) in _materializedLines[i].AllHeaders)
+				{
+					if (view == header)
+					{
+						return section;
+					}
+				}
+			}
+
+			if (_stickyHeader is { } sticky && sticky.view == header)
+			{
+				return sticky.section;
+			}
+
+			foreach (var (section, view) in _scrappedHeaders)
+			{
+				if (view == header)
+				{
+					return section;
+				}
+			}
+
+			return -1;
+		}
+
 		private ContentControl? GetLineHeader(int section)
 		{
 			for (var i = 0; i < _materializedLines.Count; i++)
@@ -306,6 +336,11 @@ namespace Microsoft.UI.Xaml.Controls
 		/// <summary>After the lines are arranged: the header at the viewport's start, over the items.</summary>
 		private void ArrangeStickyHeader(Size finalSize, Size window)
 		{
+			foreach (var kept in _scrappedHeaders.Values)
+			{
+				kept.Arrange(new Rect(-UncoveredExtent, -UncoveredExtent, kept.DesiredSize.Width, kept.DesiredSize.Height));
+			}
+
 			var section = HasStickyHeaders ? GetSectionAtViewportStart() : -1;
 			var view = section < 0 ? null
 				: GetGroupHeaderContainer(section);
@@ -516,16 +551,15 @@ namespace Microsoft.UI.Xaml.Controls
 		/// <summary>The headers that the rebuild did not take back.</summary>
 		private void ClearScrappedHeaders()
 		{
-			if (_scrappedHeaders.Count == 0)
+			// one that has the focus stays, out of view (ArrangeStickyHeader), until its line is back or the focus has left
+			var sections = new List<int>(_scrappedHeaders.Keys);
+			foreach (var section in sections)
 			{
-				return;
-			}
-
-			var views = new List<ContentControl>(_scrappedHeaders.Values);
-			_scrappedHeaders.Clear();
-			foreach (var view in views)
-			{
-				ReleaseHeader(view);
+				if (_scrappedHeaders[section] is var view && view.FocusState == FocusState.Unfocused)
+				{
+					_scrappedHeaders.Remove(section);
+					ReleaseHeader(view);
+				}
 			}
 		}
 
