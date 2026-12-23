@@ -2,7 +2,8 @@
 // Copyright 2026 WineExplorer contributors
 /* Popup.IsOpen. A popup made in code and put nowhere opens over the window on Windows (UWP has one window to a view); Uno
  * wants to be told the root, as WinUI does, and does not open it otherwise (BXAML-79). One in the tree has its root, and
- * one the application gave a root keeps it. Not covered: IsOpen set by SetValue or a binding on such a popup. */
+ * one the application gave a root, itself or by its child, keeps it. Not covered: IsOpen set by SetValue or a
+ * {Binding} on such a popup, and one opened before the window has content (there is no root yet). */
 using UnoPopup = Microsoft.UI.Xaml.Controls.Primitives.Popup;
 
 namespace XamlShim.Abi;
@@ -12,7 +13,8 @@ public unsafe partial class UI_Xaml_Controls_Primitives_Popup
     int IUI_Xaml_Controls_Primitives_IPopup_Abi.put_IsOpen(byte value)
     {
         var popup = (UnoPopup)UnoObject!;
-        if (value != 0 && popup.XamlRoot == null && UI_Xaml_Window.Current?.Content?.XamlRoot is { } root) popup.XamlRoot = root;
+        if (value != 0 && popup.XamlRoot == null && popup.Child?.XamlRoot == null
+            && UI_Xaml_Window.Current?.Content?.XamlRoot is { } root) popup.XamlRoot = root;
         popup.IsOpen = value != 0;
         return 0;
     }
