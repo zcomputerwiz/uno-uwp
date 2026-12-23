@@ -91,6 +91,8 @@ Windows.UI.Xaml.ResourceDictionary
 --class
 Windows.UI.Xaml.Media.SolidColorBrush
 --class
+Windows.UI.Xaml.Media.AcrylicBrush
+--class
 Windows.UI.Xaml.Controls.UserControl
 --class
 Windows.UI.Xaml.Controls.Control

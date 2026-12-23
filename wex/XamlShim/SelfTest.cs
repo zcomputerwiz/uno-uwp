@@ -46,6 +46,7 @@ static unsafe class SelfTest
             AccentColors();
             TitleBarButtons();
             RedrawTest.Run(Check);
+            AcrylicBrushes();
             BoldFace();
             NativeListTest.Run(Check);
             Overloads();
@@ -423,6 +424,22 @@ static unsafe class SelfTest
         var tip = new Microsoft.UI.Xaml.Controls.Primitives.Popup { Child = new Microsoft.UI.Xaml.Controls.ToolTip() };
         Check(!TitleBarHost.TooltipOpen(new[] { popup }) && TitleBarHost.TooltipOpen(new[] { popup, tip }), "only a tooltip is drawn over the caption buttons");
         Check(TitleBarHost.Handle((IntPtr)5, IntPtr.Zero, out _) && TitleBarHost.Handle((IntPtr)5, (IntPtr)1, out _), "hides and shows the buttons for full screen mode");
+    }
+
+    /* AcrylicBrush from code: the values reach Uno's brush and read back */
+    static void AcrylicBrushes()
+    {
+        var brush = new UI_Xaml_Media_AcrylicBrush { UnoObject = new Mux.Media.AcrylicBrush() };
+        var abi = (IUI_Xaml_Media_IAcrylicBrush_Abi)brush;
+        int source = -1;
+        double opacity = 0;
+        long duration = 0;
+        int r = abi.put_BackgroundSource((int)1 /* Backdrop */) | abi.put_TintOpacity(0.25) | abi.get_BackgroundSource(&source) | abi.get_TintOpacity(&opacity) |
+                abi.get_TintTransitionDuration(&duration) | abi.put_TintTransitionDuration(0);
+        var uno = brush.UnoObject as Mux.Media.AcrylicBrush;
+        Check(r == 0 && source == 1 && opacity == 0.25 && duration == TimeSpan.FromMilliseconds(500).Ticks && uno is { TintOpacity: 0.25 } &&
+              uno.BackgroundSource.ToString() == "Backdrop",
+              $"AcrylicBrush from code: source {source}, opacity {opacity}, transition {duration}, {r:x}, Uno's {uno?.BackgroundSource} {uno?.TintOpacity}");
     }
 
     /* weight 700 has a file of its own: emboldening the regular face would keep its widths */
