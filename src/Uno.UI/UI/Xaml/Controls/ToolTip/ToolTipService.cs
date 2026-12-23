@@ -49,7 +49,6 @@ public partial class ToolTipService
 
 		var toolTip = ConvertToToolTip(toolTipAsObject);
 
-		toolTip.Placement = GetPlacement(toolTip);
 		toolTip.SetAnchor(GetPlacementTarget(container) ?? container);
 		toolTip.SetContainer(container);
 
@@ -93,7 +92,7 @@ public partial class ToolTipService
 	{
 		if (GetToolTipReference(dependencyobject) is { } tooltip)
 		{
-			tooltip.Placement = (PlacementMode)e.NewValue;
+			tooltip.OnServicePlacementChanged();
 		}
 	}
 

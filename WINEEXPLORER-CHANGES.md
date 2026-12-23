@@ -231,7 +231,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
 15. A tooltip that the application opens itself (`IsOpen`) is placed at its target, without a default offset
     (`src/Uno.UI/UI/Xaml/Controls/ToolTip/ToolTip.cs`). The input mode started as Mouse and was never reset, so such a
     tooltip went to the last place of the pointer, or to the window's corner. It is None now until `ToolTipService` or
-    `Slider` sets it, and None again once closed, as in WinUI's `ToolTip_Partial.cpp`.
+    `Slider` sets it, and None again once closed, as in WinUI's `ToolTip_Partial.cpp`. `ToolTipService` no longer
+    writes over the tooltip's own `Placement` (`ToolTipService.cs`): a `ToolTipService.Placement` on the element goes
+    before it while the tooltip is open, as in WinUI.
 16. A new `AcrylicBrush` has Windows' values: `TintColor` #CCFFFFFF, `TintOpacity` 1, `FallbackColor` #00FFFFFF
     (`src/Uno.UI/UI/Xaml/Media/AcrylicBrush/AcrylicBrush.cs`, `src/Uno.UI/UI/Xaml/Media/XamlCompositionBrushBase.cs`;
     were #00000000, 0.5 and #00000000). Measured on Windows 10 (19045).

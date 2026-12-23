@@ -149,6 +149,7 @@ namespace Microsoft.UI.Xaml.Controls
 			if (isOpen)
 			{
 				m_bIsOpenAsAutomaticToolTip = ToolTipService.s_bOpeningAutomaticToolTip;
+				SetPlacementOverride();
 			}
 
 			PerformPlacementInternal();
@@ -192,7 +193,25 @@ namespace Microsoft.UI.Xaml.Controls
 				if (!isOpen)
 				{
 					m_inputMode = AutomaticToolTipInputMode.None;
+					m_pToolTipServicePlacementModeOverride = null;
 				}
+			}
+		}
+
+		// As in WinUI's ToolTip::SetPlacementOverrides: a ToolTipService.Placement on the element, unless it is the default,
+		// goes before the tooltip's own Placement while it is open.
+		private void SetPlacementOverride()
+		{
+			var placement = _container is null ? PlacementMode.Top : ToolTipService.GetPlacement(_container);
+			m_pToolTipServicePlacementModeOverride = placement == PlacementMode.Top ? null : placement;
+		}
+
+		internal void OnServicePlacementChanged()
+		{
+			if (IsOpen)
+			{
+				SetPlacementOverride();
+				PerformPlacementInternal();
 			}
 		}
 
