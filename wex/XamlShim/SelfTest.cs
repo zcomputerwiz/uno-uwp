@@ -47,6 +47,7 @@ static unsafe class SelfTest
             TitleBarButtons();
             RedrawTest.Run(Check);
             AcrylicBrushes();
+            AcrylicFallback();
             VectorViews();
             BoldFace();
             NativeListTest.Run(Check);
@@ -453,6 +454,25 @@ static unsafe class SelfTest
         abi.put_TintTransitionDuration(TimeSpan.FromMilliseconds(120).Ticks);
         Check(duration == TimeSpan.FromMilliseconds(80).Ticks && uno.GetValue(property) is TimeSpan { TotalMilliseconds: 120 },
               $"AcrylicBrush.TintTransitionDuration: the property and its object agree: {duration}, {uno.GetValue(property)}");
+    }
+
+    /* the fallback colour: asked for, and over the desktop in an inactive window; not over the page */
+    static void AcrylicFallback()
+    {
+        static bool Solid(Mux.Media.AcrylicBrush b)
+        {
+            b.GetOrCreateCompositionBrush(Microsoft.UI.Composition.Compositor.GetSharedCompositor());
+            return b.GetValue(Mux.Media.XamlCompositionBrushBase.CompositionBrushProperty) is Microsoft.UI.Composition.CompositionColorBrush;
+        }
+        var page = new Mux.Media.AcrylicBrush { BackgroundSource = Mux.Media.AcrylicBackgroundSource.Backdrop };
+        var host = new Mux.Media.AcrylicBrush { BackgroundSource = Mux.Media.AcrylicBackgroundSource.HostBackdrop };
+        var seen = $"{Solid(page)} {Solid(host)}";
+        Mux.Media.AcrylicBrush.OnWindowActivationChanged(false);
+        seen += $", inactive {Solid(page)} {Solid(host)}";
+        Mux.Media.AcrylicBrush.OnWindowActivationChanged(true);
+        page.AlwaysUseFallback = true;
+        seen += $", active and asked for {Solid(page)} {Solid(host)}";
+        Check(seen == "False False, inactive False True, active and asked for True False", $"AcrylicBrush shows its fallback colour (page, desktop): {seen}");
     }
 
     /* IVector.GetView, and VisualTreeHelper's lists of open popups: IVectorView of a runtime class */

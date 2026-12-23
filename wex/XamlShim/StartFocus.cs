@@ -170,6 +170,7 @@ static class StartFocus
     /* the CoreWindow was activated or deactivated */
     public static void CoreActivated(bool on)
     {
+        Microsoft.UI.Xaml.Media.AcrylicBrush.OnWindowActivationChanged(on);
         if (!on) return;
         WatchCore();
         active = true;
