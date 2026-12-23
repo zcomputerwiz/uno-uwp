@@ -13,6 +13,7 @@
 // emitted as blittable structs and their underlying integer types.
 //
 // usage: WinmdGen <Windows.winmd[;more.winmd]> <out.cs> <namespace> [--class Name]... [--interface Name]... [--delegate Name]...
+//        @FILE in place of the options: the options from a file, one word on a line (the class list is longer than a command line may be)
 
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
@@ -21,6 +22,7 @@ using System.Reflection.PortableExecutable;
 using System.Text;
 
 if (args.Length < 3) { Console.Error.WriteLine("usage: WinmdGen <winmd> <out.cs> <namespace> [--class N] [--interface N] [--delegate N]"); return 2; }
+if (args.Length == 4 && args[3].StartsWith('@')) args = [.. args[..3], .. File.ReadAllLines(args[3][1..]).Where(l => l.Length > 0)];
 var gen = new Generator(args[0]);
 for (int i = 3; i + 1 < args.Length; i += 2)
 {
@@ -111,6 +113,10 @@ sealed class Generator
             {
                 "System.IDisposable" => "Windows.Foundation.IClosable",
                 "System.ComponentModel.INotifyPropertyChanged" => "Windows.UI.Xaml.Data.INotifyPropertyChanged",
+                "System.Windows.Input.ICommand" => "Windows.UI.Xaml.Input.ICommand",
+                "System.Collections.IEnumerable" => "Windows.UI.Xaml.Interop.IBindableIterable",
+                "System.Collections.IList" => "Windows.UI.Xaml.Interop.IBindableVector",
+                "System.Collections.Specialized.INotifyCollectionChanged" => "Windows.UI.Xaml.Interop.INotifyCollectionChanged",
                 _ => refName,
             };
         case HandleKind.TypeSpecification:

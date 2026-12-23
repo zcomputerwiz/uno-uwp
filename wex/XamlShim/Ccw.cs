@@ -128,7 +128,7 @@ internal sealed unsafe class CcwState
             if (!ClassTable.Interfaces.TryGetValue(managed.RuntimeClassName, out Table!))
                 Table = Array.Empty<(Guid, IntPtr, Func<object, bool>)>();
             if (managed.CustomInterfaces is { } custom)
-                Table = [.. Table, .. custom];
+                Table = [.. custom, .. Table];   /* the hand-written one first, where a class has both */
         }
     }
 

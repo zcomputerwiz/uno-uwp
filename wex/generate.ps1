@@ -22,8 +22,7 @@ Push-Location $PSScriptRoot
 try {
     dotnet build (Join-Path $PSScriptRoot 'WinmdGen') -c Release -v q -nologo
     if ($LASTEXITCODE -ne 0) { throw 'WinmdGen build failed' }
-    $classes = Get-Content (Join-Path $PSScriptRoot 'WinmdGen\classes.txt')
-    dotnet (Join-Path $PSScriptRoot 'WinmdGen\bin\Release\net10.0\WinmdGen.dll') "$WinMd;$WinUI2" $abi XamlShim.Abi @classes
+    dotnet (Join-Path $PSScriptRoot 'WinmdGen\bin\Release\net10.0\WinmdGen.dll') "$WinMd;$WinUI2" $abi XamlShim.Abi ('@' + (Join-Path $PSScriptRoot 'WinmdGen\classes.txt'))
     if ($LASTEXITCODE -ne 0) { throw 'WinmdGen failed' }
 } finally { Pop-Location }
 $sha = (Get-FileHash $abi -Algorithm SHA256).Hash.ToLowerInvariant()
