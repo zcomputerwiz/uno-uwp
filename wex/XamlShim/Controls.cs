@@ -137,11 +137,11 @@ public unsafe partial class UI_Xaml_UIElement
 public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
 {
     /* The application's Window is not Uno's, which Uno's method wants; a view has one window, so its popups are those of
-     * the current window's content (BXAML-78). None before there is content. */
+     * the current window (BXAML-78). Windows 10 ends the program for a null window; an error is enough here. */
     int IUI_Xaml_Media_IVisualTreeHelperStatics2_Abi.GetOpenPopups(IntPtr window, IntPtr* result)
     {
         if (window == IntPtr.Zero) return unchecked((int)0x80070057);   /* E_INVALIDARG */
-        *result = Popups(Mux.Window.Current?.Content?.XamlRoot);
+        *result = Popups(UI_Xaml_Window.RootOf(Mux.Window.Current));
         return 0;
     }
 

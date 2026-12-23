@@ -410,6 +410,9 @@ public unsafe partial class UI_Xaml_Window
        is the Uno host's window, the one Window.Current gives; FocusManager.GetFocusedElement() and a dialog are about it */
     internal static Mux.Window? Current => XamlShim.UnoHostApp.MainWindow;
 
+    /* a window's root: its content's, or before it has any the one Uno made for the window */
+    internal static Mux.XamlRoot? RootOf(Mux.Window? window) => window?.Content?.XamlRoot ?? window?.RootElement?.XamlRoot;
+
     int IUI_Xaml_IWindow_Abi.put_Content(IntPtr value)
     {
         UnoWindow!.Content = Shim.UnoOf(value) as Mux.UIElement;

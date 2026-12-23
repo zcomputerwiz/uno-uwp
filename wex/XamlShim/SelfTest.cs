@@ -435,6 +435,11 @@ static unsafe class SelfTest
         int source = -1;
         double opacity = 0;
         long duration = 0;
+        /* a new brush, as Windows 10 has it */
+        UI_Color tint, fallback;
+        int d = abi.get_TintColor(&tint) | abi.get_TintOpacity(&opacity) | ((IUI_Xaml_Media_IXamlCompositionBrushBase_Abi)brush).get_FallbackColor(&fallback);
+        Check(d == 0 && opacity == 1 && (tint.A, tint.R, tint.G, tint.B) == (0xcc, 0xff, 0xff, 0xff) && (fallback.A, fallback.R, fallback.G, fallback.B) == (0, 0xff, 0xff, 0xff),
+              $"a new AcrylicBrush: opacity {opacity}, tint {tint.A:x2}{tint.R:x2}{tint.G:x2}{tint.B:x2}, fallback {fallback.A:x2}{fallback.R:x2}{fallback.G:x2}{fallback.B:x2}, {d:x}");
         int r = abi.put_BackgroundSource((int)1 /* Backdrop */) | abi.put_TintOpacity(0.25) | abi.get_BackgroundSource(&source) | abi.get_TintOpacity(&opacity) |
                 abi.get_TintTransitionDuration(&duration) | abi.put_TintTransitionDuration(0);
         var uno = brush.UnoObject as Mux.Media.AcrylicBrush;
