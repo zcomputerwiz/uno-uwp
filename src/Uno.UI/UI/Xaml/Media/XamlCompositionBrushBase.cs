@@ -20,7 +20,7 @@ public partial class XamlCompositionBrushBase : Brush
 		DependencyProperty.Register(
 			nameof(FallbackColor), typeof(Color),
 			typeof(XamlCompositionBrushBase),
-			new FrameworkPropertyMetadata(default(Color)));
+			new FrameworkPropertyMetadata(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF)));
 
 	/// <summary>
 	/// Returns the fallback color mixed with opacity value.

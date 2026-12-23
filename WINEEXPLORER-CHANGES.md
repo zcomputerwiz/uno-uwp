@@ -228,3 +228,10 @@ every other Uno assembly is the unchanged 7.0.65 package.
     presented last, so only later changes were drawn. A frame whose size differs from the one recorded before makes
     the next present repaint everything; so does a frame dropped with damage that was not presented, and a present that
     threw. A frame recorded without a size is never presented.
+15. A tooltip that the application opens itself (`IsOpen`) is placed at its target, without a default offset
+    (`src/Uno.UI/UI/Xaml/Controls/ToolTip/ToolTip.cs`). The input mode started as Mouse and was never reset, so such a
+    tooltip went to the last place of the pointer, or to the window's corner. It is None now until `ToolTipService` or
+    `Slider` sets it, and None again once closed, as in WinUI's `ToolTip_Partial.cpp`.
+16. A new `AcrylicBrush` has Windows' values: `TintColor` #CCFFFFFF, `TintOpacity` 1, `FallbackColor` #00FFFFFF
+    (`src/Uno.UI/UI/Xaml/Media/AcrylicBrush/AcrylicBrush.cs`, `src/Uno.UI/UI/Xaml/Media/XamlCompositionBrushBase.cs`;
+    were #00000000, 0.5 and #00000000). Measured on Windows 10 (19045).

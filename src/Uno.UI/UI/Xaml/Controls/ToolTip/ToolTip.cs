@@ -75,7 +75,9 @@ namespace Microsoft.UI.Xaml.Controls
 		//private bool m_bClosing;
 		private bool m_bIsOpenAsAutomaticToolTip;
 		private bool m_bCallPerformPlacementAtNextPopupOpen;
-		internal AutomaticToolTipInputMode m_inputMode = AutomaticToolTipInputMode.Mouse; // TODO Uno: This should be set from ToolTipService
+		// Set by ToolTipService (and Slider) before they open the tooltip, None again once closed: one the app opens itself is
+		// placed at its target, without a default offset.
+		internal AutomaticToolTipInputMode m_inputMode = AutomaticToolTipInputMode.None;
 		internal bool m_isSliderThumbToolTip;
 		private bool m_isToolTipRequestedThemeOverridden;
 #pragma warning restore CS0649
@@ -185,6 +187,11 @@ namespace Microsoft.UI.Xaml.Controls
 					// path closed it (a disabled tooltip asked to open also lands here, and stays the service's to close).
 					m_bIsOpenAsAutomaticToolTip = false;
 					ToolTipService.OnToolTipClosed(this);
+				}
+
+				if (!isOpen)
+				{
+					m_inputMode = AutomaticToolTipInputMode.None;
 				}
 			}
 		}
@@ -694,7 +701,6 @@ namespace Microsoft.UI.Xaml.Controls
 			var isPropertyLocal = this.IsDependencyPropertySet(HorizontalOffsetProperty);
 			if (!isPropertyLocal)
 			{
-				horizontalOffset = DEFAULT_MOUSE_OFFSET;
 				switch (m_inputMode)
 				{
 					case AutomaticToolTipInputMode.Keyboard:
@@ -712,7 +718,6 @@ namespace Microsoft.UI.Xaml.Controls
 			isPropertyLocal = this.IsDependencyPropertySet(VerticalOffsetProperty);
 			if (!isPropertyLocal)
 			{
-				verticalOffset = DEFAULT_MOUSE_OFFSET;
 				switch (m_inputMode)
 				{
 					case AutomaticToolTipInputMode.Keyboard:

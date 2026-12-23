@@ -25,6 +25,7 @@ namespace Microsoft.UI.Xaml.Media
 		{
 		}
 
+		// The defaults of TintColor and TintOpacity are those of a new brush on Windows 10 (19045).
 		/// <summary>
 		/// Gets or sets the color tint for the semi-transparent acrylic material.
 		/// </summary>
@@ -83,7 +84,7 @@ namespace Microsoft.UI.Xaml.Media
 				nameof(TintColor),
 				typeof(Color),
 				typeof(AcrylicBrush),
-				new FrameworkPropertyMetadata(default(Color)));
+				new FrameworkPropertyMetadata(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)));
 
 		/// <summary>
 		/// Identifies the TintOpacity dependency property.
@@ -93,7 +94,7 @@ namespace Microsoft.UI.Xaml.Media
 				nameof(TintOpacity),
 				typeof(double),
 				typeof(AcrylicBrush),
-				new FrameworkPropertyMetadata(0.5));
+				new FrameworkPropertyMetadata(1.0));
 
 		/// <summary>
 		/// Identifies the TintLuminosityOpacity dependency property.
