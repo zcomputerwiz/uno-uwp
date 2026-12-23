@@ -168,7 +168,7 @@ namespace Microsoft.UI.Xaml.Media
 		}
 
 		// The brushes that were connected, for a change of the window's activation.
-		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AcrylicBrush, object?> _connectedBrushes = new();
+		private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<AcrylicBrush, object?> _connectedBrushes = new();
 		private static bool _isWindowInactive;
 
 		// As on Windows 11 (26300), a brush over what is behind the window shows its fallback color while the window is
