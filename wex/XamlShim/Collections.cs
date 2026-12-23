@@ -168,7 +168,8 @@ public static unsafe class Boxing
         });
         if (known is not { } k) return null;
         return frameworkLists.GetValue(value, v => new VectorShim((IAbiList)Activator.CreateInstance(k.List, v)!, (k.Class, k.Iid),
-                                                                  $"Windows.Foundation.Collections.IVector`1<{k.Class}>"));
+                                                                  $"Windows.Foundation.Collections.IVector`1<{k.Class}>")
+            { UnoObject = v });   /* the way back: an application may pass the list on as an object */
     }
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> referenceIids = new();

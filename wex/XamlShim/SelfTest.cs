@@ -560,7 +560,8 @@ static unsafe class SelfTest
             int hr = Ccw.QueryInterface(p, PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};rc({cls};{PInterface.Sig(element)}))"), out var vector);
             uint size = 0;
             if (hr == 0) { ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)vector)[7])(vector, &size); Ccw.ComRelease(vector); }
-            Check(hr == 0 && size == 1 && p == again, $"a list of {cls}: IVector {hr:x}, size {size}, the same object again {p == again}");
+            bool back = Shim.UnoOf(p) == list;
+            Check(hr == 0 && size == 1 && p == again && back, $"a list of {cls}: IVector {hr:x}, size {size}, the same object again {p == again}, Uno's list back {back}");
             Ccw.ComRelease(p);
             Ccw.ComRelease(again);
         }
