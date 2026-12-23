@@ -319,6 +319,7 @@ public static unsafe partial class XbfLoader
         {
             WinUi2.Mark(doc.Root, shimNamespace);
             NullValues(doc.Root);
+            MarkupShapes.Rewrite(doc.Root);
             TextValues(doc.Root);
             StandInControls(doc.Root);
             OwnPanels(doc.Root);

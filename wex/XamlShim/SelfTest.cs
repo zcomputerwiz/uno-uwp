@@ -34,6 +34,22 @@ static unsafe class SelfTest
               $"navigation to pages made in memory, and back: {frame.Content?.GetType().Name}, {string.Join(", ", told)}");
     }
 
+    /* forms of markup that Windows reads and Uno's reader does not (MarkupShapes) */
+    static void Markup()
+    {
+        var page = System.Xml.Linq.XElement.Parse("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<Grid.Resources><KeySpline x:Key='K'>0.1,0.9 0.2,1.0</KeySpline></Grid.Resources>" +
+            "<Path><Path.Data><PathGeometry><PathGeometry.Figures><PathFigureCollection><PathFigure StartPoint='1,2'><PathFigure.Segments><PathSegmentCollection>" +
+            "<LineSegment Point='3,4'/><LineSegment Point='5,6'/></PathSegmentCollection></PathFigure.Segments></PathFigure></PathFigureCollection></PathGeometry.Figures>" +
+            "</PathGeometry></Path.Data></Path></Grid>");
+        MarkupShapes.Rewrite(page);
+        var grid = (Mux.Controls.Grid)Mux.Markup.XamlReader.Load(page.ToString());
+        var spline = grid.Resources["K"] as Mux.Media.Animation.KeySpline;
+        var figure = ((grid.Children[0] as Mux.Shapes.Path)?.Data as Mux.Media.PathGeometry)?.Figures.FirstOrDefault();
+        Check(spline is { ControlPoint1: { X: > 0.09 and < 0.11, Y: > 0.89 and < 0.91 }, ControlPoint2: { X: > 0.19 and < 0.21, Y: 1 } } &&
+              figure is { StartPoint: { X: 1, Y: 2 }, Segments.Count: 2 }, $"collections and splines written as elements: {spline?.ControlPoint1}, {spline?.ControlPoint2}, {figure?.Segments.Count} segments");
+    }
+
     /* the tables of all classes are ready on a thread with 256 KB of stack: an application's main thread has 1 MB for everything */
     static void SmallStack()
     {
@@ -119,6 +135,7 @@ static unsafe class SelfTest
             Navigation();
             DoubleNames();
             SmallStack();
+            Markup();
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.SetWindowFocus(bool, bool), " +

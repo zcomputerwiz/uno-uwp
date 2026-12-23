@@ -282,7 +282,14 @@ public static unsafe partial class NativeControls
         var xamlType = XamlType(fullName);
         if (xamlType == IntPtr.Zero) { Ccw.Log($"native type {fullName}: not in the application's metadata"); return null; }
         string? baseName = null, content = null;
-        try { baseName = WindowsBase(xamlType); content = ContentMember(xamlType); }
+        try
+        {
+            baseName = WindowsBase(xamlType);
+            content = ContentMember(xamlType);
+            /* a control of the application with a Content of its own, over a class that has no content property: its metadata
+             * does not name it, but its pages have its content as plain children (the decompiler writes Content so) */
+            if (content == null && baseName is "Windows.UI.Xaml.Controls.Control" && HasMember(xamlType, "Content")) content = "Content";
+        }
         finally { Ccw.ComRelease(xamlType); }
         /* not a XAML element (a converter, an object of the resources): a plain object forwarding to the application's */
         var unoBase = baseName != null ? NativeTypes.UnoType(baseName) : typeof(NativeStandInObject);
@@ -710,6 +717,17 @@ public static unsafe partial class NativeControls
         natives.AddOrUpdate(self, new NativeRef(value));
     }
 
+    static bool HasMember(IntPtr xamlType, string name)
+    {
+        IntPtr member = IntPtr.Zero;
+        var h = HString.Create(name);
+        int hr = UI_Xaml_Markup_IXamlType_Call.GetMember(xamlType, h, &member);
+        HString.Delete(h);
+        if (hr < 0 || member == IntPtr.Zero) return false;
+        Ccw.ComRelease(member);
+        return true;
+    }
+
     /* the name of a XAML type's content property, or null */
     static string? ContentMember(IntPtr xamlType)
     {
@@ -772,7 +790,9 @@ public static unsafe partial class NativeControls
     /* the stand-in waiting for its base class's factory, when it is one of that class */
     public static object? TakePending(Type unoType)
     {
-        if (pending == null || !unoType.IsInstanceOfType(pending)) return null;
+        /* exactly its class: a page is a UserControl too, and a control that the page's constructor makes before it calls its own
+         * base (a field's initializer) must not get the page's stand-in */
+        if (pending == null || pending.GetType().BaseType != unoType) return null;
         var p = pending;
         pending = null;
         return p;
