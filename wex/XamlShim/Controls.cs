@@ -136,6 +136,26 @@ public unsafe partial class UI_Xaml_UIElement
  * asks at each pointer move over a large tree would want it carried down. */
 public unsafe partial class UI_Xaml_Media_VisualTreeHelper_Factory
 {
+    /* The application's Window is not Uno's, which Uno's method wants; a view has one window, so its popups are those of
+     * the current window's content (BXAML-78). None before there is content. */
+    int IUI_Xaml_Media_IVisualTreeHelperStatics2_Abi.GetOpenPopups(IntPtr window, IntPtr* result)
+    {
+        if (window == IntPtr.Zero) return unchecked((int)0x80070057);   /* E_INVALIDARG */
+        *result = Popups(Mux.Window.Current?.Content?.XamlRoot);
+        return 0;
+    }
+
+    int IUI_Xaml_Media_IVisualTreeHelperStatics3_Abi.GetOpenPopupsForXamlRoot(IntPtr xamlRoot, IntPtr* result)
+    {
+        if (Shim.UnoOf(xamlRoot) is not Mux.XamlRoot root) return unchecked((int)0x80070057);
+        *result = Popups(root);
+        return 0;
+    }
+
+    static IntPtr Popups(Mux.XamlRoot? root) => VectorShim.View(new AbiList<Mux.Controls.Primitives.Popup>(
+        root != null ? Mux.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).ToArray() : []),
+        ("Windows.UI.Xaml.Controls.Primitives.Popup", Iids.UI_Xaml_Controls_Primitives_IPopup));
+
     static readonly Guid elements = PInterface.Iid($"pinterface({{faa585ea-6214-4217-afda-7f46de5869b3}};rc(Windows.UI.Xaml.UIElement;{Iids.UI_Xaml_IUIElement:B}))");
 
     internal static List<Mux.UIElement> Hits(Windows.Foundation.Rect area, Mux.UIElement? subtree, bool all)

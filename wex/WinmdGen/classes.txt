@@ -93,6 +93,10 @@ Windows.UI.Xaml.Media.SolidColorBrush
 --class
 Windows.UI.Xaml.Media.AcrylicBrush
 --class
+Windows.UI.Xaml.Controls.FlyoutPresenter
+--class
+Windows.UI.Xaml.Controls.MenuFlyoutPresenter
+--class
 Windows.UI.Xaml.Controls.UserControl
 --class
 Windows.UI.Xaml.Controls.Control

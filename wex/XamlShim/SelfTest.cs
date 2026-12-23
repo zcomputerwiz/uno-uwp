@@ -47,6 +47,7 @@ static unsafe class SelfTest
             TitleBarButtons();
             RedrawTest.Run(Check);
             AcrylicBrushes();
+            VectorViews();
             BoldFace();
             NativeListTest.Run(Check);
             Overloads();
@@ -440,6 +441,38 @@ static unsafe class SelfTest
         Check(r == 0 && source == 1 && opacity == 0.25 && duration == TimeSpan.FromMilliseconds(500).Ticks && uno is { TintOpacity: 0.25 } &&
               uno.BackgroundSource.ToString() == "Backdrop",
               $"AcrylicBrush from code: source {source}, opacity {opacity}, transition {duration}, {r:x}, Uno's {uno?.BackgroundSource} {uno?.TintOpacity}");
+        /* set through the property object, read through the getter, and the other way round */
+        var property = Mux.Media.AcrylicBrush.TintTransitionDurationProperty;
+        uno!.SetValue(property, TimeSpan.FromMilliseconds(80));
+        abi.get_TintTransitionDuration(&duration);
+        abi.put_TintTransitionDuration(TimeSpan.FromMilliseconds(120).Ticks);
+        Check(duration == TimeSpan.FromMilliseconds(80).Ticks && uno.GetValue(property) is TimeSpan { TotalMilliseconds: 120 },
+              $"AcrylicBrush.TintTransitionDuration: the property and its object agree: {duration}, {uno.GetValue(property)}");
+    }
+
+    /* IVector.GetView, and VisualTreeHelper's lists of open popups: IVectorView of a runtime class */
+    static void VectorViews()
+    {
+        var panel = new Mux.Controls.StackPanel();
+        panel.Children.Add(new Mux.Controls.Border());
+        var last = new Mux.Controls.Border();
+        panel.Children.Add(last);
+        var vector = new VectorShim(new AbiList<Mux.UIElement>(panel.Children), true, "test");
+        var iid = PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};rc(Windows.UI.Xaml.UIElement;{PInterface.Sig(Iids.UI_Xaml_IUIElement)}))");
+        IntPtr p = Ccw.Get(vector, iid), view = IntPtr.Zero, item = IntPtr.Zero;
+        int got = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)p)[8])(p, &view);
+        uint size = 0, index = 9;
+        byte found = 0;
+        if (got == 0)
+        {
+            var v = *(IntPtr**)view;
+            got = ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)v[7])(view, &size) | ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)v[6])(view, 1, &item) |
+                  ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, byte*, int>)v[8])(view, item, &index, &found);
+        }
+        Check(got == 0 && size == 2 && Shim.UnoOf(item) == last && found == 1 && index == 1, $"IVector.GetView: {got:x}, {size} items, the last at {index}");
+        if (item != IntPtr.Zero) Ccw.ComRelease(item);
+        if (view != IntPtr.Zero) Ccw.ComRelease(view);
+        Ccw.ComRelease(p);
     }
 
     /* weight 700 has a file of its own: emboldening the regular face would keep its widths */

@@ -282,7 +282,7 @@ public sealed class AbiList<T>(IList<T> inner) : IAbiList
 public unsafe class VectorShim : ShimObject
 {
     const string IVector = "{913337e9-11a1-4345-a3a2-4e7f956e222d}", IIterable = "{faa585ea-6214-4217-afda-7f46de5869b3}",
-                 IObservableVector = "{5917eb53-50b4-4a0d-b309-65862b3f1dbc}";
+                 IObservableVector = "{5917eb53-50b4-4a0d-b309-65862b3f1dbc}", IVectorView = "{bbe1fa4c-b0e3-4583-baef-1f1b2e483e56}";
 
     readonly IAbiList list;
     readonly Guid? elementIid;    /* the default interface of T when T is a runtime class; null for Object */
@@ -308,6 +308,24 @@ public unsafe class VectorShim : ShimObject
         table = [(PInterface.Iid($"pinterface({IVector};{t})"), VectorVtbl, _ => true),
                  (PInterface.Iid($"pinterface({IIterable};{t})"), IterableVtbl, _ => true),
                  (PInterface.Iid($"pinterface({IObservableVector};{t})"), ObservableVtbl, _ => true), .. extra];
+    }
+
+    /* IVectorView<T> and IIterable<T> over the same list, read as it is: IVector.GetView, and methods that return a view */
+    VectorShim(IAbiList list, (string Class, Guid Iid)? element)
+    {
+        this.list = list;
+        elementIid = element?.Iid;
+        elementClass = element?.Class;
+        className = $"Windows.Foundation.Collections.IVectorView`1<{element?.Class ?? "Object"}>";
+        var t = ElementSigOf(element);
+        table = [(PInterface.Iid($"pinterface({IVectorView};{t})"), ViewVtbl, _ => true), (PInterface.Iid($"pinterface({IIterable};{t})"), IterableVtbl, _ => true)];
+    }
+
+    /* the pointer an application gets for an IVectorView of T */
+    internal static IntPtr View(IAbiList list, (string Class, Guid Iid)? element)
+    {
+        var view = new VectorShim(list, element);
+        return Ccw.Get(view, view.table[0].Item1);
     }
 
     public override string RuntimeClassName => className;
@@ -363,7 +381,12 @@ public unsafe class VectorShim : ShimObject
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int GetSize(IntPtr b, uint* size) => Run("IVector.get_Size", () => { *size = (uint)Self(b).list.Count; return 0; });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int GetView(IntPtr b, IntPtr* view) { Ccw.NotImplemented("IVector.GetView"); *view = IntPtr.Zero; return unchecked((int)0x80004001); }
+    static int GetView(IntPtr b, IntPtr* view) => Run("IVector.GetView", () =>
+    {
+        var s = Self(b);
+        *view = View(s.list, s.elementIid is { } iid && s.elementClass != null ? (s.elementClass, iid) : null);
+        return 0;
+    });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int IndexOf(IntPtr b, IntPtr item, uint* index, byte* found) => Run("IVector.IndexOf", () =>
     {
@@ -402,6 +425,21 @@ public unsafe class VectorShim : ShimObject
         for (uint i = 0; i < count; i++) s.list.Add(s.FromNative(items[i]));
         return 0;
     });
+
+    // ---- IVectorView<T>: GetAt, get_Size, IndexOf, GetMany ----
+
+    static readonly IntPtr ViewVtbl = MakeView();
+
+    static IntPtr MakeView()
+    {
+        var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(VectorShim), sizeof(IntPtr) * 10);
+        Ccw.FillInspectable(v);
+        v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)&GetAt;
+        v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&GetSize;
+        v[8] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, byte*, int>)&IndexOf;
+        v[9] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, uint*, int>)&GetMany;
+        return (IntPtr)v;
+    }
 
     // ---- IIterable<T>.First, IObservableVector<T> (VectorChanged: accepted, not raised yet) ----
 
