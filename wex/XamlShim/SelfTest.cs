@@ -461,7 +461,7 @@ static unsafe class SelfTest
     {
         static bool Solid(Mux.Media.AcrylicBrush b)
         {
-            b.GetOrCreateCompositionBrush(Microsoft.UI.Composition.Compositor.GetSharedCompositor());
+            if (b.GetValue(Mux.Media.XamlCompositionBrushBase.CompositionBrushProperty) == null) b.OnConnectedInternal();   /* as its first use does */
             return b.GetValue(Mux.Media.XamlCompositionBrushBase.CompositionBrushProperty) is Microsoft.UI.Composition.CompositionColorBrush;
         }
         var page = new Mux.Media.AcrylicBrush { BackgroundSource = Mux.Media.AcrylicBackgroundSource.Backdrop };
