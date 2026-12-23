@@ -372,7 +372,7 @@ sealed class Generator
             case "System.Exception": return new("int") { Kind = "other" };                       /* Windows.Foundation.HResult */
             case "System.Type": return new("TypeName") { Kind = "other" };                       /* Windows.UI.Xaml.Interop.TypeName */
             }
-            if (name.StartsWith("System.Numerics.")) return new(name) { Kind = "other" };        /* Windows.Foundation.Numerics */
+            if (name.StartsWith("System.Numerics.")) return new(name) { Kind = "struct" };       /* Windows.Foundation.Numerics: blittable, the same types in Uno */
             if (kind != (byte)SignatureTypeKind.ValueType) return new("IntPtr") { Kind = "object", Interface = g.AbiInterface(name) };
             if (!g.types.TryGetValue(name, out var t))
             {

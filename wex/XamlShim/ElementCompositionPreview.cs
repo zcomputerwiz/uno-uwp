@@ -87,10 +87,32 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
     }
 
     public int GetElementChildVisual(IntPtr element, IntPtr* result)
-    { *result = IntPtr.Zero; return Probe("GetElementChildVisual", Describe(element)); }
+    {
+        *result = IntPtr.Zero;
+        if (Boxing.Unbox(element) is not Microsoft.UI.Xaml.UIElement e) return Probe("GetElementChildVisual", Describe(element) + " (not an element)");
+        if (childVisuals.TryGetValue(e, out var visual)) *result = Boxing.BoxAs(visual, Iids.UI_Composition_IVisual);
+        return 0;
+    }
+
+    /* what the application set: Uno's own getter gives the container it puts the visual in */
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Composition.Visual> childVisuals = new();
 
     public int SetElementChildVisual(IntPtr element, IntPtr visual)
-        => Probe("SetElementChildVisual", $"{Describe(element)}, {Describe(visual)}");
+    {
+        if (Boxing.Unbox(element) is not Microsoft.UI.Xaml.UIElement e) return Probe("SetElementChildVisual", Describe(element) + " (not an element)");
+        Microsoft.UI.Composition.Visual? v = null;
+        if (visual != IntPtr.Zero)
+        {
+            /* a visual of another compositor (Wine's) cannot take part */
+            v = Shim.UnoOf(visual) as Microsoft.UI.Composition.Visual;
+            if (v == null) { Ccw.Log($"SetElementChildVisual({Describe(element)}, {Describe(visual)}): not a visual of this compositor"); return unchecked((int)0x80070057); }
+        }
+        Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(e, v);
+        childVisuals.Remove(e);
+        if (v != null) childVisuals.Add(e, v);
+        if (Ccw.Calls) Ccw.Log($"SetElementChildVisual({Describe(element)}, {v?.GetType().Name ?? "null"})");
+        return 0;
+    }
 
     public int GetScrollViewerManipulationPropertySet(IntPtr scrollViewer, IntPtr* result)
     { *result = IntPtr.Zero; return Probe("GetScrollViewerManipulationPropertySet", Describe(scrollViewer)); }

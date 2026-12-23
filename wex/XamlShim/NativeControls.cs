@@ -673,7 +673,38 @@ public static unsafe partial class NativeControls
         }
     }
 
-    /* XAML text as the member's type: strings and primitives here, other types through the type's CreateFromString */
+    [GeneratedRegex(@"^(?:System\.Nullable`1|Windows\.Foundation\.IReference`1)[<\[]+([A-Za-z0-9_.]+)")]
+    private static partial Regex NullableName();
+
+    /* XAML text as a value of a type that is not the application's own, by the name its metadata has for it: a string, a number, or
+     * a structure or an enumeration of the framework (Windows.UI.Xaml.Visibility); of a nullable type its value. Null for the
+     * application's types, which their own CreateFromString makes. The application's metadata refuses all of these: on Windows the
+     * framework converts them. */
+    internal static object? TextValue(string name, string text)
+    {
+        if (NullableName().Match(name) is { Success: true } nullable) name = nullable.Groups[1].Value;
+        if (name.StartsWith("System.", StringComparison.Ordinal) && name.IndexOf('.', 7) < 0) name = name[7..];
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        switch (name)
+        {
+        case "String": case "Object": return text;
+        case "Boolean": return bool.Parse(text);
+        case "Double": return double.Parse(text, c);
+        case "Single": case "Float": return float.Parse(text, c);
+        case "Int32": return int.Parse(text, c);
+        case "UInt32": return uint.Parse(text, c);
+        case "Int64": return long.Parse(text, c);
+        case "UInt64": return ulong.Parse(text, c);
+        case "Int16": return short.Parse(text, c);
+        case "UInt16": return ushort.Parse(text, c);
+        case "Byte": case "UInt8": return byte.Parse(text, c);
+        case "TimeSpan": case "Windows.Foundation.TimeSpan": return TimeSpan.Parse(text, c);
+        }
+        if (NativeTypes.UnoType(name) is not { IsValueType: true } type) return null;
+        return type.IsEnum ? Enum.Parse(type, text, ignoreCase: true) : Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(type, text);
+    }
+
+    /* XAML text as the member's type: the framework's types here, the application's through the type's CreateFromString */
     static IntPtr FromString(IntPtr member, string text)
     {
         IntPtr type, h;
@@ -683,18 +714,12 @@ public static unsafe partial class NativeControls
             UI_Xaml_Markup_IXamlType_Call.get_FullName(type, &h);
             var name = HString.Read(h);
             HString.Delete(h);
-            var c = System.Globalization.CultureInfo.InvariantCulture;
-            switch (name)
-            {
-            case "String": case "Object": return Boxing.Box(text);
-            case "Boolean": return Boxing.Box(bool.Parse(text));
-            case "Double": return Boxing.Box(double.Parse(text, c));
-            case "Int32": return Boxing.Box(int.Parse(text, c));
-            }
+            if (TextValue(name, text) is { } known) return Boxing.Box(known);
             var s = HString.Create(text);
             IntPtr result;
             int hr = UI_Xaml_Markup_IXamlType_Call.CreateFromString(type, s, &result);
             HString.Delete(s);
+            if (hr < 0) Ccw.Log($"\"{text}\" as {name}: {hr:x8}");
             Marshal.ThrowExceptionForHR(hr);
             return result;
         }

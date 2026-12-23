@@ -34,6 +34,38 @@ static unsafe class SelfTest
               $"navigation to pages made in memory, and back: {frame.Content?.GetType().Name}, {string.Join(", ", told)}");
     }
 
+    /* a compositor's objects through the ABI, as an application makes them: vectors, an easing function, an animation */
+    static unsafe void WindowCompositor()
+    {
+        var shim = Shim.For(Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor);
+        IntPtr compositor = Ccw.Get(shim, Iids.UI_Composition_ICompositor), easing = IntPtr.Zero, animation = IntPtr.Zero, frames = IntPtr.Zero, visual = IntPtr.Zero;
+        int made = UI_Composition_ICompositor_Call.CreateCubicBezierEasingFunction(compositor, new(0.1f, 0.9f), new(0.2f, 1f), &easing);
+        System.Numerics.Vector2 point = default, size = default;
+        int read = made < 0 ? made : UI_Composition_ICubicBezierEasingFunction_Call.get_ControlPoint2(easing, &point);
+        int anim = UI_Composition_ICompositor_Call.CreateVector2KeyFrameAnimation(compositor, &animation);
+        int frame = anim < 0 ? anim : UI_Composition_IVector2KeyFrameAnimation_Call.InsertKeyFrame(animation, 1f, new(3f, 4f));
+        int sprite = UI_Composition_ICompositor_Call.CreateSpriteVisual(compositor, &visual);
+        int sized = -1;
+        if (sprite >= 0 && Ccw.QueryInterface(visual, Iids.UI_Composition_IVisual, out var v) >= 0)
+        {
+            UI_Composition_IVisual_Call.put_Size(v, new(5f, 6f));
+            sized = UI_Composition_IVisual_Call.get_Size(v, &size);
+        }
+        Check(made == 0 && read == 0 && point == new System.Numerics.Vector2(0.2f, 1f) && anim == 0 && frame == 0 && sized == 0 && size == new System.Numerics.Vector2(5f, 6f),
+              $"a compositor's objects: easing {made:x8} {read:x8} {point}, key frame {anim:x8} {frame:x8}, size {sized:x8} {size}");
+    }
+
+    /* text of a page as values of the framework's types, by the names an application's metadata has for them */
+    static void TextValues()
+    {
+        object?[] got = [NativeControls.TextValue("Int32", "3"), NativeControls.TextValue("System.UInt32", "4"), NativeControls.TextValue("System.Nullable`1<System.Int32>", "5"),
+                         NativeControls.TextValue("Windows.Foundation.IReference`1<Double>", "1.5"), NativeControls.TextValue("Windows.UI.Xaml.Visibility", "Collapsed"),
+                         NativeControls.TextValue("Windows.UI.Xaml.Media.Stretch", "UniformToFill"), NativeControls.TextValue("Windows.Foundation.Point", "0.8,0.3"),
+                         NativeControls.TextValue("Contoso.Kind", "Large")];
+        object?[] want = [3, 4u, 5, 1.5, Mux.Visibility.Collapsed, Mux.Media.Stretch.UniformToFill, new Windows.Foundation.Point(0.8, 0.3), null];
+        Check(got.SequenceEqual(want), $"text as the framework's values: {string.Join(", ", got.Select(g => $"{g?.GetType().Name} {g}"))}");
+    }
+
     /* theme dictionaries in files of their own keep the names they are referred to by */
     static void ThemeFiles()
     {
@@ -150,6 +182,8 @@ static unsafe class SelfTest
             SmallStack();
             Markup();
             ThemeFiles();
+            TextValues();
+            WindowCompositor();
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.SetWindowFocus(bool, bool), " +

@@ -237,7 +237,12 @@ public static unsafe class Ccw
     public static void NotImplemented(string what) => Log("not implemented: " + what);
     public static int Fail(string what, Exception e)
     {
-        if (e is NotImplementedException) return unchecked((int)0x80004001);   /* already logged as not implemented */
+        /* Uno's own, or Reflect's (which has logged the member already): the caller's name and where it was thrown */
+        if (e is NotImplementedException)
+        {
+            Log($"not implemented, passed on by {what}: {e.StackTrace?.Split('\n').FirstOrDefault()?.Trim()}");
+            return unchecked((int)0x80004001);
+        }
         Log($"exception in {what}: {e}");
         /* a member called by reflection: the application gets its exception's own result (E_INVALIDARG for an
          * ArgumentException), not COR_E_TARGETINVOCATION. The .NET results are passed as they are: an
