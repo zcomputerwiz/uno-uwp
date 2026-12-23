@@ -94,6 +94,7 @@ public abstract class ShimFactory : ShimObject
         /* an application control's stand-in being constructed is the object its base class composes over (the base
          * may have no public constructor, as Control has not) */
         if (NativeControls.TakePending(type) is { } pending) return pending;
+        if (type == typeof(Microsoft.UI.Xaml.StateTriggerBase)) return new CodeStateTrigger();   /* derived from in code */
         return !type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : null;
     }
 }

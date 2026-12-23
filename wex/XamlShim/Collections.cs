@@ -277,6 +277,12 @@ public sealed class AbiList<T>(IList<T> inner) : IAbiList
     public void Clear() => inner.Clear();
 }
 
+/* a runtime class with members of its own that is a vector too: its list interfaces are those of the vector it holds */
+public interface IVectorOwner
+{
+    VectorShim Vector { get; }
+}
+
 /* IVector<T>, IIterable<T>, IObservableVector<T> over a Uno list; T is a runtime class (its items are shims, passed
  * as its default interface: UIElement, SetterBase) or Object (boxed values too) */
 public unsafe class VectorShim : ShimObject
@@ -343,7 +349,7 @@ public unsafe class VectorShim : ShimObject
 
     object? FromNative(IntPtr p) => elementIid != null ? Shim.UnoOf(p) : Boxing.UnboxObject(p);
 
-    static VectorShim Self(IntPtr block) => (VectorShim)Ccw.Target(block);
+    static VectorShim Self(IntPtr block) => Ccw.Target(block) is IVectorOwner owner ? owner.Vector : (VectorShim)Ccw.Target(block);
 
     static int Run(string what, Func<int> body)
     {
