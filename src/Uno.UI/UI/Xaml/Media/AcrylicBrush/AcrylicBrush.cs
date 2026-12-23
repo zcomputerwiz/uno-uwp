@@ -167,7 +167,8 @@ namespace Microsoft.UI.Xaml.Media
 			public const string NoiseOpacity = "NoiseOpacity";
 		}
 
-		// The brushes that were connected, for a change of the window's activation.
+		// Every live brush that was ever used, for a change of the window's activation. Uno never disconnects a brush
+		// (nothing calls OnDisconnectedInternal), so one leaves this table only when it is collected.
 		private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<AcrylicBrush, object?> _connectedBrushes = new();
 		private static bool _isWindowInactive;
 
