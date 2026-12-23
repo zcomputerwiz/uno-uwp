@@ -463,13 +463,16 @@ static unsafe class SelfTest
         int got = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)p)[8])(p, &view);
         uint size = 0, index = 9;
         byte found = 0;
+        int behind = 0;
         if (got == 0)
         {
             var v = *(IntPtr**)view;
             got = ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)v[7])(view, &size) | ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)v[6])(view, 1, &item) |
                   ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, byte*, int>)v[8])(view, item, &index, &found);
+            IntPtr none = IntPtr.Zero;
+            behind = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)v[6])(view, 2, &none);
         }
-        Check(got == 0 && size == 2 && Shim.UnoOf(item) == last && found == 1 && index == 1, $"IVector.GetView: {got:x}, {size} items, the last at {index}");
+        Check(got == 0 && size == 2 && Shim.UnoOf(item) == last && found == 1 && index == 1 && behind == unchecked((int)0x8000000B), $"IVector.GetView: {got:x}, {size} items, the last at {index}, behind the end {behind:x}");
         if (item != IntPtr.Zero) Ccw.ComRelease(item);
         if (view != IntPtr.Zero) Ccw.ComRelease(view);
         Ccw.ComRelease(p);
