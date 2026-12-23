@@ -1,3 +1,5 @@
 bin/
 obj/
 XamlShim/Abi.g.cs
+# XbfKit's own source, not generated here
+!XbfKit/Schema/*.g.cs
