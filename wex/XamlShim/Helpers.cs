@@ -35,3 +35,13 @@ public unsafe partial class UI_Xaml_SizeHelper_Factory
         return 0;
     }
 }
+
+public unsafe partial class UI_Xaml_DurationHelper_Factory
+{
+    /* DurationType.TimeSpan is 1 */
+    int IUI_Xaml_IDurationHelperStatics_Abi.FromTimeSpan(long timeSpan, UI_Xaml_Duration* result)
+    {
+        *result = new UI_Xaml_Duration { TimeSpan = timeSpan, Type = 1 };
+        return 0;
+    }
+}

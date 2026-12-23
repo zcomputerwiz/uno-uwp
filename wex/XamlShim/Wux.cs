@@ -331,6 +331,7 @@ public unsafe partial class UI_Xaml_Application_Factory
             Ccw.Log($"CoreApplication.Suspending {suspendIid} {hs:x8}, Resuming {resumeIid} {hres:x8}");
             Ccw.ComRelease(s);
             Ccw.ComRelease(r);
+            UI_Xaml_Application.WatchBackground(core);
 
             var source = Ccw.GetDefault(new FrameworkViewSource(RunHost));
             hr = ApplicationModel_Core_ICoreApplication_Call.Run(core, source);   /* ends the process when the view ends */
@@ -355,7 +356,7 @@ public unsafe partial class UI_Xaml_Application_Factory
          * exists (after OnLaunched, or instead of it in a process started for an app service), failed when it does not;
          * the thread that raised one waits for it, and the app service task with it */
         try { LaunchApplication(callback); }
-        finally { BackgroundActivation.LaunchEnded(); }
+        finally { BackgroundActivation.LaunchEnded(); UI_Xaml_Application.Launched(); }
     }
 
     static void LaunchApplication(IntPtr callback)

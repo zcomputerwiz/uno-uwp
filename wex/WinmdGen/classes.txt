@@ -403,6 +403,12 @@ Microsoft.UI.Xaml.Controls.Primitives.CommandBarFlyoutCommandBar
 --class
 Windows.UI.Xaml.ThicknessHelper
 --class
+Windows.UI.Xaml.DurationHelper
+--class
+Windows.UI.Xaml.CornerRadiusHelper
+--class
+Windows.UI.Xaml.GridLengthHelper
+--class
 Windows.UI.Xaml.Media.XamlCompositionBrushBase
 --class
 Windows.UI.Xaml.Media.ImageSource
