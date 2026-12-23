@@ -49,6 +49,11 @@ static unsafe class SelfTest
             AcrylicBrushes();
             AcrylicFallback();
             VectorViews();
+            ComposedInner();
+            CollectionObject();
+            UnhandledExceptionEvent();
+            StructValues();
+            FrameworkLists();
             BoldFace();
             NativeListTest.Run(Check);
             Overloads();
@@ -501,6 +506,88 @@ static unsafe class SelfTest
         if (item != IntPtr.Zero) Ccw.ComRelease(item);
         if (view != IntPtr.Zero) Ccw.ComRelease(view);
         Ccw.ComRelease(p);
+    }
+
+    /* a composable class made without an outer object: the inner one is there, the object itself, with its own reference
+     * (Windows 10; C#/WinRT releases it always) */
+    static void ComposedInner()
+    {
+        var shim = new UI_Xaml_PropertyMetadata();
+        shim.Set(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        IntPtr inner = IntPtr.Zero, result = IntPtr.Zero;
+        int hr = Shim.Compose(shim, IntPtr.Zero, &inner, &result);
+        var unknown = new Guid("00000000-0000-0000-c000-000000000046");
+        Ccw.QueryInterface(inner, unknown, out var a);
+        Ccw.QueryInterface(result, unknown, out var b);
+        bool same = a != IntPtr.Zero && a == b;
+        Ccw.ComRelease(a);
+        Ccw.ComRelease(b);
+        /* as C#/WinRT does; it throws for a null pointer. The count says nothing on x64 (Ccw.cs) */
+        System.Runtime.InteropServices.Marshal.Release(inner);
+        System.Runtime.InteropServices.Marshal.Release(result);
+        Check(hr == 0 && same, $"composing without an outer object: {hr:x}, inner {inner != IntPtr.Zero}, same object {same}");
+    }
+
+    /* DependencyObjectCollection: a DependencyObject and a vector in one object */
+    static void CollectionObject()
+    {
+        var uno = new Mux.DependencyObjectCollection();
+        var item = new Mux.Controls.Border();
+        var shim = Shim.For(uno);
+        var iid = PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};rc(Windows.UI.Xaml.DependencyObject;{PInterface.Sig(Iids.UI_Xaml_IDependencyObject)}))");
+        IntPtr p = Ccw.Get(shim, iid), child = Ccw.Get(Shim.For(item), Iids.UI_Xaml_IDependencyObject);
+        uint size = 0;
+        int append = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)(*(IntPtr**)p)[13])(p, child);
+        int got = ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)p)[7])(p, &size);
+        int own = Ccw.QueryInterface(p, Iids.UI_Xaml_IDependencyObject, out var o);
+        Check(append == 0 && got == 0 && size == 1 && own == 0 && uno.Count == 1 && uno[0] == item, $"DependencyObjectCollection: Append {append:x}, size {size}, IDependencyObject {own:x}");
+        if (own == 0) Ccw.ComRelease(o);
+        Ccw.ComRelease(child);
+        Ccw.ComRelease(p);
+    }
+
+    /* lists of framework objects that have no class of their own: IVector of the element's class, one per list */
+    static void FrameworkLists()
+    {
+        var state = new Mux.VisualState();
+        state.StateTriggers.Add(new Mux.StateTrigger());
+        var group = new Mux.VisualStateGroup();
+        group.States.Add(state);
+        foreach (var (list, cls, element) in new[] { ((object)state.StateTriggers, "Windows.UI.Xaml.StateTriggerBase", Iids.UI_Xaml_IStateTriggerBase),
+                                                     (group.States, "Windows.UI.Xaml.VisualState", Iids.UI_Xaml_IVisualState) })
+        {
+            IntPtr p = Boxing.Box(list), again = Boxing.Box(list);
+            int hr = Ccw.QueryInterface(p, PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};rc({cls};{PInterface.Sig(element)}))"), out var vector);
+            uint size = 0;
+            if (hr == 0) { ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)vector)[7])(vector, &size); Ccw.ComRelease(vector); }
+            Check(hr == 0 && size == 1 && p == again, $"a list of {cls}: IVector {hr:x}, size {size}, the same object again {p == again}");
+            Ccw.ComRelease(p);
+            Ccw.ComRelease(again);
+        }
+    }
+
+    /* structures as property values: out as an IReference<T> of Windows' type, and back the same */
+    static void StructValues()
+    {
+        object[] values = [new Mux.Thickness(1, 2, 3, 4), new Mux.CornerRadius(5, 6, 7, 8), new Mux.GridLength(2, Mux.GridUnitType.Star), Mux.GridLength.Auto,
+                           new Mux.Duration(TimeSpan.FromMilliseconds(250)), Mux.Duration.Forever, Mux.Duration.Automatic,
+                           Windows.UI.Color.FromArgb(1, 2, 3, 4), new Windows.UI.Text.FontWeight(700)];
+        foreach (var v in values)
+        {
+            var p = Boxing.Box(v);
+            var back = StructReference.Read(p, v.GetType());
+            Ccw.ComRelease(p);
+            Check(v.Equals(back), $"a structure as a value: {v.GetType().Name} {v} comes back as {back}");
+        }
+    }
+
+    /* Application.UnhandledException reaches Uno's running application and back */
+    static void UnhandledExceptionEvent()
+    {
+        var args = (IUI_Xaml_IUnhandledExceptionEventArgs_Abi)Shim.For(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Mux.UnhandledExceptionEventArgs)));
+        int hr = 0;
+        args.get_Exception(&hr);
+        Check(typeof(Mux.Application).GetEvent("UnhandledException") != null && hr == unchecked((int)0x80004005), $"Application.UnhandledException: the event is Uno's, no exception gives {hr:x}");
     }
 
     /* weight 700 has a file of its own: emboldening the regular face would keep its widths */

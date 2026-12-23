@@ -73,7 +73,7 @@ Rules the shim adds over Uno:
   `x:ConnectionId` as mutable; the shim does not mark those yet (an application reaches them only through
   `FindName`).
 
-Third-party: XbfKit 0.4.0 (MIT, github.com/0x5bfa/XbfKit), referenced as a NuGet package; PriFormat (Apache-2.0,
+Third-party: XbfKit 0.4.0 (MIT, github.com/0x5bfa/XbfKit), its source with one change (`XbfKit/README.md`); PriFormat (Apache-2.0,
 from github.com/chausner/PriTools, `PriFormat/README.md`), copied unchanged; `XamlShim/Themes/UwpGeneric.xaml`, the
 UWP system styles from microsoft-ui-xaml's `generic.xaml` (MIT, `Themes/WinUI-LICENSE.txt`; adapted, see its header);
 Selawik 1.01 (OFL-1.1, `XamlShim/Assets/Fonts/Selawik-OFL.txt`), the open metric-compatible stand-in for Segoe UI.

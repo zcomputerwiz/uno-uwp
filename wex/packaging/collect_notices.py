@@ -73,6 +73,8 @@ EXTRA = [('Selawik 1.01 (https://github.com/microsoft/Selawik), fonts in Assets/
          ('Uno.icu-win 77.4.1 (https://github.com/unoplatform/uno.icu)', 'uno.icu-LICENSE.md'),
          ('ICU 77 (International Components for Unicode, in icuuc77.dll and icudt77.dll)', 'ICU-77-LICENSE.txt'),
          ('Uno.Diagnostics.Eventing 2.0.1 (https://github.com/unoplatform/Uno.Diagnostics.Eventing)', 'Uno.Diagnostics.Eventing-License.md'),
+         ('XbfKit 0.4.0 (https://github.com/0x5bfa/XbfKit, commit fcfdf4bffbc45fa4957a02c9739d6781a8537c30), changed by WineExplorer '
+          '(XbfKit/README.md), MIT License', '../../XbfKit/LICENSE.txt'),
          ('Windows UI Library 2 interface definitions (https://github.com/microsoft/microsoft-ui-xaml, branch winui2/main, '
           'commit ac1341314cc895c23cee47e941ca6ad387ef9907): XamlShim\'s WinUI 2 interfaces are generated from them',
           'microsoft-ui-xaml-LICENSE.txt'),

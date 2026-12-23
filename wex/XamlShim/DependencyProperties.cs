@@ -265,6 +265,7 @@ static unsafe class Values
         if (p == IntPtr.Zero) return null;
         if (Ccw.Unwrap(p) is UnsetValueObject) return Mux.DependencyProperty.UnsetValue;
         if (Shim.UnoOf(p) is { } uno) return uno;
+        if (StructReference.Read(p, target) is { } structure) return structure;
         object? value;
         if (Ccw.QueryInterface(p, Iids.Foundation_IPropertyValue, out var pv) >= 0)
         {

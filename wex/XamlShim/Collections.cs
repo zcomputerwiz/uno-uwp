@@ -108,6 +108,9 @@ public static unsafe class Boxing
             Ccw.ComAddRef(native);
             return native;
         }
+        /* a list of framework objects without a runtime class of its own (VisualState.StateTriggers, VisualStateGroup.States):
+         * IVector of their class over it, before a shim of its base class (DependencyObject) without a list interface */
+        if (value != null && value.GetType().IsGenericType && FrameworkList(value) is { } frameworkList) return Ccw.Get(frameworkList);
         /* framework objects (elements, event arguments, ...) through their shims */
         if (value != null && value is not string && !value.GetType().IsPrimitive && Shim.TryFor(value) is { } shim)
             return Ccw.Get(shim);
@@ -138,8 +141,34 @@ public static unsafe class Boxing
         /* a list of objects (RadioButtons.Items, an ObservableCollection<object>): IVector<Object> over it, one per list */
         case IList<object> list:
             return Ccw.Get(objectLists.GetValue(list, l => new VectorShim(new AbiList<object>((IList<object>)l), false, "Windows.Foundation.Collections.IVector`1<Object>")));
-        default: throw new NotSupportedException("cannot box " + value.GetType().FullName);
+        default: return StructReference.Box(value) is var r && r != IntPtr.Zero ? r : throw new NotSupportedException("cannot box " + value.GetType().FullName);
         }
+    }
+
+    static readonly ConditionalWeakTable<object, VectorShim> frameworkLists = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (Type List, string Class, Guid Iid)?> frameworkListTypes = new();
+
+    /* the vector over a value that is an IList<T> of a Uno framework class with a generated default interface, else null */
+    static VectorShim? FrameworkList(object value)
+    {
+        var known = frameworkListTypes.GetOrAdd(value.GetType(), t =>
+        {
+            const string uno = "Microsoft.UI.Xaml.";
+            foreach (var i in t.GetInterfaces())
+            {
+                if (!i.IsGenericType || i.GetGenericTypeDefinition() != typeof(IList<>)) continue;
+                var element = i.GetGenericArguments()[0];
+                if (element.FullName is not { } name || !name.StartsWith(uno, StringComparison.Ordinal)) continue;
+                /* Microsoft.UI.Xaml.Media.Animation.Timeline: Iids.UI_Xaml_Media_Animation_ITimeline */
+                int dot = name.LastIndexOf('.');
+                var field = typeof(Iids).GetField("UI_Xaml_" + (name[uno.Length..(dot + 1)] + "I" + name[(dot + 1)..]).Replace('.', '_'));
+                if (field?.GetValue(null) is Guid iid) return (typeof(AbiList<>).MakeGenericType(element), "Windows.UI.Xaml." + name[uno.Length..], iid);
+            }
+            return null;
+        });
+        if (known is not { } k) return null;
+        return frameworkLists.GetValue(value, v => new VectorShim((IAbiList)Activator.CreateInstance(k.List, v)!, (k.Class, k.Iid),
+                                                                  $"Windows.Foundation.Collections.IVector`1<{k.Class}>"));
     }
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> referenceIids = new();
@@ -278,9 +307,11 @@ public sealed class AbiList<T>(IList<T> inner) : IAbiList
 }
 
 /* a runtime class with members of its own that is a vector too: its list interfaces are those of the vector it holds */
-public interface IVectorOwner
+public unsafe interface IVectorOwner
 {
     VectorShim Vector { get; }
+    int AddVectorChanged(IntPtr handler, long* token);
+    int RemoveVectorChanged(long token);
 }
 
 /* IVector<T>, IIterable<T>, IObservableVector<T> over a Uno list; T is a runtime class (its items are shims, passed
@@ -486,9 +517,16 @@ public unsafe class VectorShim : ShimObject
         return 0;
     });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int AddVectorChanged(IntPtr b, IntPtr handler, long* token) { Ccw.NotImplemented("IObservableVector.add_VectorChanged (accepted, not raised)"); *token = Shim.Token(); return 0; }
+    static int AddVectorChanged(IntPtr b, IntPtr handler, long* token) => Run("IObservableVector.add_VectorChanged", () =>
+    {
+        if (Ccw.Target(b) is IVectorOwner owner) return owner.AddVectorChanged(handler, token);
+        Ccw.NotImplemented("IObservableVector.add_VectorChanged (accepted, not raised)");
+        *token = Shim.Token();
+        return 0;
+    });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int RemoveVectorChanged(IntPtr b, long token) => 0;
+    static int RemoveVectorChanged(IntPtr b, long token) =>
+        Run("IObservableVector.remove_VectorChanged", () => Ccw.Target(b) is IVectorOwner owner ? owner.RemoveVectorChanged(token) : 0);
 }
 
 /* IIterator<T> over a VectorShim (T is Object, or the runtime class the vector holds): the list is read as it is, by index */
