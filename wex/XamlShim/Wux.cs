@@ -137,6 +137,13 @@ static class Shim
          * experiment holds one reference on every outer object for good; lifetime tracking comes later */
         if (outer != IntPtr.Zero) { Ccw.ComAddRef(outer); lock (Kept) Kept.Add(outer); }
         *result = outer == IntPtr.Zero ? Ccw.GetDefault(shim) : instance;
+        /* without an outer object too there is an inner one, the object itself: C#/WinRT's constructors release it whether
+         * the class is derived from or not, and Marshal.Release throws for a null pointer (BXAML-84) */
+        if (outer == IntPtr.Zero && inner != null && *inner == IntPtr.Zero && *result != IntPtr.Zero)
+        {
+            Ccw.ComAddRef(*result);
+            *inner = *result;
+        }
         if (outer == IntPtr.Zero && instance != IntPtr.Zero) Ccw.ComRelease(instance);
         return 0;
     }
