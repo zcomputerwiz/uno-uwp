@@ -61,6 +61,25 @@ static unsafe class SelfTest
         if (effect >= 0 && Ccw.QueryInterface(v, Iids.UI_Composition_ISpriteVisual, out var sprite) >= 0 && Ccw.QueryInterface(brush, Iids.UI_Composition_ICompositionBrush, out var any) >= 0)
             effect = UI_Composition_ISpriteVisual_Call.put_Brush(sprite, any);
         Check(effect == 0 && visual.Brush != null, $"an effect's brush on a visual: {effect:x8}, {visual.Brush?.GetType().Name}");
+        /* an implicit animation, through IMap<String, ICompositionAnimationBase>, and the collection back from its visual */
+        IntPtr implicitly = IntPtr.Zero, back = IntPtr.Zero, found = IntPtr.Zero;
+        IntPtr map = IntPtr.Zero;
+        byte replaced = 1; uint size = 0;
+        int insert = UI_Composition_ICompositor2_Call.CreateImplicitAnimationCollection(compositor, &implicitly), lookup = -1;
+        if (insert >= 0) insert = Ccw.QueryInterface(implicitly, UI_Composition_ImplicitAnimationCollection.MapIid, out map);
+        if (insert >= 0)
+        {
+            insert = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, byte*, int>)(*(IntPtr**)map)[10])(map, name, a, &replaced);
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)map)[7])(map, &size);
+            lookup = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)(*(IntPtr**)map)[6])(map, name, &found);
+        }
+        int none = UI_Composition_ICompositionObject2_Call.get_ImplicitAnimations(v, &back);
+        bool empty = back == IntPtr.Zero;
+        int set = UI_Composition_ICompositionObject2_Call.put_ImplicitAnimations(v, implicitly);
+        if (set >= 0) set = UI_Composition_ICompositionObject2_Call.get_ImplicitAnimations(v, &back);
+        Check(insert == 0 && replaced == 0 && size == 1 && lookup == 0 && ReferenceEquals(Shim.UnoOf(found), animation) && none == 0 && empty && set == 0 &&
+              Shim.UnoOf(back) != null && ReferenceEquals(Shim.UnoOf(back), Shim.UnoOf(implicitly)),
+              $"implicit animations: insert {insert:x8} {replaced} {size}, lookup {lookup:x8}, none {none:x8} {empty}, set {set:x8}");
         Check(made == 0 && kept == 0 && blur == 7 && grouped == 0 && target == 0 && add == 0 && count == 1 && started == 0,
               $"composition of our own: shadow {made:x8} {kept:x8} {blur}, group {grouped:x8} {target:x8} {add:x8} {count}, started {started:x8}");
     }

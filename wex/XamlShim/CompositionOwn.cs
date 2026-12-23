@@ -6,9 +6,11 @@
 //   DropShadow             keeps its values and is not drawn; an animation of it is accepted and does nothing
 //   CompositionEffectFactory and CompositionEffectBrush   the brush is a transparent one that keeps its source parameters: the effect
 //                          is not drawn (the application's description of it is not read)
+//   ImplicitAnimationCollection   kept with its object; the animations do not start by themselves
 //   CompositionAnimationGroup, CompositionAnimation.Target and StartAnimationGroup   real: the group's animations are started on the
 //                          object, each on the property its Target names
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Muc = Microsoft.UI.Composition;
 
 namespace XamlShim.Abi;
@@ -175,4 +177,96 @@ public unsafe partial class UI_Composition_CompositionObject
         catch (Exception e) { Ccw.Log($"StartAnimation: {UnoObject?.GetType().Name}.{name}: {e.Message.Split('\n')[0]}"); }
         return 0;
     }
+}
+
+public sealed class OwnImplicitAnimations(Muc.Compositor compositor) : OwnCompositionObject(compositor)
+{
+    internal readonly Dictionary<string, object> Animations = new();
+}
+
+public unsafe partial class UI_Composition_Compositor
+{
+    int IUI_Composition_ICompositor2_Abi.CreateImplicitAnimationCollection(IntPtr* result)
+    {
+        Ccw.Log("ImplicitAnimationCollection: kept, not run");
+        return Give<UI_Composition_ImplicitAnimationCollection>(new OwnImplicitAnimations((Muc.Compositor)UnoObject!), Iids.UI_Composition_IImplicitAnimationCollection, result);
+    }
+}
+
+public unsafe partial class UI_Composition_CompositionObject
+{
+    static readonly ConditionalWeakTable<object, OwnImplicitAnimations> implicitAnimations = new();
+
+    int IUI_Composition_ICompositionObject2_Abi.get_ImplicitAnimations(IntPtr* result)
+    {
+        *result = implicitAnimations.TryGetValue(UnoObject!, out var v) ? Boxing.BoxAs(v, Iids.UI_Composition_IImplicitAnimationCollection) : IntPtr.Zero;
+        return 0;
+    }
+
+    int IUI_Composition_ICompositionObject2_Abi.put_ImplicitAnimations(IntPtr value)
+    {
+        if (Shim.UnoOf(value) is OwnImplicitAnimations v) implicitAnimations.AddOrUpdate(UnoObject!, v);
+        else implicitAnimations.Remove(UnoObject!);
+        return 0;
+    }
+}
+
+/* IMap<String, ICompositionAnimationBase> */
+public unsafe partial class UI_Composition_ImplicitAnimationCollection
+{
+    static readonly IntPtr mapVtbl = MakeMap();
+    internal static readonly Guid MapIid = PInterface.Iid($"pinterface({{3c2925fe-8519-45c1-aa79-197b6718c1c1}};string;{Iids.UI_Composition_ICompositionAnimationBase:B})");
+    static readonly (Guid, IntPtr, Func<object, bool>)[] table = [(MapIid, mapVtbl, _ => true)];
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
+
+    static Dictionary<string, object> Map(IntPtr block) => ((OwnImplicitAnimations)((ShimObject)Ccw.Target(block)).UnoObject!).Animations;
+
+    static int Run(string what, Func<int> body)
+    {
+        if (Ccw.Calls) Ccw.Log("call ImplicitAnimationCollection " + what);
+        try { return body(); }
+        catch (Exception e) { return Ccw.Fail(what, e); }
+    }
+
+    static IntPtr MakeMap()
+    {
+        var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(UI_Composition_ImplicitAnimationCollection), sizeof(IntPtr) * 13);
+        Ccw.FillInspectable(v);
+        v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)&Lookup;
+        v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&GetSize;
+        v[8] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, byte*, int>)&HasKey;
+        v[9] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetView;
+        v[10] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, byte*, int>)&Insert;
+        v[11] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)&Remove;
+        v[12] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int>)&Clear;
+        return (IntPtr)v;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int Lookup(IntPtr b, IntPtr key, IntPtr* value) => Run("Lookup", () =>
+    {
+        *value = IntPtr.Zero;
+        if (!Map(b).TryGetValue(HString.Read(key), out var v)) return unchecked((int)0x8000000B);   /* E_BOUNDS */
+        *value = Boxing.BoxAs(v, Iids.UI_Composition_ICompositionAnimationBase);
+        return 0;
+    });
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int GetSize(IntPtr b, uint* size) => Run("get_Size", () => { *size = (uint)Map(b).Count; return 0; });
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int HasKey(IntPtr b, IntPtr key, byte* found) => Run("HasKey", () => { *found = (byte)(Map(b).ContainsKey(HString.Read(key)) ? 1 : 0); return 0; });
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int GetView(IntPtr b, IntPtr* view) { Ccw.NotImplemented("ImplicitAnimationCollection.GetView"); *view = IntPtr.Zero; return unchecked((int)0x80004001); }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int Insert(IntPtr b, IntPtr key, IntPtr value, byte* replaced) => Run("Insert", () =>
+    {
+        if (Shim.UnoOf(value) is not { } animation) return unchecked((int)0x80070057);
+        var name = HString.Read(key);
+        *replaced = (byte)(Map(b).ContainsKey(name) ? 1 : 0);
+        Map(b)[name] = animation;
+        return 0;
+    });
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int Remove(IntPtr b, IntPtr key) => Run("Remove", () => Map(b).Remove(HString.Read(key)) ? 0 : unchecked((int)0x8000000B));
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int Clear(IntPtr b) => Run("Clear", () => { Map(b).Clear(); return 0; });
 }

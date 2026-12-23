@@ -1946,3 +1946,5 @@ Windows.UI.Composition.CompositionShadow
 Windows.UI.Composition.DropShadow
 --class
 Windows.UI.Composition.CompositionAnimationGroup
+--class
+Windows.UI.Composition.ImplicitAnimationCollection
