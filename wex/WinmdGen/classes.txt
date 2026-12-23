@@ -3,6 +3,8 @@ Windows.UI.Xaml.Application
 --class
 Windows.UI.Xaml.Window
 --class
+Windows.UI.Xaml.UnhandledExceptionEventArgs
+--class
 Windows.UI.Xaml.Controls.Frame
 --class
 Windows.UI.Xaml.Controls.Page

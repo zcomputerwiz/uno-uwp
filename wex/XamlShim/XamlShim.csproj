@@ -23,7 +23,7 @@ self-contained; the native proxy (xamlshim.dll) starts it with hostfxr and calls
     <NoWarn>$(NoWarn);CS1591;CS8981;NETSDK1201;PRI257;CA1815;CA2211</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="XbfKit" Version="0.4.0" />
+    <ProjectReference Include="..\XbfKit\XbfKit.csproj" />
     <ProjectReference Include="..\PriFormat\PriFormat.csproj" />
   </ItemGroup>
   <ItemGroup>

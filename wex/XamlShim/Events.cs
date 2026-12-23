@@ -22,7 +22,8 @@ public static class Events
 
     public static unsafe int Add(object shim, string name, IntPtr handler, long* token)
     {
-        var target = ((ShimObject)shim).UnoObject;
+        /* the application's Application has no Uno object of its own: its events are those of Uno's running one */
+        var target = ((ShimObject)shim).UnoObject ?? (shim is UI_Xaml_Application ? Microsoft.UI.Xaml.Application.Current : null);
         /* a statics interface (CompositionTarget.Rendering): the Uno class's static event of that name */
         var info = shim is ShimFactory factory ? ShimFactory.UnoTypeOf(factory.ClassName)?.GetEvent(name, BindingFlags.Public | BindingFlags.Static)
                                                : target?.GetType().GetEvent(name, BindingFlags.Public | BindingFlags.Instance);
@@ -77,7 +78,7 @@ public static class Events
                 if (ensureTemplate != null) ensureTemplate.Invoke(control, null);
                 else control.ApplyTemplate();
             }
-            s = sender != null && sender == owner.UnoObject ? Ccw.Get(owner) : Boxing.Box(sender);
+            s = sender != null && (sender == owner.UnoObject || owner is UI_Xaml_Application) ? Ccw.Get(owner) : Boxing.Box(sender);
             /* Uno's placeholder for "no arguments" (EventHandler<Object>: FlyoutBase.Opened and Closed) is null in WinRT */
             a = args == EventArgs.Empty ? IntPtr.Zero : Boxing.Box(args);
             if (Ccw.Calls) Ccw.Log($"raising {owner.RuntimeClassName} {(owner.UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}.{name}");
