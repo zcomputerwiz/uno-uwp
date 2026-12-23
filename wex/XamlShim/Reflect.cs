@@ -194,8 +194,26 @@ public static class Reflect
                (t.IsValueType && !t.IsPrimitive && value.GetType().IsValueType && !value.GetType().IsPrimitive);
     }
 
+    static readonly Guid uriClass = new("9e365e57-48b2-4160-956f-c7385120bbfc");   /* IUriRuntimeClass; AbsoluteUri is its first member */
+
+    static unsafe Uri? UriOf(IntPtr p)
+    {
+        if (Ccw.QueryInterface(p, uriClass, out var native) < 0) return null;
+        try
+        {
+            IntPtr h;
+            if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)native)[6])(native, &h) < 0) return null;
+            var text = HString.Read(h);
+            HString.Delete(h);
+            return new Uri(text);
+        }
+        finally { Ccw.ComRelease(native); }
+    }
+
     static object? ConvertArgument(object? value, Type parameter)
     {
+        /* a Windows.Foundation.Uri of the application */
+        if (parameter == typeof(Uri) && value is NativeObject n && UriOf(n.Pointer) is { } uri) return uri;
         var t = Nullable.GetUnderlyingType(parameter) ?? parameter;
         if (value == null || t.IsInstanceOfType(value)) return value;
         if (t.IsEnum) return Enum.ToObject(t, Convert.ToInt64(value, CultureInfo.InvariantCulture));

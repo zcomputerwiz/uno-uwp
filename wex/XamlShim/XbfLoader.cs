@@ -34,6 +34,19 @@ public static unsafe partial class XbfLoader
         var top = Decompile(xbf).Root!;
         if (Ccw.Calls) File.WriteAllText(Path.Combine(Path.GetTempPath(), "xamlshim-" + Path.GetFileNameWithoutExtension(relative) + ".xaml"), top.ToString());
 
+        /* a dictionary with code of its own (<ResourceDictionary x:Class="App.Templates">): its entries go into the application's object */
+        if (top.Name.LocalName == "ResourceDictionary" && target is ShimObject { UnoObject: Mux.ResourceDictionary into })
+        {
+            var what = Path.GetFileNameWithoutExtension(relative);
+            InlineMerged(top, AllXbf().ToList(), 0, what, removeMissing: false);
+            var loaded = BuildDictionary(top, top.Elements().Select(e => new XElement(e)).ToList(), what);
+            foreach (var kv in loaded) into[kv.Key] = kv.Value;
+            foreach (var kv in loaded.ThemeDictionaries) into.ThemeDictionaries[kv.Key] = kv.Value;
+            foreach (var m in loaded.MergedDictionaries.ToList()) { loaded.MergedDictionaries.Remove(m); into.MergedDictionaries.Add(m); }
+            Ccw.Log($"{what}: {into.Count} entries, {into.MergedDictionaries.Count} merged, into the application's dictionary");
+            return 0;
+        }
+
         /* x:Load="False": built, then held back until FindName (DeferredLoad) */
         var deferred = DeferredLoad.Collect(top);
 

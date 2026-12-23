@@ -4,6 +4,8 @@
 // Composition classes Uno does not have. The generated members read and write the properties of the object behind a shim by name
 // (Reflect), so a plain object with those properties serves them:
 //   DropShadow             keeps its values and is not drawn; an animation of it is accepted and does nothing
+//   CompositionEffectFactory and CompositionEffectBrush   the brush is a transparent one that keeps its source parameters: the effect
+//                          is not drawn (the application's description of it is not read)
 //   CompositionAnimationGroup, CompositionAnimation.Target and StartAnimationGroup   real: the group's animations are started on the
 //                          object, each on the property its Target names
 using System.Runtime.CompilerServices;
@@ -110,6 +112,67 @@ public unsafe partial class UI_Composition_CompositionObject
     {
         foreach (var (_, target) in Members(value))
             if (target.Length > 0) (UnoObject as Muc.CompositionObject)?.StopAnimation(target);
+        return 0;
+    }
+}
+
+public sealed class OwnEffectFactory(Muc.Compositor compositor) : OwnCompositionObject(compositor)
+{
+    public int LoadStatus => 0;            /* Success */
+    public int ExtendedError => 0;
+}
+
+public unsafe partial class UI_Composition_Compositor
+{
+    int EffectFactory(IntPtr effect, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        if (effect == IntPtr.Zero) return unchecked((int)0x80070057);
+        Ccw.Log("effect: accepted, not drawn");
+        return Give<UI_Composition_CompositionEffectFactory>(new OwnEffectFactory((Muc.Compositor)UnoObject!), Iids.UI_Composition_ICompositionEffectFactory, result);
+    }
+
+    int IUI_Composition_ICompositor_Abi.CreateEffectFactory(IntPtr graphicsEffect, IntPtr* result) => EffectFactory(graphicsEffect, result);
+    int IUI_Composition_ICompositor_Abi.CreateEffectFactoryWithProperties(IntPtr graphicsEffect, IntPtr animatableProperties, IntPtr* result) => EffectFactory(graphicsEffect, result);
+}
+
+public unsafe partial class UI_Composition_CompositionEffectFactory
+{
+    int IUI_Composition_ICompositionEffectFactory_Abi.CreateBrush(IntPtr* result)
+    {
+        /* a brush of Uno's, so that a visual takes it */
+        var brush = ((OwnEffectFactory)UnoObject!).Compositor.CreateColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        var shim = Ccw.Wrap(brush, () => new UI_Composition_CompositionEffectBrush { UnoObject = brush });
+        *result = Ccw.Get(shim, Iids.UI_Composition_ICompositionEffectBrush);
+        return 0;
+    }
+
+    int IUI_Composition_ICompositionEffectFactory_Abi.get_ExtendedError(int* result) { *result = 0; return 0; }
+    int IUI_Composition_ICompositionEffectFactory_Abi.get_LoadStatus(int* result) { *result = 0; return 0; }
+}
+
+public unsafe partial class UI_Composition_CompositionEffectBrush
+{
+    readonly Dictionary<string, object?> sources = new();
+
+    int IUI_Composition_ICompositionEffectBrush_Abi.GetSourceParameter(IntPtr name, IntPtr* result)
+    {
+        *result = sources.TryGetValue(HString.Read(name), out var v) && v != null ? Boxing.BoxAs(v, Iids.UI_Composition_ICompositionBrush) : IntPtr.Zero;
+        return 0;
+    }
+
+    int IUI_Composition_ICompositionEffectBrush_Abi.SetSourceParameter(IntPtr name, IntPtr source) { sources[HString.Read(name)] = Shim.UnoOf(source); return 0; }
+}
+
+public unsafe partial class UI_Composition_CompositionObject
+{
+    /* an animation of a property Uno cannot animate (an effect's "Blur.BlurAmount") is left out, and the application goes on */
+    int IUI_Composition_ICompositionObject_Abi.StartAnimation(IntPtr propertyName, IntPtr animation)
+    {
+        var name = HString.Read(propertyName);
+        if (Shim.UnoOf(animation) is not Muc.CompositionAnimation a) return unchecked((int)0x80070057);
+        try { (UnoObject as Muc.CompositionObject)?.StartAnimation(name, a); }
+        catch (Exception e) { Ccw.Log($"StartAnimation: {UnoObject?.GetType().Name}.{name}: {e.Message.Split('\n')[0]}"); }
         return 0;
     }
 }

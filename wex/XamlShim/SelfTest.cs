@@ -55,6 +55,12 @@ static unsafe class SelfTest
         var visual = c.CreateSpriteVisual();
         IntPtr v = Ccw.Get(Shim.For(visual), Iids.UI_Composition_ICompositionObject2);
         int started = Ccw.QueryInterface(group, Iids.UI_Composition_ICompositionAnimationBase, out var b) < 0 ? -1 : UI_Composition_ICompositionObject2_Call.StartAnimationGroup(v, b);
+        IntPtr plain = Ccw.Get(Shim.For(c), Iids.UI_Composition_ICompositor), factory = IntPtr.Zero, brush = IntPtr.Zero;
+        int effect = UI_Composition_ICompositor_Call.CreateEffectFactory(plain, a, &factory);
+        if (effect >= 0) effect = UI_Composition_ICompositionEffectFactory_Call.CreateBrush(factory, &brush);
+        if (effect >= 0 && Ccw.QueryInterface(v, Iids.UI_Composition_ISpriteVisual, out var sprite) >= 0 && Ccw.QueryInterface(brush, Iids.UI_Composition_ICompositionBrush, out var any) >= 0)
+            effect = UI_Composition_ISpriteVisual_Call.put_Brush(sprite, any);
+        Check(effect == 0 && visual.Brush != null, $"an effect's brush on a visual: {effect:x8}, {visual.Brush?.GetType().Name}");
         Check(made == 0 && kept == 0 && blur == 7 && grouped == 0 && target == 0 && add == 0 && count == 1 && started == 0,
               $"composition of our own: shadow {made:x8} {kept:x8} {blur}, group {grouped:x8} {target:x8} {add:x8} {count}, started {started:x8}");
     }
