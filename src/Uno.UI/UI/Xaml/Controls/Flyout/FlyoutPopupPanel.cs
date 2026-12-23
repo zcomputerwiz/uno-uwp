@@ -33,7 +33,8 @@ internal partial class FlyoutBasePopupPanel : PopupPanel
 
 	internal override FlyoutBase Flyout => _flyout;
 
-	protected override int PopupPlacementTargetMargin => 5;
+	// 4 as on Windows 10 (19045), measured with Placement Bottom
+	protected override int PopupPlacementTargetMargin => 4;
 
 	private protected override void OnPointerPressedDismissed(PointerRoutedEventArgs args)
 	{

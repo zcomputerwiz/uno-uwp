@@ -243,3 +243,5 @@ every other Uno assembly is the unchanged 7.0.65 package.
     Windows 11 (26300) (`src/Uno.UI/UI/Xaml/Media/AcrylicBrush/AcrylicBrush.cs`). XamlShim reports the activation. Not
     done: HostBackdrop still blurs the application's own content, the change has no transition, and the fallback ignores
     the brush's `Opacity`.
+18. A flyout or menu opens 4 px from its target (`src/Uno.UI/UI/Xaml/Controls/Flyout/FlyoutPopupPanel.cs`; was 5), as
+    measured on Windows 10 (19045).
