@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 WineExplorer contributors
+//
+// Composition classes Uno does not have. The generated members read and write the properties of the object behind a shim by name
+// (Reflect), so a plain object with those properties serves them:
+//   DropShadow             keeps its values and is not drawn; an animation of it is accepted and does nothing
+//   CompositionAnimationGroup, CompositionAnimation.Target and StartAnimationGroup   real: the group's animations are started on the
+//                          object, each on the property its Target names
+using System.Runtime.CompilerServices;
+using Muc = Microsoft.UI.Composition;
+
+namespace XamlShim.Abi;
+
+/* the members every composition object has */
+public abstract class OwnCompositionObject(Muc.Compositor compositor)
+{
+    public Muc.Compositor Compositor { get; } = compositor;
+    Muc.CompositionPropertySet? properties;
+    public Muc.CompositionPropertySet Properties => properties ??= Compositor.CreatePropertySet();
+    public string Comment { get; set; } = "";
+    public void StartAnimation(string propertyName, Muc.CompositionAnimation animation) { }
+    public void StopAnimation(string propertyName) { }
+}
+
+public sealed class OwnDropShadow(Muc.Compositor compositor) : OwnCompositionObject(compositor)
+{
+    /* Windows' defaults, as documented */
+    public float BlurRadius { get; set; } = 9;
+    public Windows.UI.Color Color { get; set; } = Windows.UI.Color.FromArgb(255, 0, 0, 0);
+    public Muc.CompositionBrush? Mask { get; set; }
+    public System.Numerics.Vector3 Offset { get; set; }
+    public float Opacity { get; set; } = 1;
+    public int SourcePolicy { get; set; }
+}
+
+public sealed class OwnAnimationGroup(Muc.Compositor compositor) : OwnCompositionObject(compositor)
+{
+    internal readonly List<Muc.CompositionAnimation> Animations = [];
+    public int Count => Animations.Count;
+    public void Add(Muc.CompositionAnimation value) => Animations.Add(value);
+    public void Remove(Muc.CompositionAnimation value) => Animations.Remove(value);
+    public void RemoveAll() => Animations.Clear();
+}
+
+public unsafe partial class UI_Composition_Compositor
+{
+    static int Give<T>(object uno, Guid iid, IntPtr* result) where T : ShimObject, new()
+    {
+        var shim = Ccw.Wrap(uno, () => new T { UnoObject = uno });
+        *result = Ccw.Get(shim, iid);
+        return 0;
+    }
+
+    int IUI_Composition_ICompositor2_Abi.CreateDropShadow(IntPtr* result)
+    {
+        Ccw.Log("DropShadow: kept, not drawn");
+        return Give<UI_Composition_DropShadow>(new OwnDropShadow((Muc.Compositor)UnoObject!), Iids.UI_Composition_IDropShadow, result);
+    }
+
+    int IUI_Composition_ICompositor2_Abi.CreateAnimationGroup(IntPtr* result) =>
+        Give<UI_Composition_CompositionAnimationGroup>(new OwnAnimationGroup((Muc.Compositor)UnoObject!), Iids.UI_Composition_ICompositionAnimationGroup, result);
+}
+
+public unsafe partial class UI_Composition_SpriteVisual
+{
+    object? shadow;
+
+    int IUI_Composition_ISpriteVisual2_Abi.get_Shadow(IntPtr* result)
+    {
+        *result = shadow == null ? IntPtr.Zero : Boxing.BoxAs(shadow, Iids.UI_Composition_ICompositionShadow);
+        return 0;
+    }
+
+    int IUI_Composition_ISpriteVisual2_Abi.put_Shadow(IntPtr value) { shadow = Shim.UnoOf(value); return 0; }
+}
+
+public unsafe partial class UI_Composition_CompositionAnimation
+{
+    static readonly ConditionalWeakTable<object, string> targets = new();
+    internal static string TargetOf(object animation) => targets.TryGetValue(animation, out var t) ? t : "";
+
+    int IUI_Composition_ICompositionAnimation2_Abi.get_Target(IntPtr* result) { *result = HString.Create(TargetOf(UnoObject!)); return 0; }
+    int IUI_Composition_ICompositionAnimation2_Abi.put_Target(IntPtr value) { targets.AddOrUpdate(UnoObject!, HString.Read(value)); return 0; }
+}
+
+public unsafe partial class UI_Composition_CompositionObject
+{
+    /* the animations of a group, or the one animation: with the property each of them names */
+    static List<(Muc.CompositionAnimation Animation, string Target)> Members(IntPtr value) =>
+        (Shim.UnoOf(value) switch
+        {
+            OwnAnimationGroup g => g.Animations,
+            Muc.CompositionAnimation a => [a],
+            _ => throw new ArgumentException("not an animation of this compositor"),
+        }).Select(a => (a, UI_Composition_CompositionAnimation.TargetOf(a))).ToList();
+
+    int IUI_Composition_ICompositionObject2_Abi.StartAnimationGroup(IntPtr value)
+    {
+        foreach (var (animation, target) in Members(value))
+        {
+            if (target.Length == 0) return unchecked((int)0x80070057);
+            /* a property Uno cannot animate: the others still run */
+            try { (UnoObject as Muc.CompositionObject)?.StartAnimation(target, animation); }
+            catch (Exception e) { Ccw.Log($"StartAnimationGroup: {UnoObject?.GetType().Name}.{target}: {e.Message.Split('\n')[0]}"); }
+        }
+        return 0;
+    }
+
+    int IUI_Composition_ICompositionObject2_Abi.StopAnimationGroup(IntPtr value)
+    {
+        foreach (var (_, target) in Members(value))
+            if (target.Length > 0) (UnoObject as Muc.CompositionObject)?.StopAnimation(target);
+        return 0;
+    }
+}

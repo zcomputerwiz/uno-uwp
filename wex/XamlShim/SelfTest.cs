@@ -34,6 +34,31 @@ static unsafe class SelfTest
               $"navigation to pages made in memory, and back: {frame.Content?.GetType().Name}, {string.Join(", ", told)}");
     }
 
+    /* the composition classes Uno has not: a shadow keeps its values, a group starts its animations on the object */
+    static unsafe void OwnComposition()
+    {
+        var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        IntPtr compositor = Ccw.Get(Shim.For(c), Iids.UI_Composition_ICompositor2), shadow = IntPtr.Zero, group = IntPtr.Zero;
+        float blur = 0; int count = 0;
+        int made = UI_Composition_ICompositor2_Call.CreateDropShadow(compositor, &shadow);
+        int kept = made < 0 ? made : UI_Composition_IDropShadow_Call.put_BlurRadius(shadow, 7);
+        if (kept >= 0) kept = UI_Composition_IDropShadow_Call.get_BlurRadius(shadow, &blur);
+        int grouped = UI_Composition_ICompositor2_Call.CreateAnimationGroup(compositor, &group);
+        var animation = c.CreateScalarKeyFrameAnimation();
+        animation.InsertKeyFrame(1, 0.5f);
+        animation.Duration = TimeSpan.FromMilliseconds(1);
+        IntPtr a = Ccw.Get(Shim.For(animation), Iids.UI_Composition_ICompositionAnimationBase), a2 = Ccw.Get(Shim.For(animation), Iids.UI_Composition_ICompositionAnimation2);
+        var name = HString.Create("Opacity");
+        int target = UI_Composition_ICompositionAnimation2_Call.put_Target(a2, name);
+        int add = grouped < 0 ? grouped : UI_Composition_ICompositionAnimationGroup_Call.Add(group, a);
+        if (add >= 0) add = UI_Composition_ICompositionAnimationGroup_Call.get_Count(group, &count);
+        var visual = c.CreateSpriteVisual();
+        IntPtr v = Ccw.Get(Shim.For(visual), Iids.UI_Composition_ICompositionObject2);
+        int started = Ccw.QueryInterface(group, Iids.UI_Composition_ICompositionAnimationBase, out var b) < 0 ? -1 : UI_Composition_ICompositionObject2_Call.StartAnimationGroup(v, b);
+        Check(made == 0 && kept == 0 && blur == 7 && grouped == 0 && target == 0 && add == 0 && count == 1 && started == 0,
+              $"composition of our own: shadow {made:x8} {kept:x8} {blur}, group {grouped:x8} {target:x8} {add:x8} {count}, started {started:x8}");
+    }
+
     /* a compositor's objects through the ABI, as an application makes them: vectors, an easing function, an animation */
     static unsafe void WindowCompositor()
     {
@@ -184,6 +209,7 @@ static unsafe class SelfTest
             ThemeFiles();
             TextValues();
             WindowCompositor();
+            OwnComposition();
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.SetWindowFocus(bool, bool), " +

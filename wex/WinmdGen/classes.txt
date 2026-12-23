@@ -1940,3 +1940,9 @@ Windows.UI.Composition.CompositionShape
 Windows.UI.Composition.Interactions.InteractionTracker
 --class
 Windows.UI.Composition.Interactions.VisualInteractionSource
+--class
+Windows.UI.Composition.CompositionShadow
+--class
+Windows.UI.Composition.DropShadow
+--class
+Windows.UI.Composition.CompositionAnimationGroup
