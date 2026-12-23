@@ -167,9 +167,42 @@ namespace Microsoft.UI.Xaml.Media
 			public const string NoiseOpacity = "NoiseOpacity";
 		}
 
+		// The brushes that were connected, for a change of the window's activation.
+		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AcrylicBrush, object?> _connectedBrushes = new();
+		private static bool _isWindowInactive;
+
+		// As on Windows 11 (26300), a brush over what is behind the window shows its fallback color while the window is
+		// inactive; one over the application's own content does not.
+		private bool UseFallback => AlwaysUseFallback || (_isWindowInactive && BackgroundSource == AcrylicBackgroundSource.HostBackdrop);
+
+		// Called by the host of the window, on the UI thread.
+		internal static void OnWindowActivationChanged(bool isActive)
+		{
+			if (_isWindowInactive == !isActive)
+			{
+				return;
+			}
+
+			_isWindowInactive = !isActive;
+			var brushes = new List<AcrylicBrush>();
+			foreach (var entry in _connectedBrushes)
+			{
+				if (entry.Key.BackgroundSource == AcrylicBackgroundSource.HostBackdrop)
+				{
+					brushes.Add(entry.Key);
+				}
+			}
+
+			foreach (var brush in brushes)
+			{
+				brush.UpdateAcrylicBrush();
+			}
+		}
+
 		protected override void OnConnected()
 		{
 			_isConnected = true;
+			_connectedBrushes.AddOrUpdate(this, null);
 			UpdateAcrylicBrush();
 		}
 
@@ -204,6 +237,8 @@ namespace Microsoft.UI.Xaml.Media
 				case nameof(TintOpacity):
 				case nameof(TintLuminosityOpacity):
 				case nameof(AlwaysUseFallback):
+				case nameof(BackgroundSource):
+				case nameof(FallbackColor):
 					UpdateAcrylicBrush();
 					break;
 				default:
@@ -216,7 +251,7 @@ namespace Microsoft.UI.Xaml.Media
 			if (_isConnected)
 			{
 				// TODO: Currently we are force recreating the brush even if it exists because Composition animations aren't implemented yet
-				CreateAcrylicBrush(useCrossFadeEffect: false, forceCreateAcrylicBrush: true);
+				CreateAcrylicBrush(useCrossFadeEffect: false, forceCreateAcrylicBrush: !UseFallback);
 			}
 		}
 

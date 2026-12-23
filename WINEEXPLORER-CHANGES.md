@@ -237,3 +237,7 @@ every other Uno assembly is the unchanged 7.0.65 package.
 16. A new `AcrylicBrush` has Windows' values: `TintColor` #CCFFFFFF, `TintOpacity` 1, `FallbackColor` #00FFFFFF
     (`src/Uno.UI/UI/Xaml/Media/AcrylicBrush/AcrylicBrush.cs`, `src/Uno.UI/UI/Xaml/Media/XamlCompositionBrushBase.cs`;
     were #00000000, 0.5 and #00000000). Measured on Windows 10 (19045).
+17. `AcrylicBrush.AlwaysUseFallback` works (it was read nowhere), a new `FallbackColor` or `BackgroundSource` shows, and
+    a brush with `BackgroundSource` HostBackdrop shows its fallback color while the window is inactive, as measured on
+    Windows 11 (26300) (`src/Uno.UI/UI/Xaml/Media/AcrylicBrush/AcrylicBrush.cs`). XamlShim reports the activation. Not
+    done: HostBackdrop still blurs the application's own content, and the change has no transition.
