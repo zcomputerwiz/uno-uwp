@@ -495,7 +495,7 @@ public static unsafe partial class XbfLoader
 
     /* each merged ResourceDictionary Source="ms-appx:..." below e replaced by the compiled file's dictionary (nested ones too,
      * 8 levels at most); one without a compiled file is left for Uno, or removed */
-    static void InlineMerged(XElement e, List<(string Name, XDocument Document)> files, int depth, string what, bool removeMissing)
+    internal static void InlineMerged(XElement e, List<(string Name, XDocument Document)> files, int depth, string what, bool removeMissing)
     {
         foreach (var m in e.DescendantsAndSelf().Where(d => d.Name.LocalName == "ResourceDictionary" && d.Attribute("Source") != null).ToList())
         {
@@ -508,6 +508,8 @@ public static unsafe partial class XbfLoader
                 continue;
             }
             InlineMerged(compiled, files, depth + 1, what, removeMissing);
+            /* the name is the reference's, not the file's: <ResourceDictionary x:Key="Light" Source="ms-appx:///Themes/Light.xaml"/> */
+            if (m.Attribute(X + "Key") is { } key) compiled.SetAttributeValue(X + "Key", key.Value);
             m.ReplaceWith(compiled);
         }
     }

@@ -34,6 +34,19 @@ static unsafe class SelfTest
               $"navigation to pages made in memory, and back: {frame.Content?.GetType().Name}, {string.Join(", ", told)}");
     }
 
+    /* theme dictionaries in files of their own keep the names they are referred to by */
+    static void ThemeFiles()
+    {
+        const string ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
+        System.Xml.Linq.XDocument File(string color) => System.Xml.Linq.XDocument.Parse($"<ResourceDictionary {ns}><SolidColorBrush x:Key='B' Color='{color}'/></ResourceDictionary>");
+        var e = System.Xml.Linq.XElement.Parse($"<ResourceDictionary {ns}><ResourceDictionary.ThemeDictionaries><ResourceDictionary x:Key='Light' Source='ms-appx:///Themes/Light.xaml'/>" +
+            "<ResourceDictionary x:Key='Default' Source='ms-appx:///Themes/Dark.xaml'/></ResourceDictionary.ThemeDictionaries></ResourceDictionary>");
+        XbfLoader.InlineMerged(e, [("\\Files\\Themes\\Light.xbf", File("#FF010101")), ("\\Files\\Themes\\Dark.xbf", File("#FF020202"))], 0, "self-test", removeMissing: false);
+        var d = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(e.ToString());
+        byte? Red(string theme) => d.ThemeDictionaries.TryGetValue(theme, out var t) && ((Mux.ResourceDictionary)t).TryGetValue("B", out var b) ? (b as Mux.Media.SolidColorBrush)?.Color.R : null;
+        Check(d.ThemeDictionaries.Count == 2 && Red("Light") == 1 && Red("Default") == 2, $"theme dictionaries in files of their own: {d.ThemeDictionaries.Count}, {Red("Light")}, {Red("Default")}");
+    }
+
     /* forms of markup that Windows reads and Uno's reader does not (MarkupShapes) */
     static void Markup()
     {
@@ -136,6 +149,7 @@ static unsafe class SelfTest
             DoubleNames();
             SmallStack();
             Markup();
+            ThemeFiles();
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.SetWindowFocus(bool, bool), " +
