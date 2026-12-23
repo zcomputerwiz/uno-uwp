@@ -21,7 +21,7 @@ static class Shim
     public static ShimObject? TryFor(object uno)
     {
         if (Ccw.Wrapped(uno) is { } existing) return existing;
-        var type = ShimType(uno.GetType());
+        var type = WinUi2.ShimOf(uno) ?? ShimType(uno.GetType());
         if (type == null) return null;
         return Ccw.Wrap(uno, () =>
         {
@@ -731,98 +731,10 @@ public unsafe partial class UI_Xaml_Controls_UserControl
 
 // ---- Frame and Page ----
 
-/* the arguments of a navigation (Frame.Navigate to a new page): the page, the parameter, the page's type; no Uno object */
-public unsafe partial class UI_Xaml_Navigation_NavigationEventArgs
-{
-    readonly IntPtr content, parameter;
-    readonly string pageType;
-    readonly int pageKind;
-
-    public UI_Xaml_Navigation_NavigationEventArgs() : this(IntPtr.Zero, IntPtr.Zero, "", 0) { }
-
-    internal UI_Xaml_Navigation_NavigationEventArgs(IntPtr content, IntPtr parameter, string pageType, int pageKind)
-    {
-        this.content = content;
-        this.parameter = parameter;
-        this.pageType = pageType;
-        this.pageKind = pageKind;
-        if (content != IntPtr.Zero) Ccw.ComAddRef(content);
-        if (parameter != IntPtr.Zero) Ccw.ComAddRef(parameter);
-    }
-
-    ~UI_Xaml_Navigation_NavigationEventArgs()
-    {
-        if (content != IntPtr.Zero) Ccw.ComRelease(content);
-        if (parameter != IntPtr.Zero) Ccw.ComRelease(parameter);
-    }
-
-    static IntPtr AddRefed(IntPtr p) { if (p != IntPtr.Zero) Ccw.ComAddRef(p); return p; }
-
-    int IUI_Xaml_Navigation_INavigationEventArgs_Abi.get_Content(IntPtr* result) { *result = AddRefed(content); return 0; }
-    int IUI_Xaml_Navigation_INavigationEventArgs_Abi.get_Parameter(IntPtr* result) { *result = AddRefed(parameter); return 0; }
-    int IUI_Xaml_Navigation_INavigationEventArgs_Abi.get_SourcePageType(TypeName* result)
-    {
-        result->Name = HString.Create(pageType);
-        result->Kind = pageKind;
-        return 0;
-    }
-    int IUI_Xaml_Navigation_INavigationEventArgs_Abi.get_NavigationMode(int* result) { *result = 0; return 0; }   /* New */
-    int IUI_Xaml_Navigation_INavigationEventArgs_Abi.get_Uri(IntPtr* result) { *result = IntPtr.Zero; return 0; }
-    int IUI_Xaml_Navigation_INavigationEventArgs_Abi.put_Uri(IntPtr value) => 0;
-    int IUI_Xaml_Navigation_INavigationEventArgs2_Abi.get_NavigationTransitionInfo(IntPtr* result) { *result = IntPtr.Zero; return 0; }
-}
-
-public unsafe partial class UI_Xaml_Controls_Frame
-{
-    /* Navigate(TypeName, parameter): the page comes from the application's own metadata provider */
-    int IUI_Xaml_Controls_IFrame_Abi.Navigate(TypeName type, IntPtr parameter, byte* result)
-    {
-        *result = 0;
-        Ccw.Trace($"Navigate: name {type.Name:x} kind {type.Kind}");
-        var name = HString.Read(type.Name);
-        Ccw.Log($"Navigate {name}");
-        var app = UI_Xaml_Application.Current ?? throw new InvalidOperationException("no Application");
-        var provider = Ccw.Get(app, Iids.UI_Xaml_Markup_IXamlMetadataProvider);
-        Ccw.Trace($"Navigate: provider {provider:x}");
-        if (provider == IntPtr.Zero) { Ccw.Log("the application has no IXamlMetadataProvider"); return unchecked((int)0x80004002); }
-        IntPtr xamlType, instance;
-        int hr = UI_Xaml_Markup_IXamlMetadataProvider_Call.GetXamlType(provider, type, &xamlType);
-        Ccw.ComRelease(provider);
-        Ccw.Trace($"Navigate: GetXamlType {hr:x8} {xamlType:x}");
-        if (hr < 0 || xamlType == IntPtr.Zero) { Ccw.Log($"GetXamlType {name}: {hr:x8}"); return hr < 0 ? hr : unchecked((int)0x80004005); }
-        hr = UI_Xaml_Markup_IXamlType_Call.ActivateInstance(xamlType, &instance);
-        Ccw.ComRelease(xamlType);
-        if (hr < 0) { Ccw.Log($"ActivateInstance {name}: {hr:x8}"); return hr; }
-        Shim.Kept.Add(instance);
-        var page = Shim.UnoOf(instance);
-        Ccw.Log($"Navigate {name}: {page?.GetType().Name ?? "not a shim object"}");
-        var frame = (UnoControls.ContentControl)UnoObject!;
-        if (frame.Content != null) backStackDepth++;        /* the back stack keeps the page type; navigation back is not done */
-        frame.Content = page;
-
-        /* the page's OnNavigatedTo (its IPageOverrides), after it became the frame's content, as on Windows */
-        if (Ccw.QueryInterface(instance, Iids.UI_Xaml_Controls_IPageOverrides, out var overrides) >= 0)
-        {
-            var args = new UI_Xaml_Navigation_NavigationEventArgs(instance, parameter, name, type.Kind);
-            var a = Ccw.Get(args, Iids.UI_Xaml_Navigation_INavigationEventArgs);
-            int nhr = UI_Xaml_Controls_IPageOverrides_Call.OnNavigatedTo(overrides, a);
-            Ccw.Log($"OnNavigatedTo {name}: {nhr:x8}");
-            Ccw.ComRelease(a);
-            Ccw.ComRelease(overrides);
-        }
-        *result = 1;
-        return 0;
-    }
-
-    int backStackDepth;
-
-    int IUI_Xaml_Controls_IFrame_Abi.get_BackStackDepth(int* result) { *result = backStackDepth; return 0; }
-}
-
 public unsafe partial class UI_Xaml_Controls_Page
 {
     /* the base implementations an application's override calls (Page::OnNavigatedTo(e)): they do nothing on Windows.
-     * The arguments are the shim's own NavigationEventArgs (Frame.Navigate), which Uno's Page could not take. */
+     * The stand-in of the page (Navigation.cs) calls the application's overrides. */
     int IUI_Xaml_Controls_IPageOverrides_Abi.OnNavigatedFrom(IntPtr e) => 0;
     int IUI_Xaml_Controls_IPageOverrides_Abi.OnNavigatedTo(IntPtr e) => 0;
     int IUI_Xaml_Controls_IPageOverrides_Abi.OnNavigatingFrom(IntPtr e) => 0;
@@ -831,6 +743,12 @@ public unsafe partial class UI_Xaml_Controls_Page
     int IUI_Xaml_Controls_IPage_Abi.get_Frame(IntPtr* result)
     {
         *result = IntPtr.Zero;
+        /* the frame that made the page, known before the page is in its tree (OnNavigatedTo of the first page) */
+        if (((UnoControls.Page)UnoObject!).Frame is { } own)
+        {
+            *result = Ccw.GetDefault(Shim.For(own));
+            return 0;
+        }
         for (var o = Mux.Media.VisualTreeHelper.GetParent((Mux.DependencyObject)UnoObject!); o != null; o = Mux.Media.VisualTreeHelper.GetParent(o))
         {
             if (o is UnoControls.Frame f)
@@ -846,14 +764,15 @@ public unsafe partial class UI_Xaml_Controls_Page
 public unsafe partial class UI_Xaml_Controls_Frame_Factory
 {
     int IUI_Xaml_Controls_IFrameFactory_Abi.CreateInstance(IntPtr outer, IntPtr* inner, IntPtr* result) =>
-        Shim.Compose(new UI_Xaml_Controls_Frame { UnoObject = new UnoControls.Frame() }, outer, inner, result);
+        Shim.Compose(new UI_Xaml_Controls_Frame { UnoObject = NativeControls.TakePending(typeof(UnoControls.Frame)) ?? new UnoControls.Frame() }, outer, inner, result);
 }
 
 public unsafe partial class UI_Xaml_Controls_Page_Factory
 {
     int IUI_Xaml_Controls_IPageFactory_Abi.CreateInstance(IntPtr outer, IntPtr* inner, IntPtr* result)
     {
-        var page = new UI_Xaml_Controls_Page { UnoObject = new UnoControls.Page() };
+        /* a page that Uno's Frame makes: the application's page is composed over its stand-in */
+        var page = new UI_Xaml_Controls_Page { UnoObject = NativeControls.TakePending(typeof(UnoControls.Page)) ?? new UnoControls.Page() };
         return Shim.Compose(page, outer, inner, result);
     }
 }

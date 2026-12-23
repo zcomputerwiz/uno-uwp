@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 WineExplorer contributors
-# pwsh 7: the public runtime classes of Windows.UI.Xaml (Windows SDK metadata) that Uno has and the shim does not offer
+# pwsh 7: the public runtime classes of Windows.UI.Xaml (Windows SDK metadata) that Uno has and the shim does not offer;
+# with -Prefix Microsoft.UI.Xaml. and -WinMd winui2\build\merged\Microsoft.UI.Xaml.winmd those of WinUI 2
 param([Parameter(Mandatory)][string]$UnoDll,
-      [string]$WinMd = 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd', [Parameter(Mandatory)][string]$Out)
+      [string]$WinMd = 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd', [Parameter(Mandatory)][string]$Out,
+      [string]$Prefix = 'Windows.UI.Xaml.')
 function Read-Types([string]$File, [string]$Prefix) {
     $pe = [Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($File))
     $r = [Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
@@ -21,12 +23,12 @@ function Read-Types([string]$File, [string]$Prefix) {
     }
     $pe.Dispose()
 }
-$win = Read-Types $WinMd 'Windows.UI.Xaml.' | Where-Object { $_.Public -and -not $_.Interface -and $_.Base -notin 'System.Enum', 'System.ValueType', 'System.MulticastDelegate', 'System.Attribute' }
+$win = Read-Types $WinMd $Prefix | Where-Object { $_.Public -and -not $_.Interface -and $_.Base -notin 'System.Enum', 'System.ValueType', 'System.MulticastDelegate', 'System.Attribute' }
 $uno = @{}; Read-Types $UnoDll 'Microsoft.UI.Xaml.' | Where-Object Public | ForEach-Object { $uno[$_.Name] = $_ }
-$have = Get-Content "$PSScriptRoot\classes.txt" | Where-Object { $_ -like 'Windows.UI.Xaml.*' }
+$have = Get-Content "$PSScriptRoot\classes.txt" | Where-Object { $_ -like "$Prefix*" }
 $rows = foreach ($c in $win) {
     if ($c.Name -in $have) { continue }
-    $u = $uno['Microsoft' + $c.Name.Substring(7)]
+    $u = $uno['Microsoft.UI.Xaml.' + $c.Name.Substring($Prefix.Length)]
     $made = [bool]($c.Attrs -match 'ActivatableAttribute|StaticAttribute|ComposableAttribute')
     "$(if (-not $u) { 'not-in-uno' } elseif ($u.Attrs -contains 'NotImplementedAttribute') { 'uno-stub' } else { 'uno-has' })`t$(if ($made) { 'made-by-app' } else { 'given-only' })`t$($c.Name)"
 }

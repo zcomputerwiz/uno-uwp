@@ -16,6 +16,65 @@ static unsafe class SelfTest
     static readonly List<string> lines = new();
     static int failures;
 
+    /* Uno's Frame with pages whose types exist only in memory, as the stand-ins of an application's pages do */
+    static void Navigation()
+    {
+        PageNavigation.Start();
+        var first = NativeControls.TestPage("WexTest.FirstPage");
+        var second = NativeControls.TestPage("WexTest.SecondPage");
+        var frame = new Mux.Controls.Frame();
+        var told = new List<string>();
+        frame.Navigated += (_, e) => told.Add($"{e.NavigationMode} {e.SourcePageType?.Name} {e.Parameter}");
+        var one = frame.Navigate(first, "a");
+        var two = frame.Navigate(second, "b", new Mux.Media.Animation.EntranceNavigationTransitionInfo());
+        var back = frame.CanGoBack;
+        frame.GoBack();
+        Check(one && two && back && frame.Content?.GetType() == first && frame.CurrentSourcePageType == first && frame.BackStackDepth == 0 && frame.CanGoForward &&
+              told.SequenceEqual(["New FirstPage a", "New SecondPage b", "Back FirstPage a"]),
+              $"navigation to pages made in memory, and back: {frame.Content?.GetType().Name}, {string.Join(", ", told)}");
+    }
+
+    /* the tables of all classes are ready on a thread with 256 KB of stack: an application's main thread has 1 MB for everything */
+    static void SmallStack()
+    {
+        Exception? failure = null;
+        int classes = 0, interfaces = 0;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                foreach (var name in FactoryTable.Create.Keys)
+                {
+                    classes++;
+                    interfaces += (ClassTable.Interfaces(name)?.Length ?? 0) + (ClassTable.Factory(name)?.Length ?? 0);
+                }
+            }
+            catch (Exception e) { failure = e; }
+        }, 256 * 1024);
+        thread.Start();
+        thread.Join();
+        Check(failure == null && classes > 800 && interfaces > classes, $"the tables of {classes} classes on a small stack: {interfaces} interfaces{(failure == null ? "" : ", " + failure.Message)}");
+    }
+
+    /* the classes Windows and WinUI 2 both have: Windows' unless the page, or the code, names WinUI 2's */
+    static void DoubleNames()
+    {
+        var page = System.Xml.Linq.XElement.Parse("<StackPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:m='using:Microsoft.UI.Xaml.Controls'>" +
+                                                  "<ProgressBar/><m:ProgressBar/><m:TreeView/><TwoPaneView/></StackPanel>");
+        var before = Shim.For(new Mux.Controls.TreeViewItem()).RuntimeClassName;
+        WinUi2.Mark(page, XbfLoader.shimNamespace);
+        var marked = page.Elements().Select(e => e.Attributes().Any(a => a.Name.LocalName == "WinUi2.Kind")).ToArray();
+        page.Elements().ElementAt(1).Name = page.Name.Namespace + "ProgressBar";
+        page.Elements().ElementAt(2).Name = page.Name.Namespace + "TreeView";
+        var built = (Mux.Controls.StackPanel)Mux.Markup.XamlReader.Load(page.ToString());
+        var names = built.Children.Select(c => Shim.For(c).RuntimeClassName).ToList();
+        names.Add(Shim.For(new Mux.Controls.TreeViewItem()).RuntimeClassName);
+        Check(marked.SequenceEqual([false, true, true, false]) && before == "Windows.UI.Xaml.Controls.TreeViewItem" &&
+              names.SequenceEqual(["Windows.UI.Xaml.Controls.ProgressBar", "Microsoft.UI.Xaml.Controls.ProgressBar", "Microsoft.UI.Xaml.Controls.TreeView",
+                                   "Windows.UI.Xaml.Controls.TwoPaneView", "Microsoft.UI.Xaml.Controls.TreeViewItem"]),
+              $"classes that Windows and WinUI 2 both have: {before}; {string.Join(", ", names)}");
+    }
+
     static void Check(bool good, string what)
     {
         lines.Add((good ? "ok   " : "FAIL ") + what);
@@ -57,6 +116,9 @@ static unsafe class SelfTest
             BoldFace();
             NativeListTest.Run(Check);
             Overloads();
+            Navigation();
+            DoubleNames();
+            SmallStack();
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.SetWindowFocus(bool, bool), " +
@@ -209,10 +271,11 @@ static unsafe class SelfTest
         if (beside != IntPtr.Zero) Ccw.ComRelease(beside);
         HitOrder();
 
+        var overloads = ClassTable.Overloads().ToList();
         int written = 0, byKind = 0;
         var wrong = new List<string>();
         var known = new HashSet<string>();
-        foreach (var (shim, iface, abi, className, method, arguments) in ClassTable.Overloads)
+        foreach (var (shim, iface, abi, className, method, arguments) in overloads)
         {
             var map = shim.GetInterfaceMap(iface);
             var i = Array.FindIndex(map.InterfaceMethods, m => m.Name == abi);
@@ -224,7 +287,7 @@ static unsafe class SelfTest
             wrong.Add($"{className}.{abi}({string.Join(", ", arguments.Select(a => a.Name))}): {found.Count} Uno methods" +
                       string.Concat(found.Select(m => $" [{string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name))}]")));
         }
-        Check(wrong.Count == 0, $"overloaded methods: {ClassTable.Overloads.Length}, {written} written by hand, {known.Count} listed, {byKind} told apart by their arguments, the others with one Uno method each" +
+        Check(wrong.Count == 0, $"overloaded methods: {overloads.Count}, {written} written by hand, {known.Count} listed, {byKind} told apart by their arguments, the others with one Uno method each" +
               string.Concat(wrong.Select(w => "\n       " + w)));
         Check(known.Count == knownOverloads.Count, $"every listed overload is still needed: {string.Join(", ", knownOverloads.Keys.Except(known))}");
     }

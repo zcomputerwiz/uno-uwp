@@ -716,39 +716,50 @@ sealed class Generator
 
     void EmitClassTable(StringBuilder s)
     {
+        var rows = new List<string>();
+        /* Each entry is a method of its own, called when the class is first used. One initializer with every table in it has a
+         * local for each: with 872 classes the JIT gave it a frame of a megabyte, the whole stack of a program's main thread; and
+         * it built the vtables of every class at the start of every application. */
+        const string entry = "(Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]";
         s.AppendLine("public static class ClassTable");
         s.AppendLine("{");
-        s.AppendLine("    /* runtime class -> the vtables of every interface its instances answer to, default interface first */");
-        s.AppendLine("    public static readonly Dictionary<string, (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]> Interfaces = new()");
-        s.AppendLine("    {");
-        foreach (var (name, info) in classes)
+        void Table(string field, Func<ClassInfo, IEnumerable<string>> list)
         {
-            var list = info.Interfaces.OrderBy(i => i == info.DefaultInterface ? 0 : 1).Select(i => $"({Ident(i)}_Vtbl.Iid, {Ident(i)}_Vtbl.Vtbl, {Ident(i)}_Vtbl.Implements)");
-            s.AppendLine($"        [\"{name}\"] = new (Guid, IntPtr, Func<object, bool>)[] {{ {string.Join(", ", list)} }},");
+            s.AppendLine($"    static readonly Dictionary<string, Func<{entry}>> {field}Makers = new()");
+            s.AppendLine("    {");
+            foreach (var (name, info) in classes)
+                s.AppendLine($"        [\"{name}\"] = static () => new (Guid, IntPtr, Func<object, bool>)[] {{ {string.Join(", ", list(info).Select(i => $"({Ident(i)}_Vtbl.Iid, {Ident(i)}_Vtbl.Vtbl, {Ident(i)}_Vtbl.Implements)"))} }},");
+            s.AppendLine("    };");
+            s.AppendLine($"    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, {entry}?> {field}Made = new();");
+            s.AppendLine($"    public static {entry}? {field}(string name) => {field}Made.GetOrAdd(name, static n => {field}Makers.TryGetValue(n, out var make) ? make() : null);");
         }
-        s.AppendLine("    };");
+        s.AppendLine("    /* runtime class -> the vtables of every interface its instances answer to, default interface first; null: no such class */");
+        Table("Interfaces", info => info.Interfaces.OrderBy(i => i == info.DefaultInterface ? 0 : 1));
         s.AppendLine("    /* runtime class -> the interfaces of its activation factory (factories, statics, composable factories) */");
-        s.AppendLine("    public static readonly Dictionary<string, (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]> Factory = new()");
-        s.AppendLine("    {");
-        foreach (var (name, info) in classes)
-        {
-            var list = info.Factories.Concat(info.Statics).Concat(info.Composable).Select(i => $"({Ident(i)}_Vtbl.Iid, {Ident(i)}_Vtbl.Vtbl, {Ident(i)}_Vtbl.Implements)");
-            s.AppendLine($"        [\"{name}\"] = new (Guid, IntPtr, Func<object, bool>)[] {{ {string.Join(", ", list)} }},");
-        }
-        s.AppendLine("    };");
+        Table("Factory", info => info.Factories.Concat(info.Statics).Concat(info.Composable));
         s.AppendLine("    /* overloaded methods whose generated body calls Uno by the method's name: the shim and the interface that have it,");
         s.AppendLine("       its name there, the runtime class, Uno's name and the arguments' types as Reflect.Call gets them */");
-        s.AppendLine("    public static readonly (Type Shim, Type Interface, string Abi, string Class, string Method, Type[] Arguments)[] Overloads =");
+        s.AppendLine("    public static IEnumerable<(Type Shim, Type Interface, string Abi, string Class, string Method, Type[] Arguments)> Overloads()");
         s.AppendLine("    {");
         foreach (var (iface, abi, method, arguments) in overloads)
             foreach (var (name, info) in classes)
             {
                 var isStatic = info.Statics.Contains(iface);
                 if (!isStatic && (!info.Interfaces.Contains(iface) || info.Base != null && classes[info.Base].Interfaces.Contains(iface))) continue;
-                s.AppendLine($"        (typeof({Ident(name)}{(isStatic ? "_Factory" : "")}), typeof(I{Ident(iface)}_Abi), \"{abi}\", \"{name}\", \"{method}\", " +
-                             $"new Type[] {{ {string.Join(", ", arguments.Select(a => $"typeof({a})"))} }}),");
+                rows.Add($"(typeof({Ident(name)}{(isStatic ? "_Factory" : "")}), typeof(I{Ident(iface)}_Abi), \"{abi}\", \"{name}\", \"{method}\", " +
+                         $"new Type[] {{ {string.Join(", ", arguments.Select(a => $"typeof({a})"))} }})");
             }
-        s.AppendLine("    };");
+        /* in small methods, for the same reason */
+        const int portion = 40;
+        for (int i = 0; i * portion < rows.Count; i++) s.AppendLine($"        foreach (var o in Overloads{i}()) yield return o;");
+        s.AppendLine("    }");
+        for (int i = 0; i * portion < rows.Count; i++)
+        {
+            s.AppendLine($"    static (Type, Type, string, string, string, Type[])[] Overloads{i}() => new (Type, Type, string, string, string, Type[])[]");
+            s.AppendLine("    {");
+            foreach (var row in rows.Skip(i * portion).Take(portion)) s.AppendLine($"        {row},");
+            s.AppendLine("    };");
+        }
         s.AppendLine("    public static readonly HashSet<string> DefaultActivatable = new() { " +
                      string.Join(", ", classes.Where(c => c.Value.Activatable).Select(c => $"\"{c.Key}\"")) + " };");
         s.AppendLine("}");

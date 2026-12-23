@@ -35,6 +35,15 @@ public static unsafe partial class NativeControls
     static readonly MethodInfo setText = typeof(NativeControls).GetMethod(nameof(SetText))!;
     static readonly MethodInfo applyingTemplate = typeof(NativeControls).GetMethod(nameof(ApplyingTemplate))!;
     static readonly MethodInfo applyTemplate = typeof(NativeControls).GetMethod(nameof(ApplyTemplate))!;
+    /* the assembly of the stand-ins, for Uno's Frame, which finds a page's type by its assembly-qualified name */
+    internal static Assembly StandInAssembly => module.Assembly;
+
+    /* a page type without an application behind it, for the self-test */
+    internal static Type TestPage(string name)
+    {
+        lock (module) return module.DefineType(name, TypeAttributes.Public | TypeAttributes.Class, typeof(Microsoft.UI.Xaml.Controls.Page)).CreateType();
+    }
+
     static readonly ConditionalWeakTable<object, object> inApply = new();
     static readonly MethodInfo inControlBase = typeof(NativeControls).GetMethod(nameof(InControlBase))!;
     static readonly MethodInfo callControlOverride = typeof(NativeControls).GetMethod(nameof(CallControlOverride))!;
@@ -464,6 +473,9 @@ public static unsafe partial class NativeControls
                     builder.DefineMethodOverride(method, unoMethod);
                 }
 
+            /* a page's OnNavigatedTo, OnNavigatedFrom and OnNavigatingFrom are the application's (Uno's do nothing) */
+            if (typeof(Microsoft.UI.Xaml.Controls.Page).IsAssignableFrom(unoBase)) PageNavigation.DefineOverrides(builder, unoBase);
+
             /* a template selector's choice comes from the application's SelectTemplateCore */
             if (typeof(Microsoft.UI.Xaml.Controls.DataTemplateSelector).IsAssignableFrom(unoBase))
             {
@@ -746,6 +758,7 @@ public static unsafe partial class NativeControls
         if (hr < 0)
         {
             Ccw.Log($"ActivateInstance {fullName}: {hr:x8}");
+            PageNavigation.Failed(self, hr);
             /* the native constructor composed over the stand-in, then threw: its object is destroyed */
             if (Ccw.Wrapped(self) is { } composed) Ccw.Detach(composed);
             return;

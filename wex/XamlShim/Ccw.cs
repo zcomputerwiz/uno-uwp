@@ -82,6 +82,7 @@ public abstract class ShimFactory : ShimObject
         const string prefix = "Windows.UI.Xaml.", winui2 = "Microsoft.UI.Xaml.";
         if (!className.StartsWith(prefix, StringComparison.Ordinal) && !className.StartsWith(winui2, StringComparison.Ordinal)) return null;
         if (className == "Windows.UI.Xaml.Controls.ItemsWrapGrid") return new WrapGridPanel();     /* Uno's lays out nothing */
+        WinUi2.Made(className);
         var type = unoTypes.GetOrAdd(className, name =>
         {
             var unoName = name.StartsWith(winui2, StringComparison.Ordinal) ? name : "Microsoft.UI.Xaml." + name[prefix.Length..];
@@ -119,14 +120,13 @@ internal sealed unsafe class CcwState
         if (managed is ShimFactory f)
         {
             var list = new List<(Guid, IntPtr, Func<object, bool>)> { (Ccw.IID_IActivationFactory, Ccw.ActivationFactoryVtbl, _ => true) };
-            if (ClassTable.Factory.TryGetValue(f.ClassName, out var t)) list.AddRange(t);
+            if (ClassTable.Factory(f.ClassName) is { } t) list.AddRange(t);
             Table = list.ToArray();
         }
         else
         {
             /* a runtime class's generated interfaces, then those written by hand (a generic IMap<K,V>, ...) */
-            if (!ClassTable.Interfaces.TryGetValue(managed.RuntimeClassName, out Table!))
-                Table = Array.Empty<(Guid, IntPtr, Func<object, bool>)>();
+            Table = ClassTable.Interfaces(managed.RuntimeClassName) ?? [];
             if (managed.CustomInterfaces is { } custom)
                 Table = [.. custom, .. Table];   /* the hand-written one first, where a class has both */
         }

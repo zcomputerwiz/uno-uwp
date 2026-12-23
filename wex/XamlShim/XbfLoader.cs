@@ -317,6 +317,7 @@ public static unsafe partial class XbfLoader
                                                                  new XbfKit.XbfDecompilationOptions { IncludeConnectionIds = true }));
         if (doc.Root != null)
         {
+            WinUi2.Mark(doc.Root, shimNamespace);
             NullValues(doc.Root);
             TextValues(doc.Root);
             StandInControls(doc.Root);
