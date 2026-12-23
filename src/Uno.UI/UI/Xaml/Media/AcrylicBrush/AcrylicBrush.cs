@@ -94,7 +94,7 @@ namespace Microsoft.UI.Xaml.Media
 				nameof(TintOpacity),
 				typeof(double),
 				typeof(AcrylicBrush),
-				new FrameworkPropertyMetadata(1.0));
+				new FrameworkPropertyMetadata(DoubleBoxes.One));
 
 		/// <summary>
 		/// Identifies the TintLuminosityOpacity dependency property.
