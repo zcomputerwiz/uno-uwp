@@ -608,6 +608,11 @@ public static unsafe partial class NativeControls
     /* the application's object behind a stand-in (not AddRef'd), or zero */
     public static IntPtr NativeOf(object self) => Native(self);
 
+    /* the application's object where it is not over its stand-in, so that the application must get it and not a wrapper of the
+     * stand-in: a plain object, and a layout whose base class comes from the package's own WinUI 2 library. Not AddRef'd. */
+    internal static IntPtr SeparateNative(object? value) =>
+        value is NativeStandInObject || value is VirtualizingLayoutStandIn or NonVirtualizingLayoutStandIn && Shim.UnoOf(Native(value)) != value ? Native(value) : IntPtr.Zero;
+
     /* the IXamlMember of an application type's member (AddRef'd), or zero */
     internal static IntPtr XamlMember(string type, string member)
     {

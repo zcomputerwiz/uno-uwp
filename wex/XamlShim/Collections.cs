@@ -102,8 +102,8 @@ public static unsafe class Boxing
         if (value is NativeObject o) { Ccw.ComAddRef(o.Pointer); return o.Pointer; }
         if (value is NativeCommand c) { Ccw.ComAddRef(c.Pointer); return c.Pointer; }
         if (value is NativeList l) { Ccw.ComAddRef(l.Pointer); return l.Pointer; }
-        /* a stand-in of an application object that is not an element (a converter): the application's object itself */
-        if (value is NativeStandInObject && NativeControls.NativeOf(value) is var native && native != IntPtr.Zero)
+        /* a stand-in of an application object that is not an element (a converter, a layout): the application's object itself */
+        if (NativeControls.SeparateNative(value) is var native && native != IntPtr.Zero)
         {
             Ccw.ComAddRef(native);
             return native;

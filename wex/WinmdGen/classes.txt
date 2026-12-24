@@ -1333,6 +1333,12 @@ Windows.UI.Xaml.Media.Animation.LinearDoubleKeyFrame
 --class
 Windows.UI.Xaml.Media.Animation.NavigationTransitionInfo
 --class
+Windows.UI.Xaml.Media.Animation.ConnectedAnimationService
+--class
+Windows.UI.Xaml.Media.Animation.ConnectedAnimation
+--class
+Windows.UI.Xaml.Media.Animation.ConnectedAnimationConfiguration
+--class
 Windows.UI.Xaml.Media.Animation.ObjectAnimationUsingKeyFrames
 --class
 Windows.UI.Xaml.Media.Animation.ObjectKeyFrame

@@ -190,6 +190,26 @@ static unsafe class SelfTest
         Check(d.ThemeDictionaries.Count == 2 && Red("Light") == 1 && Red("Default") == 2, $"theme dictionaries in files of their own: {d.ThemeDictionaries.Count}, {Red("Light")}, {Red("Default")}");
     }
 
+    /* a brush of a template is a template child by its name, as on Windows; a prepared connected animation is found once */
+    static unsafe void TemplateBrushName()
+    {
+        var control = (Mux.Controls.ContentControl)Mux.Markup.XamlReader.Load("<ContentControl xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+            "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'><ContentControl.Template><ControlTemplate TargetType='ContentControl'><Border x:Name='Shape'>" +
+            "<Border.Background><SolidColorBrush x:Name='Fill' Color='Red'/></Border.Background></Border></ControlTemplate></ContentControl.Template></ContentControl>");
+        control.ApplyTemplate();
+        var get = typeof(Mux.Controls.Control).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                                              .First(m => m.Name == "GetTemplateChild" && !m.IsGenericMethod);
+        var shape = get.Invoke(control, ["Shape"]) as Mux.Controls.Border;
+        var fill = get.Invoke(control, ["Fill"]);
+        Check(shape != null && fill != null && ReferenceEquals(shape.Background, fill) && get.Invoke(control, ["None"]) == null,
+              $"template children by name: {shape?.GetType().Name ?? "null"}, {fill?.GetType().Name ?? "null"}");
+
+        var animation = ConnectedAnimations.Prepare("self-test");
+        var found = ReferenceEquals(ConnectedAnimations.Find("self-test"), animation);
+        ConnectedAnimations.Forget(animation);
+        Check(found && ConnectedAnimations.Find("self-test") == null && Shim.TryFor(ConnectedAnimations.Service) != null, "a connected animation is found until it is started");
+    }
+
     /* a NavigationView under a title bar its application draws into: the padding is worked out from the host's title bar alone */
     static void NavigationTitleBar()
     {
@@ -346,6 +366,7 @@ static unsafe class SelfTest
         RelativeFiles();
         MergedIntoControlsResources();
         NavigationTitleBar();
+        TemplateBrushName();
             TextValues();
             WindowCompositor();
             OwnComposition();

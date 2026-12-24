@@ -12,6 +12,6 @@ of WinmdGen\classes.txt or of the metadata). Imported by ..\Directory.Build.prop
   <PropertyGroup>
     <WexDotnetSdk>10.0.405</WexDotnetSdk>
     <WexDotnetRuntime>10.0.16</WexDotnetRuntime>
-    <WexAbiSha256>33376f94136c706d5014d6f7083f1a384cec1087309e345213a515f06d7b3d47</WexAbiSha256>
+    <WexAbiSha256>c2f547915b09f434647b5488640cf7de99bef014cca9593e1f41431c7f2bd1f8</WexAbiSha256>
   </PropertyGroup>
 </Project>

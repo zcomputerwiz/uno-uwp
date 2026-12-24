@@ -38,7 +38,7 @@ public static unsafe partial class XbfLoader
         if (top.Name.LocalName == "ResourceDictionary" && target is ShimObject { UnoObject: Mux.ResourceDictionary into })
         {
             var what = Path.GetFileNameWithoutExtension(relative);
-            InlineMerged(top, AllXbf().ToList(), 0, what, removeMissing: false, FolderOf(named));
+            InlineMerged(top, PackageFiles(), 0, what, removeMissing: false, FolderOf(named));
             var loaded = BuildDictionary(top, top.Elements().Select(e => new XElement(e)).ToList(), what);
             foreach (var kv in loaded) into[kv.Key] = kv.Value;
             foreach (var kv in loaded.ThemeDictionaries) into.ThemeDictionaries[kv.Key] = kv.Value;
@@ -90,6 +90,9 @@ public static unsafe partial class XbfLoader
             if (top.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal)) is { } resources &&
                 shim.UnoObject is Mux.FrameworkElement owner)
             {
+                /* <UserControl.Resources><ResourceDictionary Source="ms-appx:///Library/Resources/Brushes.xaml"/>, also merged */
+                if (resources.Descendants().Any(d => d.Name.LocalName == "ResourceDictionary" && d.Attribute("Source") != null))
+                    InlineMerged(resources, PackageFiles(), 0, Path.GetFileNameWithoutExtension(relative), removeMissing: false, FolderOf(named));
                 var entries = resources.Elements().Select(e => new XElement(e)).ToList();
                 using var page = RootBinding.Begin(owner);      /* a CollectionViewSource bound to the page's data context */
                 if (entries.Count > 0) owner.Resources = BuildDictionary(top, entries, Path.GetFileNameWithoutExtension(relative));
@@ -168,11 +171,11 @@ public static unsafe partial class XbfLoader
             if (found is Mux.Setter connectedSetter) MutableSetters.Add(connectedSetter, shim.UnoObject as Mux.FrameworkElement);
             /* an object of the application's own type (a converter) is its native object */
             IntPtr p; string className;
-            if (found is NativeStandInObject standIn && NativeControls.NativeOf(standIn) is var nativeObject && nativeObject != IntPtr.Zero)
+            if (NativeControls.SeparateNative(found) is var nativeObject && nativeObject != IntPtr.Zero)
             {
                 p = nativeObject;
                 Ccw.ComAddRef(p);
-                className = standIn.GetType().FullName ?? "native object";
+                className = found.GetType().FullName ?? "native object";
             }
             else
             {
@@ -297,6 +300,20 @@ public static unsafe partial class XbfLoader
             if (doc != null) yield return (name, doc);
         }
     }
+
+    /* the same list, kept while something still uses it: reading a package takes long, and a page can load many controls. The
+     * documents are copied where they are used (CompiledSource). */
+    static List<(string Name, XDocument Document)> PackageFiles()
+    {
+        lock (packageFiles)
+        {
+            if (packageFiles.TryGetTarget(out var files)) return files;
+            packageFiles.SetTarget(files = AllXbf().ToList());
+            return files;
+        }
+    }
+
+    static readonly WeakReference<List<(string Name, XDocument Document)>> packageFiles = new(null!);
 
     static void AddFromPri(string root, List<(string Name, byte[] Bytes)> found)
     {

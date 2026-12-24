@@ -123,8 +123,13 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
     public int SetImplicitHideAnimation(IntPtr element, IntPtr animation)
         => Probe("SetImplicitHideAnimation", $"{Describe(element)}, {Describe(animation)}");
 
+    /* "Translation" becomes a property of the element's visual that animations can use */
     public int SetIsTranslationEnabled(IntPtr element, byte value)
-        => Probe("SetIsTranslationEnabled", $"{Describe(element)}, {value != 0}");
+    {
+        if (Boxing.Unbox(element) is not Microsoft.UI.Xaml.UIElement e) return Probe("SetIsTranslationEnabled", Describe(element) + " (not an element)");
+        Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(e, value != 0);
+        return 0;
+    }
 
     public int GetPointerPositionPropertySet(IntPtr targetElement, IntPtr* result)
     { *result = IntPtr.Zero; return Probe("GetPointerPositionPropertySet", Describe(targetElement)); }
