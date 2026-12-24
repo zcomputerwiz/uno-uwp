@@ -927,7 +927,7 @@ namespace Microsoft.UI.Xaml.Controls
 		// Focus a ListViewBaseItem.
 		private void FocusItem(
 			FocusState focusState,
-			ListViewBaseItem pItem)
+			SelectorItem pItem)
 		{
 			int index = -1;
 			bool focused = false;
@@ -1024,14 +1024,7 @@ namespace Microsoft.UI.Xaml.Controls
 		{
 			foreach (var item in GetItemsPanelChildren().OfType<SelectorItem>())
 			{
-				if (item is ListViewBaseItem)
-				{
-					item.UpdateVisualState(useTransitions: true);
-				}
-				else
-				{
-					item.UpdateMultiSelectStates(useTransitions: item.IsLoaded);
-				}
+				item.UpdateMultiSelectStates(useTransitions: item.IsLoaded);
 			}
 		}
 
@@ -1057,7 +1050,7 @@ namespace Microsoft.UI.Xaml.Controls
 			// should be used to jump back into the ZoomedInView
 			if (spSemanticZoom is not null && !isZoomedInView)
 			{
-				if (clickedContainer is ListViewBaseItem pItem)
+				if (clickedContainer is { IsListViewBaseItem: true } pItem)
 				{
 					var focusedIndexInZoomedOutView = -1;
 
