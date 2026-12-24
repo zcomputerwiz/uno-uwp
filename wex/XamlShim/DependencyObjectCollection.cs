@@ -54,6 +54,35 @@ public unsafe partial class UI_Xaml_DependencyObjectCollection : IVectorOwner
     }
 }
 
+/* The lists of Windows.UI.Composition an application fills: the shapes of a ShapeVisual and the stops of a gradient brush.
+ * They have IVector and IIterable; nobody hears of changes. */
+public unsafe partial class UI_Composition_CompositionShapeCollection : IVectorOwner
+{
+    VectorShim? vector;
+
+    public VectorShim Vector => vector ??= new VectorShim(
+        new AbiList<Microsoft.UI.Composition.CompositionShape>((Microsoft.UI.Composition.CompositionShapeCollection)UnoObject!),
+        ("Windows.UI.Composition.CompositionShape", Iids.UI_Composition_ICompositionShape), "Windows.UI.Composition.CompositionShapeCollection");
+
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => Vector.CustomInterfaces;
+    public int AddVectorChanged(IntPtr handler, long* token) { *token = Shim.Token(); return 0; }
+    public int RemoveVectorChanged(long token) => 0;
+}
+
+public unsafe partial class UI_Composition_CompositionColorGradientStopCollection : IVectorOwner
+{
+    VectorShim? vector;
+
+    public VectorShim Vector => vector ??= new VectorShim(
+        new AbiList<Microsoft.UI.Composition.CompositionColorGradientStop>((Microsoft.UI.Composition.CompositionColorGradientStopCollection)UnoObject!),
+        ("Windows.UI.Composition.CompositionColorGradientStop", Iids.UI_Composition_ICompositionColorGradientStop),
+        "Windows.UI.Composition.CompositionColorGradientStopCollection");
+
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => Vector.CustomInterfaces;
+    public int AddVectorChanged(IntPtr handler, long* token) { *token = Shim.Token(); return 0; }
+    public int RemoveVectorChanged(long token) => 0;
+}
+
 /* IVectorChangedEventArgs */
 sealed unsafe class VectorChangedArgs(int change, uint index) : ShimObject
 {

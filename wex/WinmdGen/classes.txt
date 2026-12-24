@@ -1451,6 +1451,8 @@ Windows.UI.Xaml.Navigation.NavigationFailedEventArgs
 --class
 Windows.UI.Xaml.Navigation.PageStackEntry
 --class
+Windows.UI.Xaml.Media.XamlLight
+--class
 Windows.UI.Xaml.Resources.CustomXamlResourceLoader
 --class
 Windows.UI.Xaml.SetterBase

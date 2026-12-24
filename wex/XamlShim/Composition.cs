@@ -18,6 +18,32 @@ public unsafe partial class UI_Composition_KeyFrameAnimation
     public int put_DelayTime(long value) { Animation.DelayTime = TimeSpan.FromTicks(value); return 0; }
 }
 
+/* A key frame whose value is an expression Uno's parser does not take ("a && b", as the Store's buttons have it): it is left out,
+ * and the application, which may make it in a control's constructor, goes on. */
+public unsafe partial class UI_Composition_KeyFrameAnimation
+{
+    int IUI_Composition_IKeyFrameAnimation_Abi.InsertExpressionKeyFrame(float normalizedProgressKey, IntPtr value) =>
+        InsertExpression(normalizedProgressKey, value, null);
+
+    int IUI_Composition_IKeyFrameAnimation_Abi.InsertExpressionKeyFrameWithEasingFunction(float normalizedProgressKey, IntPtr value, IntPtr easingFunction) =>
+        InsertExpression(normalizedProgressKey, value, Shim.UnoOf(easingFunction) as Muc.CompositionEasingFunction);
+
+    int InsertExpression(float key, IntPtr value, Muc.CompositionEasingFunction? easing)
+    {
+        var text = HString.Read(value);
+        try
+        {
+            if (easing == null) Animation.InsertExpressionKeyFrame(key, text);
+            else Animation.InsertExpressionKeyFrame(key, text, easing);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or NotImplementedException)
+        {
+            Ccw.Log($"InsertExpressionKeyFrame {key} \"{text}\": left out, {e.Message.Split('\n')[0]}");
+        }
+        return 0;
+    }
+}
+
 /* Window.Compositor: Uno's compositor, the one of every element's visual (ElementCompositionPreview), so that what an application
  * makes with it fits together. The window's own object is not Uno's, so the generated body found nothing and gave a null. */
 public unsafe partial class UI_Xaml_Window

@@ -38,7 +38,7 @@ public static unsafe partial class XbfLoader
         if (top.Name.LocalName == "ResourceDictionary" && target is ShimObject { UnoObject: Mux.ResourceDictionary into })
         {
             var what = Path.GetFileNameWithoutExtension(relative);
-            InlineMerged(top, AllXbf().ToList(), 0, what, removeMissing: false);
+            InlineMerged(top, AllXbf().ToList(), 0, what, removeMissing: false, FolderOf(named));
             var loaded = BuildDictionary(top, top.Elements().Select(e => new XElement(e)).ToList(), what);
             foreach (var kv in loaded) into[kv.Key] = kv.Value;
             foreach (var kv in loaded.ThemeDictionaries) into.ThemeDictionaries[kv.Key] = kv.Value;
@@ -490,37 +490,61 @@ public static unsafe partial class XbfLoader
     }
 
     /* the compiled file of a dictionary's Source: ms-appx:///Dir/File.xaml, or ms-appx://<name>/Dir/File.xaml (the package
-     * named, as Snipping Tool writes it), is \Files\Dir\File.xbf; null if the package has none */
-    static XElement? CompiledSource(string source, List<(string Name, XDocument Document)> files)
+     * named, as Snipping Tool writes it), is \Files\Dir\File.xbf; null if the package has none. A Source without a scheme
+     * (the Store's "Light.xaml") is relative to the folder of the file it is in, with a leading slash to the package. */
+    static XElement? CompiledSource(string source, List<(string Name, XDocument Document)> files, ref string folder)
     {
         const string scheme = "ms-appx://";
-        if (!source.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) return null;
-        var rest = source[scheme.Length..];
-        var slash = rest.IndexOf('/');
-        if (slash < 0) return null;
-        var path = rest[(slash + 1)..];
+        string path;
+        if (source.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = source[scheme.Length..];
+            var slash = rest.IndexOf('/');
+            if (slash < 0) return null;
+            path = rest[(slash + 1)..];
+        }
+        else if (source.Contains(':')) return null;
+        else
+        {
+            var parts = new List<string>(source.StartsWith('/') ? [] : folder.Split('/', StringSplitOptions.RemoveEmptyEntries));
+            foreach (var part in source.Split('/', StringSplitOptions.RemoveEmptyEntries))
+                if (part == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); }
+                else if (part != ".") parts.Add(part);
+            path = string.Join('/', parts);
+        }
         if (!path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase)) return null;
+        folder = path[..(path.LastIndexOf('/') + 1)];
         var want = "\\Files\\" + path[..^5].Replace('/', '\\') + ".xbf";
         foreach (var (name, doc) in files)
             if (name.EndsWith(want, StringComparison.OrdinalIgnoreCase)) return new XElement(doc.Root!);
         return null;
     }
 
+    /* the folder of a compiled file (\Files\WinStore.UX\Themes\Generic.xbf: WinStore.UX/Themes/) */
+    static string FolderOf(string name)
+    {
+        var path = name.Replace('\\', '/').TrimStart('/');
+        if (path.StartsWith("Files/", StringComparison.OrdinalIgnoreCase)) path = path[6..];
+        return path[..(path.LastIndexOf('/') + 1)];
+    }
+
     /* each merged ResourceDictionary Source="ms-appx:..." below e replaced by the compiled file's dictionary (nested ones too,
-     * 8 levels at most); one without a compiled file is left for Uno, or removed */
-    internal static void InlineMerged(XElement e, List<(string Name, XDocument Document)> files, int depth, string what, bool removeMissing)
+     * 8 levels at most); one without a compiled file is left for Uno, or removed. folder: where the file of e is, in the package. */
+    internal static void InlineMerged(XElement e, List<(string Name, XDocument Document)> files, int depth, string what, bool removeMissing,
+                                      string folder = "")
     {
         foreach (var m in e.DescendantsAndSelf().Where(d => d.Name.LocalName == "ResourceDictionary" && d.Attribute("Source") != null).ToList())
         {
             var source = m.Attribute("Source")!.Value;
-            var compiled = depth < 8 ? CompiledSource(source, files) : null;
+            var inside = folder;
+            var compiled = depth < 8 ? CompiledSource(source, files, ref inside) : null;
             if (compiled == null)
             {
                 Ccw.Log($"{what}: no compiled file for {source}");
                 if (removeMissing) m.Remove();
                 continue;
             }
-            InlineMerged(compiled, files, depth + 1, what, removeMissing);
+            InlineMerged(compiled, files, depth + 1, what, removeMissing, inside);
             /* the name is the reference's, not the file's: <ResourceDictionary x:Key="Light" Source="ms-appx:///Themes/Light.xaml"/> */
             if (m.Attribute(X + "Key") is { } key) compiled.SetAttributeValue(X + "Key", key.Value);
             m.ReplaceWith(compiled);
@@ -560,14 +584,13 @@ public static unsafe partial class XbfLoader
     static void AddGenericDictionaries(Mux.ResourceDictionary resources)
     {
         var files = AllXbf().ToList();
-        void Inline(XElement e, int depth) => InlineMerged(e, files, depth, "generic styles", removeMissing: true);
         foreach (var (name, doc) in files)
         {
             if (!name.EndsWith("\\Themes\\Generic.xbf", StringComparison.OrdinalIgnoreCase)) continue;
             try
             {
                 var top = new XElement(doc.Root!);
-                Inline(top, 0);
+                InlineMerged(top, files, 0, "generic styles", removeMissing: true, FolderOf(name));
                 var generic = BuildDictionary(top, new List<XElement> { top }, "generic " + name);
                 resources.MergedDictionaries.Add(generic);
                 /* the implicit styles of the controls' types are looked up in the application's own dictionary */
@@ -595,8 +618,12 @@ public static unsafe partial class XbfLoader
 
         var dict = children.Count == 1 && children[0].Name.LocalName == "ResourceDictionary"
             ? new XElement(children[0])
-            : new XElement(top.Name.Namespace + "ResourceDictionary", children.Select(c => new XElement(c)));
-        var namespaces = top.Attributes().Where(a => a.IsNamespaceDeclaration).ToList();
+            /* the root can be a class of the application (<ux:NavigationControl>), the dictionary is the framework's */
+            : new XElement((top.Name.NamespaceName.StartsWith("using:", StringComparison.Ordinal) ? presentation : top.Name.Namespace) + "ResourceDictionary",
+                           children.Select(c => new XElement(c)));
+        /* an unprefixed declaration of another namespace cannot stand on it: those elements carry their own */
+        var namespaces = top.Attributes().Where(a => a.IsNamespaceDeclaration &&
+                                                     (a.Name.LocalName != "xmlns" || a.Value == dict.Name.NamespaceName)).ToList();
         foreach (var ns in namespaces) dict.SetAttributeValue(ns.Name, ns.Value);
         ResolveConditionalNamespaces(dict);
         HoistStyleResources(dict);
@@ -986,9 +1013,21 @@ public static unsafe partial class XbfLoader
                     a.Value = TimeSpan.FromSeconds(seconds).ToString("c", c);
     }
 
+    /* <Grid.Lights> (XamlLight, the light that follows the pointer): Uno draws no lights and has no list to put them in, and
+     * its reader would refuse the whole page */
+    static void RemoveLights(XElement root)
+    {
+        foreach (var e in root.Descendants().Where(e => e.Name.LocalName.EndsWith(".Lights", StringComparison.Ordinal) && !e.Name.NamespaceName.StartsWith("using:", StringComparison.Ordinal)).ToList())
+        {
+            Ccw.Log($"{e.Name.LocalName} ({e.Elements().Count()} lights): not drawn, left out");
+            e.Remove();
+        }
+    }
+
     internal static void QualifyAttachedSetters(XElement root)
     {
         FixTimeSpans(root);
+        RemoveLights(root);
         foreach (var setter in root.Descendants().Where(e => e.Name.LocalName == "Setter").ToList())
         {
             var a = setter.Attribute("Property");

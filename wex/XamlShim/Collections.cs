@@ -114,6 +114,8 @@ public static unsafe class Boxing
         /* framework objects (elements, event arguments, ...) through their shims */
         if (value != null && value is not string && !value.GetType().IsPrimitive && Shim.TryFor(value) is { } shim)
             return Ccw.Get(shim);
+        /* a list class of Uno's own without a runtime class (Frame.BackStack's PageStackEntryTrackerCollection) */
+        if (value is System.Collections.IEnumerable and not string && FrameworkList(value) is { } ownList) return Ccw.Get(ownList);
         switch (value)
         {
         case null: return IntPtr.Zero;
@@ -376,7 +378,7 @@ public unsafe class VectorShim : ShimObject
     {
         if (elementIid is not { } iid) return Boxing.BoxObject(item);
         /* Uno's GroupStyle is no DependencyObject */
-        return item is Mux.DependencyObject or Mux.Controls.GroupStyle ? Ccw.Get(Shim.For(item), iid) : IntPtr.Zero;
+        return item is Mux.DependencyObject or Mux.Controls.GroupStyle or Microsoft.UI.Composition.CompositionObject ? Ccw.Get(Shim.For(item), iid) : IntPtr.Zero;
     }
 
     object? FromNative(IntPtr p) => elementIid != null ? Shim.UnoOf(p) : Boxing.UnboxObject(p);

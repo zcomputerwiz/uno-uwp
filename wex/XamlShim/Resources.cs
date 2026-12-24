@@ -79,6 +79,7 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
     {
         var k = Boxing.Unbox(key);
         *found = (byte)(k != null && Dict(b).TryGetValue(k, out _) ? 1 : 0);
+        if (Ccw.Calls) Ccw.Log($"ResourceDictionary.HasKey {k}: {*found}");
         return 0;
     });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

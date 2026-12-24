@@ -21,6 +21,9 @@ using System.Xml.Linq;
 
 namespace XamlShim.Abi;
 
+/* the elements Uno's reader finds in a collection of the application, on their way to it */
+public sealed class NativeItems : List<object?>;
+
 public static unsafe partial class NativeControls
 {
     static readonly ModuleBuilder module = AssemblyBuilder
@@ -181,6 +184,8 @@ public static unsafe partial class NativeControls
 
     /* the members the package's XAML uses on each application type, from all its compiled XAML */
     static Dictionary<string, HashSet<string>>? usedMembers;
+    /* of them, those a file gives as an attribute (Items="{StaticResource X}") or as one markup element: never typed as NativeItems */
+    static readonly HashSet<string> writtenAsValue = new();
 
     [GeneratedRegex(@"\{(\w+):(\w+)\s*([^{}]*)\}")]
     private static partial Regex MarkupUse();
@@ -192,7 +197,9 @@ public static unsafe partial class NativeControls
         var n = ns.NamespaceName;
         if (!n.StartsWith("using:", StringComparison.Ordinal) || localName.Contains('.')) return null;
         var clr = n["using:".Length..];
-        if (clr.StartsWith("Windows.", StringComparison.Ordinal) || clr.StartsWith("Microsoft.", StringComparison.Ordinal)) return null;
+        /* Win2D's controls are the package's own, whatever their name says */
+        if (clr.StartsWith("Windows.", StringComparison.Ordinal) ||
+            clr.StartsWith("Microsoft.", StringComparison.Ordinal) && !clr.StartsWith("Microsoft.Graphics.Canvas", StringComparison.Ordinal)) return null;
         return clr + "." + localName;
     }
 
@@ -200,8 +207,9 @@ public static unsafe partial class NativeControls
     {
         if (usedMembers != null) return usedMembers;
         var used = new Dictionary<string, HashSet<string>>();
-        void Add(string type, string member)
+        void Add(string type, string member, bool value = true)
         {
+            if (value) writtenAsValue.Add(type + "." + member);
             if (!used.TryGetValue(type, out var set)) used[type] = set = new HashSet<string>();
             set.Add(member);
         }
@@ -221,7 +229,8 @@ public static unsafe partial class NativeControls
                             Add(type, a.Name.LocalName);
                 var dot = e.Name.LocalName.IndexOf('.');
                 if (dot > 0 && ApplicationType(e.Name.Namespace, e.Name.LocalName[..dot]) is { } owner)
-                    Add(owner, e.Name.LocalName[(dot + 1)..]);
+                    Add(owner, e.Name.LocalName[(dot + 1)..],
+                        e.Elements().FirstOrDefault()?.Name.LocalName is null or "Binding" or "StaticResource" or "ThemeResource" or "CustomResource" or "Bind");
                 /* a style's setters on an application type (TargetType="CalculatorButton" or "local:CalculatorButton") */
                 if (e.Name.LocalName == "Setter" && e.Attribute("Property")?.Value is { } setter && !setter.Contains('.') &&
                     !setter.Contains('(') && e.Ancestors().FirstOrDefault(p => p.Name.LocalName == "Style")?.Attribute("TargetType")?.Value is { } target)
@@ -282,17 +291,22 @@ public static unsafe partial class NativeControls
         var xamlType = XamlType(fullName);
         if (xamlType == IntPtr.Zero) { Ccw.Log($"native type {fullName}: not in the application's metadata"); return null; }
         string? baseName = null, content = null;
+        bool isCollection;
         try
         {
             baseName = WindowsBase(xamlType);
             content = ContentMember(xamlType);
+            isCollection = content == null && IsCollection(xamlType);
             /* a control of the application with a Content of its own, over a class that has no content property: its metadata
              * does not name it, but its pages have its content as plain children (the decompiler writes Content so) */
             if (content == null && baseName is "Windows.UI.Xaml.Controls.Control" && HasMember(xamlType, "Content")) content = "Content";
         }
         finally { Ccw.ComRelease(xamlType); }
         /* not a XAML element (a converter, an object of the resources): a plain object forwarding to the application's */
-        var unoBase = baseName != null ? NativeTypes.UnoType(baseName) : typeof(NativeStandInObject);
+        var unoBase = baseName == null ? typeof(NativeStandInObject)
+                    : baseName == "Microsoft.UI.Xaml.Controls.VirtualizingLayout" ? typeof(VirtualizingLayoutStandIn)
+                    : baseName == "Microsoft.UI.Xaml.Controls.NonVirtualizingLayout" ? typeof(NonVirtualizingLayoutStandIn)
+                    : NativeTypes.UnoType(baseName) ?? ShimFactory.UnoTypeOf(baseName);
         var baseCtor = unoBase?.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
         if (unoBase == null || unoBase.IsSealed || baseCtor == null || !(baseCtor.IsPublic || baseCtor.IsFamily || baseCtor.IsFamilyOrAssembly))
         {
@@ -324,16 +338,22 @@ public static unsafe partial class NativeControls
                 if (unoBase.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.FlattenHierarchy)
                         .FirstOrDefault(p => p.Name == member) is { } unoProperty &&
                     (unoProperty.CanWrite || !unoProperty.PropertyType.IsValueType)) continue;
-                var propertyType = typeof(object);
+                /* Uno's reader takes the first of several elements for a property that is no list: a list of the application gets
+                 * them all in a NativeItems */
+                var isList = !writtenAsValue.Contains(fullName + "." + member) && IsCollectionMember(fullName, member);
+                var propertyType = isList ? typeof(NativeItems) : typeof(object);
                 var property = builder.DefineProperty(member, PropertyAttributes.None, propertyType, null);
                 var get = builder.DefineMethod("get_" + member, MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig,
                                                propertyType, Type.EmptyTypes);
                 var g = get.GetILGenerator();
-                g.Emit(OpCodes.Ldarg_0);
-                g.Emit(OpCodes.Ldstr, fullName);
-                g.Emit(OpCodes.Ldstr, member);
-                g.Emit(OpCodes.Call, getMember);
-                if (propertyType != typeof(object)) g.Emit(OpCodes.Castclass, propertyType);
+                if (isList) g.Emit(OpCodes.Ldnull);
+                else
+                {
+                    g.Emit(OpCodes.Ldarg_0);
+                    g.Emit(OpCodes.Ldstr, fullName);
+                    g.Emit(OpCodes.Ldstr, member);
+                    g.Emit(OpCodes.Call, getMember);
+                }
                 g.Emit(OpCodes.Ret);
                 var set = builder.DefineMethod("set_" + member, MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig,
                                                null, [propertyType]);
@@ -397,6 +417,29 @@ public static unsafe partial class NativeControls
             if (content != null)
                 builder.SetCustomAttribute(new CustomAttributeBuilder(contentAttribute.GetConstructor(Type.EmptyTypes)!, [],
                                                                       [nameField], [content]));
+            /* a collection class of the application (<ux:BreakpointCollection><ux:Breakpoint/>...): its elements are its content */
+            else if (isCollection && unoBase == typeof(NativeStandInObject))
+            {
+                const string items = "WexItems";
+                var property = builder.DefineProperty(items, PropertyAttributes.None, typeof(NativeItems), null);
+                var get = builder.DefineMethod("get_" + items, MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig,
+                                               typeof(NativeItems), Type.EmptyTypes);
+                var g = get.GetILGenerator();
+                g.Emit(OpCodes.Ldnull);
+                g.Emit(OpCodes.Ret);
+                var set = builder.DefineMethod("set_" + items, MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig,
+                                               null, [typeof(NativeItems)]);
+                var s = set.GetILGenerator();
+                s.Emit(OpCodes.Ldarg_0);
+                s.Emit(OpCodes.Ldstr, fullName);
+                s.Emit(OpCodes.Ldarg_1);
+                s.Emit(OpCodes.Call, setItems);
+                s.Emit(OpCodes.Ret);
+                property.SetGetMethod(get);
+                property.SetSetMethod(set);
+                builder.SetCustomAttribute(new CustomAttributeBuilder(contentAttribute.GetConstructor(Type.EmptyTypes)!, [],
+                                                                      [nameField], [items]));
+            }
             /* a value type of the application (an enum written as <local:Kind>Value</local:Kind>): the text is the
              * content, made into the application's value by its CreateFromString */
             else if (unoBase == typeof(NativeStandInObject))
@@ -635,6 +678,13 @@ public static unsafe partial class NativeControls
         var native = Native(self);
         var m = XamlMember(type, member);
         if (native == IntPtr.Zero || m == IntPtr.Zero) { Ccw.Log($"set {type}.{member}: no native object or member"); return; }
+        if (value is NativeItems items)
+        {
+            try { SetItems(m, native, items, $"{type}.{member}"); }
+            catch (Exception e) { Ccw.Log($"set {type}.{member} (items): {e.Message}"); }
+            finally { Ccw.ComRelease(m); }
+            return;
+        }
         IntPtr boxed = IntPtr.Zero;
         try
         {
@@ -642,7 +692,7 @@ public static unsafe partial class NativeControls
             int hr = UI_Xaml_Markup_IXamlMember_Call.SetValue(m, native, boxed);
             /* an item written in the property element of a collection (<SettingsExpander.Items><SettingsCard/>): it is added to the
              * collection the property holds, which SetValue (the collection itself) refuses */
-            if (hr == unchecked((int)0x80004002) && value is not string && AddToCollection(m, native, boxed)) hr = 0;
+            if (hr < 0 && value is not string && AddToCollection(m, native, boxed)) hr = 0;
             if (Ccw.Calls || hr < 0) Ccw.Log($"set {type}.{member} = {value} ({value?.GetType().Name ?? "null"}): {hr:x8}");
         }
         catch (Exception e) { Ccw.Log($"set {type}.{member} = {value}: {e.Message}"); }
@@ -653,15 +703,103 @@ public static unsafe partial class NativeControls
         }
     }
 
+    static bool IsCollection(IntPtr xamlType)
+    {
+        byte isCollection = 0;
+        return UI_Xaml_Markup_IXamlType_Call.get_IsCollection(xamlType, &isCollection) >= 0 && isCollection != 0;
+    }
+
+    /* does a member of an application type hold a collection? The metadata of the application answers for its own types; of the
+     * framework's it has the name only. */
+    static bool IsCollectionMember(string type, string member)
+    {
+        IntPtr m = XamlMember(type, member), memberType = IntPtr.Zero, h;
+        if (m == IntPtr.Zero) return false;
+        try
+        {
+            if (UI_Xaml_Markup_IXamlMember_Call.get_Type(m, &memberType) < 0 || memberType == IntPtr.Zero) return false;
+            if (IsCollection(memberType)) return true;
+            if (UI_Xaml_Markup_IXamlType_Call.get_FullName(memberType, &h) < 0) return false;
+            var name = HString.Read(h);
+            HString.Delete(h);
+            return name.StartsWith("Windows.UI.Xaml.", StringComparison.Ordinal) && name.EndsWith("Collection", StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (memberType != IntPtr.Zero) Ccw.ComRelease(memberType);
+            Ccw.ComRelease(m);
+        }
+    }
+
+    /* the elements of a collection member: the one that is the collection itself, or its items */
+    static void SetItems(IntPtr member, IntPtr instance, NativeItems items, string what)
+    {
+        int added = 0;
+        foreach (var item in items)
+        {
+            var boxed = Boxing.Box(item);
+            try
+            {
+                if (items.Count == 1 && UI_Xaml_Markup_IXamlMember_Call.SetValue(member, instance, boxed) >= 0) { added = 1; break; }
+                if (AddToCollection(member, instance, boxed)) added++;
+            }
+            finally { if (boxed != IntPtr.Zero) Ccw.ComRelease(boxed); }
+        }
+        if (Ccw.Calls || added != items.Count) Ccw.Log($"set {what}: {added} of {items.Count} items");
+    }
+
+    /* the elements of a stand-in of an application's collection class */
+    public static void SetCollectionItems(object self, string type, NativeItems items)
+    {
+        var native = Native(self);
+        var xamlType = XamlType(type);
+        if (native == IntPtr.Zero || xamlType == IntPtr.Zero) { Ccw.Log($"items of {type}: no native object or type"); return; }
+        try
+        {
+            foreach (var item in items)
+            {
+                var boxed = Boxing.Box(item);
+                int hr = UI_Xaml_Markup_IXamlType_Call.AddToVector(xamlType, native, boxed);
+                if (hr < 0) Ccw.Log($"items of {type}: AddToVector {item?.GetType().Name}: {hr:x8}");
+                if (boxed != IntPtr.Zero) Ccw.ComRelease(boxed);
+            }
+        }
+        catch (Exception e) { Ccw.Log($"items of {type}: {e.Message}"); }
+        finally { Ccw.ComRelease(xamlType); }
+    }
+
+    static readonly MethodInfo setItems = typeof(NativeControls).GetMethod(nameof(SetCollectionItems))!;
+
     static bool AddToCollection(IntPtr member, IntPtr instance, IntPtr item)
     {
         IntPtr type = IntPtr.Zero, collection = IntPtr.Zero;
         try
         {
             if (UI_Xaml_Markup_IXamlMember_Call.get_Type(member, &type) < 0 || type == IntPtr.Zero) return false;
-            byte isCollection = 0;
-            if (UI_Xaml_Markup_IXamlType_Call.get_IsCollection(type, &isCollection) < 0 || isCollection == 0) return false;
-            if (UI_Xaml_Markup_IXamlMember_Call.GetValue(member, instance, &collection) < 0 || collection == IntPtr.Zero) return false;
+            if (UI_Xaml_Markup_IXamlMember_Call.GetValue(member, instance, &collection) < 0) return false;
+            if (!IsCollection(type))
+            {
+                /* a collection of the framework: Uno's behind it, or a new one for a member that has none yet */
+                if (collection == IntPtr.Zero)
+                {
+                    IntPtr h;
+                    if (UI_Xaml_Markup_IXamlType_Call.get_FullName(type, &h) < 0) return false;
+                    var name = HString.Read(h);
+                    HString.Delete(h);
+                    if (!name.EndsWith("Collection", StringComparison.Ordinal) || NativeTypes.UnoType(name) is not { IsAbstract: false } unoType) return false;
+                    collection = Boxing.Box(Activator.CreateInstance(unoType));
+                    if (UI_Xaml_Markup_IXamlMember_Call.SetValue(member, instance, collection) < 0) return false;
+                }
+                if (Boxing.Unbox(collection) is not { } list || Boxing.Unbox(item) is not { } value) return false;
+                var add = list.GetType().GetMethods().FirstOrDefault(a => a.Name == "Add" && a.GetParameters() is [{ } p] && p.ParameterType.IsInstanceOfType(value));
+                add ??= list.GetType().GetInterfaces().Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>) &&
+                                                                  i.GetGenericArguments()[0].IsInstanceOfType(value)).Select(i => i.GetMethod("Add")).FirstOrDefault();
+                add?.Invoke(list, [value]);
+                return add != null;
+            }
+            if (collection == IntPtr.Zero &&
+                (UI_Xaml_Markup_IXamlType_Call.ActivateInstance(type, &collection) < 0 || collection == IntPtr.Zero ||
+                 UI_Xaml_Markup_IXamlMember_Call.SetValue(member, instance, collection) < 0)) return false;
             int hr = UI_Xaml_Markup_IXamlType_Call.AddToVector(type, collection, item);
             if (hr < 0) Ccw.Log($"AddToVector: {hr:x8}");
             return hr >= 0;
@@ -817,7 +955,9 @@ public static unsafe partial class NativeControls
     {
         /* exactly its class: a page is a UserControl too, and a control that the page's constructor makes before it calls its own
          * base (a field's initializer) must not get the page's stand-in */
-        if (pending == null || pending.GetType().BaseType != unoType) return null;
+        var standInBase = pending?.GetType().BaseType;
+        if (standInBase == typeof(VirtualizingLayoutStandIn) || standInBase == typeof(NonVirtualizingLayoutStandIn)) standInBase = standInBase.BaseType;
+        if (pending == null || standInBase != unoType) return null;
         var p = pending;
         pending = null;
         return p;
@@ -845,7 +985,8 @@ public static unsafe partial class NativeControls
         return hr < 0 ? IntPtr.Zero : result;
     }
 
-    /* the full name of the nearest Windows.UI.Xaml base of a XAML type, or null */
+    /* the full name of the nearest framework base of a XAML type, or null: Windows.UI.Xaml's, or a class of WinUI 2 the shim
+     * serves (VirtualizingLayout, NavigationView) */
     static string? WindowsBase(IntPtr xamlType)
     {
         Ccw.ComAddRef(xamlType);
@@ -855,7 +996,13 @@ public static unsafe partial class NativeControls
             UI_Xaml_Markup_IXamlType_Call.get_FullName(t, &h);
             var name = HString.Read(h);
             HString.Delete(h);
-            if (name.StartsWith("Windows.UI.Xaml.", StringComparison.Ordinal)) { Ccw.ComRelease(t); return name; }
+            if (name.StartsWith("Windows.UI.Xaml.", StringComparison.Ordinal) ||
+                name.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal) && t != xamlType && ShimFactory.UnoTypeOf(name) is { IsSealed: false } &&
+                ClassTable.Interfaces(name) != null)
+            {
+                Ccw.ComRelease(t);
+                return name;
+            }
             if (UI_Xaml_Markup_IXamlType_Call.get_BaseType(t, &next) < 0) next = IntPtr.Zero;
             Ccw.ComRelease(t);
             t = next;

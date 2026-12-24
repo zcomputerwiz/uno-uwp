@@ -66,11 +66,13 @@ public static unsafe class TitleBarHost
             case Extended:
                 extended = l != IntPtr.Zero;
                 Ccw.Log($"view extended into the title bar: {extended}");
+                TellNavigation();
                 Refresh();
                 return true;
             case Show:   /* not in full screen mode */
                 shown = l != IntPtr.Zero;
                 Ccw.Log($"caption buttons shown: {shown}");
+                TellNavigation();
                 Update();
                 return true;
             case >= SetColor and < SetColor + (int)Part.Count:
@@ -85,6 +87,9 @@ public static unsafe class TitleBarHost
         }
         return false;
     }
+
+    /* NavigationView puts its menu button below the title bar the view is extended into */
+    static void TellNavigation() => MuxControls.HostTitleBar.Set(extended ? StripHeight : 0, extended && shown);
 
     public static void SetActive(bool value) { active = value; Update(); }
     public static void SizeChanged() => Refresh();

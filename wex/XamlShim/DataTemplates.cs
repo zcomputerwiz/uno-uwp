@@ -116,7 +116,14 @@ public unsafe partial class UI_Xaml_Markup_XamlReader_Factory
     int IUI_Xaml_Markup_IXamlReaderStatics_Abi.Load(IntPtr xaml, IntPtr* result)
     {
         object built;
-        try { built = Microsoft.UI.Xaml.Markup.XamlReader.Load(HString.Read(xaml)); }
+        var text = HString.Read(xaml);
+        try
+        {
+            /* the stand-ins of the application's types in it */
+            try { NativeControls.Prepare(System.Xml.Linq.XElement.Parse(text)); }
+            catch (System.Xml.XmlException) { }   /* the reader says what is wrong */
+            built = Microsoft.UI.Xaml.Markup.XamlReader.Load(text);
+        }
         catch (Exception e)
         {
             *result = IntPtr.Zero;

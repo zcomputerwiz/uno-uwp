@@ -32,11 +32,72 @@ static unsafe class SelfTest
         Check(one && two && back && frame.Content?.GetType() == first && frame.CurrentSourcePageType == first && frame.BackStackDepth == 0 && frame.CanGoForward &&
               told.SequenceEqual(["New FirstPage a", "New SecondPage b", "Back FirstPage a"]),
               $"navigation to pages made in memory, and back: {frame.Content?.GetType().Name}, {string.Join(", ", told)}");
+
+        /* the history as the application gets it: IVector<PageStackEntry> */
+        frame.Navigate(second);
+        IntPtr native = Ccw.Get(Shim.For(frame), Iids.UI_Xaml_Controls_IFrame2), stack = IntPtr.Zero, entry = IntPtr.Zero;
+        int got = UI_Xaml_Controls_IFrame2_Call.get_BackStack(native, &stack);
+        uint size = 0;
+        int counted = -1, read = -1;
+        var vector = PInterface.Iid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};rc(Windows.UI.Xaml.Navigation.PageStackEntry;" +
+                                    PInterface.Sig(Iids.UI_Xaml_Navigation_IPageStackEntry) + "))");
+        if (got >= 0 && Ccw.QueryInterface(stack, vector, out var list) >= 0)
+        {
+            counted = ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)list)[7])(list, &size);
+            read = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)(*(IntPtr**)list)[6])(list, 0, &entry);
+            Ccw.ComRelease(list);
+        }
+        Check(counted == 0 && size == 1 && read == 0 && Shim.UnoOf(entry) is Mux.Navigation.PageStackEntry { SourcePageType: var page } && page == first,
+              $"the back stack as a vector: {got:x8} {counted:x8} {size} entries, {read:x8}");
+        if (entry != IntPtr.Zero) Ccw.ComRelease(entry);
+        if (stack != IntPtr.Zero) Ccw.ComRelease(stack);
+        Ccw.ComRelease(native);
+    }
+
+    /* a layout over the stand-in's base without an application behind it: Uno's own behaviour, no endless call */
+    static void Layouts()
+    {
+        var layout = new VirtualizingLayoutStandIn();
+        IntPtr p = Ccw.Get(Shim.For(layout), Iids.Microsoft_UI_Xaml_Controls_IVirtualizingLayoutOverrides);
+        var repeater = new Mux.Controls.ItemsRepeater { ItemsSource = new[] { "a" }, Layout = layout };
+        string measured;
+        try { repeater.Measure(new global::Windows.Foundation.Size(100, 100)); measured = "measured"; }
+        catch (NotImplementedException) { measured = "NotImplementedException"; }
+        Check(p != IntPtr.Zero && measured == "NotImplementedException", $"a layout without a measure: overrides {(p != IntPtr.Zero ? "there" : "missing")}, {measured}");
+        if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* the lists of a ShapeVisual and of a gradient brush: IVector under the interface ids an application asks for */
+    static unsafe void CompositionLists()
+    {
+        var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        void Fill(object list, object item, Guid itemIid, string iid, Func<int> count)
+        {
+            IntPtr p = Ccw.Get(Shim.For(list)), native = Ccw.Get(Shim.For(item), itemIid), again = IntPtr.Zero;
+            uint size = 0;
+            int hr = Ccw.QueryInterface(p, new Guid(iid), out var vector);
+            if (hr >= 0)
+            {
+                hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)(*(IntPtr**)vector)[13])(vector, native);
+                ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)vector)[7])(vector, &size);
+                if (hr >= 0) ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)(*(IntPtr**)vector)[6])(vector, 0, &again);
+                Ccw.ComRelease(vector);
+            }
+            Check(hr == 0 && size == 1 && count() == 1 && again == native, $"{list.GetType().Name} as a vector: {hr:x8}, {size} item, Uno has {count()}, the same back {again == native}");
+            if (again != IntPtr.Zero) Ccw.ComRelease(again);
+            Ccw.ComRelease(native);
+            Ccw.ComRelease(p);
+        }
+        var shapes = c.CreateShapeVisual().Shapes;
+        Fill(shapes, c.CreateSpriteShape(), Iids.UI_Composition_ICompositionShape, "42d4219a-be1b-5091-8f1e-90270840fc2d", () => shapes.Count);
+        var stops = c.CreateLinearGradientBrush().ColorStops;
+        Fill(stops, c.CreateColorGradientStop(), Iids.UI_Composition_ICompositionColorGradientStop, "bf2e107e-f3db-56cd-91ed-c1129406d552", () => stops.Count);
     }
 
     /* the composition classes Uno has not: a shadow keeps its values, a group starts its animations on the object */
     static unsafe void OwnComposition()
     {
+        CompositionLists();
         var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
         IntPtr compositor = Ccw.Get(Shim.For(c), Iids.UI_Composition_ICompositor2), shadow = IntPtr.Zero, group = IntPtr.Zero;
         float blur = 0; int count = 0;
@@ -127,6 +188,20 @@ static unsafe class SelfTest
         var d = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(e.ToString());
         byte? Red(string theme) => d.ThemeDictionaries.TryGetValue(theme, out var t) && ((Mux.ResourceDictionary)t).TryGetValue("B", out var b) ? (b as Mux.Media.SolidColorBrush)?.Color.R : null;
         Check(d.ThemeDictionaries.Count == 2 && Red("Light") == 1 && Red("Default") == 2, $"theme dictionaries in files of their own: {d.ThemeDictionaries.Count}, {Red("Light")}, {Red("Default")}");
+    }
+
+    /* a dictionary named without a scheme is beside the file that names it, or above it, or from the package's root */
+    static void RelativeFiles()
+    {
+        const string ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
+        System.Xml.Linq.XDocument File(string key, string merged = "") => System.Xml.Linq.XDocument.Parse($"<ResourceDictionary {ns}>" +
+            (merged == "" ? "" : $"<ResourceDictionary.MergedDictionaries>{merged}</ResourceDictionary.MergedDictionaries>") + $"<x:String x:Key='{key}'>v</x:String></ResourceDictionary>");
+        var e = System.Xml.Linq.XElement.Parse($"<ResourceDictionary {ns}><ResourceDictionary.MergedDictionaries><ResourceDictionary Source='ms-appx:///Lib/Themes/All.xaml'/></ResourceDictionary.MergedDictionaries></ResourceDictionary>");
+        XbfLoader.InlineMerged(e, [("\\Files\\Lib\\Themes\\All.xbf", File("all", "<ResourceDictionary Source='Icons.xaml'/><ResourceDictionary Source='../Up.xaml'/><ResourceDictionary Source='/Root.xaml'/>")),
+            ("\\Files\\Lib\\Themes\\Icons.xbf", File("icons")), ("\\Files\\Lib\\Up.xbf", File("up")), ("\\Files\\Root.xbf", File("root"))], 0, "self-test", removeMissing: false);
+        var d = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(e.ToString());
+        var missing = "all icons up root".Split(' ').Where(k => !d.TryGetValue(k, out _)).ToList();
+        Check(missing.Count == 0, $"dictionaries named without a scheme: missing {string.Join(", ", missing)}");
     }
 
     /* forms of markup that Windows reads and Uno's reader does not (MarkupShapes) */
@@ -232,9 +307,11 @@ static unsafe class SelfTest
             SmallStack();
             Markup();
             ThemeFiles();
+        RelativeFiles();
             TextValues();
             WindowCompositor();
             OwnComposition();
+            Layouts();
             WrapGridPanelTest.Run(Check);
             /* the members of Uno's the start focus uses, so that an update of Uno breaks this test and not the focus */
             Check(StartFocus.Missing.Length == 0, "start focus, Uno's VisualTree.GetFocusManagerForElement, FocusManager.SetWindowFocus(bool, bool), " +
@@ -751,7 +828,9 @@ static unsafe class SelfTest
     {
         object[] values = [new Mux.Thickness(1, 2, 3, 4), new Mux.CornerRadius(5, 6, 7, 8), new Mux.GridLength(2, Mux.GridUnitType.Star), Mux.GridLength.Auto,
                            new Mux.Duration(TimeSpan.FromMilliseconds(250)), Mux.Duration.Forever, Mux.Duration.Automatic,
-                           Windows.UI.Color.FromArgb(1, 2, 3, 4), new Windows.UI.Text.FontWeight(700)];
+                           Windows.UI.Color.FromArgb(1, 2, 3, 4), new Windows.UI.Text.FontWeight(700),
+                           new Windows.Foundation.Point(1, 2.5), new Windows.Foundation.Size(3, 4), new Windows.Foundation.Rect(1, 2, 3, 4),
+                           Mux.Visibility.Collapsed, Mux.Media.Stretch.UniformToFill];
         foreach (var v in values)
         {
             var p = Boxing.Box(v);

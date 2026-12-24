@@ -15,6 +15,8 @@ sealed unsafe class StructReference : ShimObject
 
     static byte[] Doubles(params double[] v) => MemoryMarshal.AsBytes<double>(v).ToArray();
     static double At(byte[] b, int i) => BitConverter.ToDouble(b, 8 * i);
+    static byte[] Floats(params double[] v) => MemoryMarshal.AsBytes<float>(Array.ConvertAll(v, d => (float)d)).ToArray();
+    static float FloatAt(byte[] b, int i) => BitConverter.ToSingle(b, 4 * i);
     static byte[] Join(byte[] a, int b) => [.. a, .. BitConverter.GetBytes(b), 0, 0, 0, 0];
 
     static Kind Make(string name, string fields, int size, Func<object, byte[]> write, Func<byte[], object> read) =>
@@ -34,6 +36,15 @@ sealed unsafe class StructReference : ShimObject
         [typeof(Mux.Duration)] = Make("Windows.UI.Xaml.Duration", "struct(Windows.Foundation.TimeSpan;i8);enum(Windows.UI.Xaml.DurationType;i4)", 16,
             o => { var d = (Mux.Duration)o; return Join(BitConverter.GetBytes(d.HasTimeSpan ? d.TimeSpan.Ticks : 0L), d.HasTimeSpan ? 1 : d == Mux.Duration.Forever ? 2 : 0); },
             b => BitConverter.ToInt32(b, 8) switch { 1 => new Mux.Duration(TimeSpan.FromTicks(BitConverter.ToInt64(b, 0))), 2 => Mux.Duration.Forever, _ => Mux.Duration.Automatic }),
+        [typeof(Windows.Foundation.Point)] = Make("Windows.Foundation.Point", "f4;f4", 8,
+            o => { var p = (Windows.Foundation.Point)o; return Floats(p.X, p.Y); },
+            b => new Windows.Foundation.Point(FloatAt(b, 0), FloatAt(b, 1))),
+        [typeof(Windows.Foundation.Size)] = Make("Windows.Foundation.Size", "f4;f4", 8,
+            o => { var s = (Windows.Foundation.Size)o; return Floats(s.Width, s.Height); },
+            b => new Windows.Foundation.Size(FloatAt(b, 0), FloatAt(b, 1))),
+        [typeof(Windows.Foundation.Rect)] = Make("Windows.Foundation.Rect", "f4;f4;f4;f4", 16,
+            o => { var r = (Windows.Foundation.Rect)o; return Floats(r.X, r.Y, r.Width, r.Height); },
+            b => new Windows.Foundation.Rect(FloatAt(b, 0), FloatAt(b, 1), FloatAt(b, 2), FloatAt(b, 3))),
         [typeof(Windows.UI.Color)] = Make("Windows.UI.Color", "u1;u1;u1;u1", 4,
             o => { var c = (Windows.UI.Color)o; return [c.A, c.R, c.G, c.B]; },
             b => Windows.UI.Color.FromArgb(b[0], b[1], b[2], b[3])),
@@ -41,6 +52,26 @@ sealed unsafe class StructReference : ShimObject
             o => BitConverter.GetBytes(((Windows.UI.Text.FontWeight)o).Weight),
             b => new Windows.UI.Text.FontWeight(BitConverter.ToUInt16(b, 0))),
     };
+
+    /* an enumeration of the framework (Visibility, Stretch): Uno has them all with Int32 values */
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Kind?> enums = new();
+
+    static Kind? KindOf(Type type)
+    {
+        if (kinds.TryGetValue(type, out var known)) return known;
+        if (!type.IsEnum || type.FullName is not { } full) return null;
+        return enums.GetOrAdd(type, t =>
+        {
+            const string uno = "Microsoft.UI.Xaml.";
+            var name = full.StartsWith(uno, StringComparison.Ordinal) ? "Windows.UI.Xaml." + full[uno.Length..]
+                     : full.StartsWith("Windows.", StringComparison.Ordinal) ? full : null;
+            if (name == null) return null;
+            var field = t.IsDefined(typeof(FlagsAttribute), false) ? "u4" : "i4";
+            return new Kind(name, PInterface.Iid($"pinterface({{61c17706-2d65-11e0-9ae8-d48564015472}};enum({name};{field}))"), 4,
+                            o => BitConverter.GetBytes(unchecked((int)Convert.ToInt64(o, System.Globalization.CultureInfo.InvariantCulture))),
+                            v => Enum.ToObject(t, BitConverter.ToInt32(v, 0)));
+        });
+    }
 
     static readonly IntPtr vtbl = MakeVtbl();
 
@@ -58,12 +89,12 @@ sealed unsafe class StructReference : ShimObject
 
     /* an AddRef'd IReference<T>, or zero for another type */
     public static IntPtr Box(object value) =>
-        kinds.TryGetValue(value.GetType(), out var kind) ? Ccw.Get(new StructReference(kind, kind.Write(value)), kind.Iid) : IntPtr.Zero;
+        KindOf(value.GetType()) is { } kind ? Ccw.Get(new StructReference(kind, kind.Write(value)), kind.Iid) : IntPtr.Zero;
 
     /* the structure in an IReference<T> for a property of that type (or of its Nullable), else null */
     public static object? Read(IntPtr p, Type target)
     {
-        if (!kinds.TryGetValue(Nullable.GetUnderlyingType(target) ?? target, out var kind) || Ccw.QueryInterface(p, kind.Iid, out var reference) < 0) return null;
+        if (KindOf(Nullable.GetUnderlyingType(target) ?? target) is not { } kind || Ccw.QueryInterface(p, kind.Iid, out var reference) < 0) return null;
         var bytes = new byte[kind.Size];
         int hr;
         fixed (byte* b = bytes) hr = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)(*(IntPtr**)reference)[6])(reference, b);
