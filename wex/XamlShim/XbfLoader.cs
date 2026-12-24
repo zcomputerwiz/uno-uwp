@@ -118,6 +118,7 @@ public static unsafe partial class XbfLoader
         {
         case UnoControls.UserControl user: user.Content = built; break;
         case UnoControls.ContentControl control: control.Content = built; break;
+        case UnoControls.ContentPresenter presenter: presenter.Content = built; break;
         case UnoControls.Panel:
             MoveChildren((UnoControls.Panel)built, panel!);
             built = panel!;

@@ -193,6 +193,52 @@ static unsafe class SelfTest
               $"a default value of -1 for an unsigned property: {Values.Convert(-1, typeof(uint))}");
     }
 
+    /* an application goes through a resource dictionary (Windows Terminal through its theme dictionaries) */
+    static unsafe void DictionaryEntries()
+    {
+        var dictionary = new Mux.ResourceDictionary { ["a"] = 1.5, ["b"] = "text" };
+        const string pair = "pinterface({02b51929-c1c4-4a7e-8940-0312b5c18500};cinterface(IInspectable);cinterface(IInspectable))";
+        IntPtr first;
+        var iterable = Ccw.Get(Shim.For(dictionary), PInterface.Iid($"pinterface({{faa585ea-6214-4217-afda-7f46de5869b3}};{pair})"));
+        int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)iterable)[6])(iterable, &first);
+        var got = new List<string>();
+        byte more = 0;
+        if (hr == 0) ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)(*(IntPtr**)first)[7])(first, &more);
+        while (more != 0 && got.Count < 5)
+        {
+            IntPtr entry, key, value;
+            hr |= ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)first)[6])(first, &entry);
+            if (hr != 0) break;
+            hr |= ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)entry)[6])(entry, &key);
+            hr |= ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)entry)[7])(entry, &value);
+            got.Add(FormattableString.Invariant($"{Boxing.Unbox(key)}={Boxing.Unbox(value)}"));
+            ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)(*(IntPtr**)first)[8])(first, &more);
+        }
+        got.Sort(StringComparer.Ordinal);
+        Check(hr == 0 && got.SequenceEqual(["a=1.5", "b=text"]), $"the entries of a dictionary one after the other: {hr:x8} {string.Join(" ", got)}");
+    }
+
+    /* a property of type Uri gives the system's object */
+    static unsafe void Uris()
+    {
+        const string text = "ms-appx:///Library/Themes/Generic.xaml";
+        IntPtr p = Boxing.Box(new Uri(text)), h = IntPtr.Zero;
+        int hr = p == IntPtr.Zero ? -1 : ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)p)[6])(p, &h);
+        var back = hr == 0 ? HString.Read(h) : "";
+        Check(hr == 0 && back == text && Boxing.Box(new Uri("a/b.xaml", UriKind.Relative)) == IntPtr.Zero, $"a Uri as an object: {hr:x8} {back}");
+        if (h != IntPtr.Zero) HString.Delete(h);
+        if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* which types of a XAML file are the application's own and get a stand-in */
+    static void ApplicationTypes()
+    {
+        string[] own = ["CalculatorApp.Controls", "Microsoft.Terminal.UI", "Microsoft.Toolkit.Uwp.UI.Controls", "Microsoft.Graphics.Canvas.UI.Xaml", "Microsoft.UIKit"],
+                 framework = ["Windows.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls.Primitives", "Microsoft.UI"];
+        var wrong = own.Where(n => NativeControls.ApplicationType("using:" + n, "X") != n + ".X").Concat(framework.Where(n => NativeControls.ApplicationType("using:" + n, "X") != null)).ToArray();
+        Check(wrong.Length == 0, "an application's own types by their namespace: " + (wrong.Length == 0 ? "right" : "wrong for " + string.Join(", ", wrong)));
+    }
+
     /* every structure of a property goes to the ABI's and back (Uno's Duration has no member for its kind) */
     static void Structures()
     {
@@ -487,6 +533,9 @@ static unsafe class SelfTest
         BatchWithoutWindow();
             TextValues();
             DefaultInterfaces();
+            ApplicationTypes();
+            DictionaryEntries();
+            Uris();
             Structures();
             PanelRoot();
             WindowCompositor();

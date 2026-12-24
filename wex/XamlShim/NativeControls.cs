@@ -236,14 +236,15 @@ public static unsafe partial class NativeControls
     [GeneratedRegex(@"(\w+)\s*=")]
     private static partial Regex MemberAssignment();
 
-    static string? ApplicationType(XNamespace ns, string localName)
+    internal static string? ApplicationType(XNamespace ns, string localName)
     {
         var n = ns.NamespaceName;
         if (!n.StartsWith("using:", StringComparison.Ordinal) || localName.Contains('.')) return null;
         var clr = n["using:".Length..];
-        /* Win2D's controls are the package's own, whatever their name says */
-        if (clr.StartsWith("Windows.", StringComparison.Ordinal) ||
-            clr.StartsWith("Microsoft.", StringComparison.Ordinal) && !clr.StartsWith("Microsoft.Graphics.Canvas", StringComparison.Ordinal)) return null;
+        /* the framework's are Windows.* and Microsoft.UI.* (the controls library, which is Uno's here). Everything else is the
+         * package's own, whatever its name says: Win2D, the Community Toolkit, and the applications of Microsoft
+         * (Microsoft.Terminal.UI, Microsoft.Media.Player.Converters) */
+        if (clr.StartsWith("Windows.", StringComparison.Ordinal) || clr == "Microsoft.UI" || clr.StartsWith("Microsoft.UI.", StringComparison.Ordinal)) return null;
         return clr + "." + localName;
     }
 
@@ -307,7 +308,7 @@ public static unsafe partial class NativeControls
     [ThreadStatic] static object? pending;
 
     /* the stand-in types of the application's elements in a XAML document (namespaces using:X outside Windows and
-     * Microsoft), defined before Uno reads it */
+     * Microsoft.UI), defined before Uno reads it */
     public static void Prepare(XElement root)
     {
         foreach (var e in root.DescendantsAndSelf())

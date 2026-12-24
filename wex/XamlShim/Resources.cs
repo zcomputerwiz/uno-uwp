@@ -102,5 +102,101 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int Clear(IntPtr b) => Run("IMap.Clear", () => { Dict(b).Clear(); return 0; });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int First(IntPtr b, IntPtr* iterator) { Ccw.NotImplemented("IIterable<IKeyValuePair>.First"); *iterator = IntPtr.Zero; return unchecked((int)0x80004001); }
+    static int First(IntPtr b, IntPtr* iterator) => Run("IIterable.First", () =>
+    {
+        /* the entries as they are now: an application may change the dictionary while it goes through them */
+        *iterator = Ccw.GetDefault(new DictionaryIterator(Dict(b).Select(e => new DictionaryEntryShim(e.Key, e.Value)).ToList()));
+        return 0;
+    });
+
+    internal static readonly string PairSig = $"pinterface({IKeyValuePair};{Object};{Object})";
+}
+
+/* IKeyValuePair<Object, Object>: one entry of a resource dictionary */
+sealed unsafe class DictionaryEntryShim(object key, object? value) : ShimObject
+{
+    readonly object key = key;
+    readonly object? value = value;
+
+    static readonly (Guid, IntPtr, Func<object, bool>)[] table = [(PInterface.Iid(UI_Xaml_ResourceDictionary.PairSig), Make(), _ => true)];
+
+    public override string RuntimeClassName => "Windows.Foundation.Collections.IKeyValuePair`2<Object, Object>";
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
+
+    static IntPtr Make()
+    {
+        var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(DictionaryEntryShim), sizeof(IntPtr) * 8);
+        Ccw.FillInspectable(v);
+        v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetKey;
+        v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetValue;
+        return (IntPtr)v;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int GetKey(IntPtr b, IntPtr* result) => Get("IKeyValuePair.get_Key", ((DictionaryEntryShim)Ccw.Target(b)).key, result);
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int GetValue(IntPtr b, IntPtr* result) => Get("IKeyValuePair.get_Value", ((DictionaryEntryShim)Ccw.Target(b)).value, result);
+
+    static int Get(string what, object? o, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        /* the key of an implicit style is its Type: on Windows its name */
+        try { *result = Boxing.BoxObject(o is Type t ? t.FullName!.Replace("Microsoft.UI.Xaml.", "Windows.UI.Xaml.") : o); return 0; }
+        catch (Exception e) { return Ccw.Fail(what, e); }
+    }
+}
+
+/* IIterator<IKeyValuePair<Object, Object>> */
+sealed unsafe class DictionaryIterator(List<DictionaryEntryShim> entries) : ShimObject
+{
+    readonly List<DictionaryEntryShim> entries = entries;
+    int index;
+
+    static readonly (Guid, IntPtr, Func<object, bool>)[] table =
+        [(PInterface.Iid($"pinterface({{6a79e863-4300-459a-9966-cbb660963ee1}};{UI_Xaml_ResourceDictionary.PairSig})"), Make(), _ => true)];
+
+    public override string RuntimeClassName => "Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<Object, Object>>";
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
+
+    static IntPtr Make()
+    {
+        var v = (IntPtr*)RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(DictionaryIterator), sizeof(IntPtr) * 10);
+        Ccw.FillInspectable(v);
+        v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&GetCurrent;
+        v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)&GetHasCurrent;
+        v[8] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)&MoveNext;
+        v[9] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, uint*, int>)&GetMany;
+        return (IntPtr)v;
+    }
+
+    static DictionaryIterator Self(IntPtr b) => (DictionaryIterator)Ccw.Target(b);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int GetCurrent(IntPtr b, IntPtr* item)
+    {
+        var s = Self(b);
+        *item = IntPtr.Zero;
+        if (s.index >= s.entries.Count) return unchecked((int)0x8000000B);   /* E_BOUNDS */
+        *item = Ccw.GetDefault(s.entries[s.index]);
+        return 0;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int GetHasCurrent(IntPtr b, byte* has) { var s = Self(b); *has = (byte)(s.index < s.entries.Count ? 1 : 0); return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int MoveNext(IntPtr b, byte* has)
+    {
+        var s = Self(b);
+        if (s.index < s.entries.Count) s.index++;
+        *has = (byte)(s.index < s.entries.Count ? 1 : 0);
+        return 0;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int GetMany(IntPtr b, uint capacity, IntPtr* items, uint* actual)
+    {
+        var s = Self(b);
+        uint n = 0;
+        while (s.index < s.entries.Count && n < capacity) items[n++] = Ccw.GetDefault(s.entries[s.index++]);
+        *actual = n;
+        return 0;
+    }
 }

@@ -140,10 +140,32 @@ public static unsafe class Boxing
         case Guid v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateGuid(Statics(), v, &result)); return AsReference(result, "g16");
         case TimeSpan v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateTimeSpan(Statics(), v.Ticks, &result)); return AsReference(result, "struct(Windows.Foundation.TimeSpan;i8)");
         case DateTimeOffset v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDateTime(Statics(), ToDateTime(v), &result)); return AsReference(result, "struct(Windows.Foundation.DateTime;i8)");
+        case Uri u: return MakeUri(u);
         /* a list of objects (RadioButtons.Items, an ObservableCollection<object>): IVector<Object> over it, one per list */
         case IList<object> list:
             return Ccw.Get(objectLists.GetValue(list, l => new VectorShim(new AbiList<object>((IList<object>)l), false, "Windows.Foundation.Collections.IVector`1<Object>")));
         default: return StructReference.Box(value) is var r && r != IntPtr.Zero ? r : throw new NotSupportedException("cannot box " + value.GetType().FullName);
+        }
+    }
+
+    /* a System.Uri as the system's Windows.Foundation.Uri (ResourceDictionary.Source, FrameworkElement.BaseUri); the text as it
+     * was given, which that class takes with escapes and all. A relative one has no such object: null, as for no URI. */
+    static IntPtr MakeUri(Uri uri)
+    {
+        if (!uri.IsAbsoluteUri) { Ccw.Log($"a relative URI as an object: {uri.OriginalString}"); return IntPtr.Zero; }
+        IntPtr name = HString.Create("Windows.Foundation.Uri"), text = HString.Create(uri.OriginalString), factory = IntPtr.Zero, result = IntPtr.Zero;
+        try
+        {
+            var iid = new Guid("44a9796f-723e-4fdf-a218-033e75b0c084");     /* IUriRuntimeClassFactory; CreateUri is its first method */
+            Marshal.ThrowExceptionForHR(RoGetActivationFactory(name, &iid, &factory));
+            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)(*(IntPtr**)factory)[6])(factory, text, &result));
+            return result;
+        }
+        finally
+        {
+            if (factory != IntPtr.Zero) Ccw.ComRelease(factory);
+            HString.Delete(text);
+            HString.Delete(name);
         }
     }
 
