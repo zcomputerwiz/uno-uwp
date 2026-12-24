@@ -81,8 +81,13 @@ internal sealed partial class ParagraphNode : BlockNode, IEmbeddedElementHost
 	// The whole-paragraph ParsedText for this node (shared by all its lines), or null if
 	// not yet formatted. Used by the render paint-walk (RichTextVisual.Paint draws the
 	// paragraph once via ParsedText.Draw at the node's arranged offset).
+	// WineExplorer: aligned in the arranged width, as the lines and the embedded elements are.
 	internal ParsedText? GetParsedText()
-		=> (m_lines.Count > 0 && m_lines[0].Line is SkiaTextLine line) ? line.ParsedText : null;
+		=> (m_lines.Count > 0 && m_lines[0].Line is SkiaTextLine line)
+			? m_arrangedWidth is { } width ? line.ParsedText.AlignedIn(width) : line.ParsedText
+			: null;
+
+	private double? m_arrangedWidth;
 
 	// Number of formatted lines in this paragraph (after MaxLines limiting), used by the control
 	// to detect MaxLines clipping for IsTextTrimmed.
@@ -641,6 +646,7 @@ internal sealed partial class ParagraphNode : BlockNode, IEmbeddedElementHost
 
 		MUX_ASSERT(!IsInfiniteF((float)finalSize.Width));
 		MUX_ASSERT(!IsInfiniteF((float)finalSize.Height));
+		m_arrangedWidth = finalSize.Width;
 
 		// Clear all drawing instructions from the drawing context.
 		// The drawing context is not used in Arrange, but should be cleared here since Arrange implies a Render to follow,

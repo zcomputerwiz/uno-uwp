@@ -258,3 +258,6 @@ every other Uno assembly is the unchanged 7.0.65 package.
 22. A list element with its items inside a template (`<PathFigureCollection><PathFigure/></PathFigureCollection>`) passes
     the check of a template read at run time (`src/Uno.UI/UI/Xaml/Markup/Reader/XamlObjectBuilder.cs`). The reader
     itself accepted it, but the check failed the whole template.
+23. The text of a `RichTextBlock` is aligned in the width it was arranged in, as its embedded elements are
+    (`src/Uno.UI/UI/Xaml/Documents/ParsedText.cs`, `BlockLayout/ParagraphNode.cs`). It was aligned in the width it was
+    measured with, so right-aligned or centred text and its embedded elements were drawn apart.

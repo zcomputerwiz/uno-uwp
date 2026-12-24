@@ -48,6 +48,17 @@ internal readonly struct ParsedText : IParsedText
 		_text = string.Concat(inlines.Select(InlineExtensions.GetText));
 	}
 
+	private ParsedText(in ParsedText other, double width)
+	{
+		this = other;
+		_availableSize = new Size(width, other._availableSize.Height);
+	}
+
+	/// <summary>
+	/// WineExplorer: the same lines, aligned in another width: a paragraph is arranged in a width that need not be the one it was measured with.
+	/// </summary>
+	internal ParsedText AlignedIn(double width) => width == _availableSize.Width ? this : new(this, width);
+
 	/// <summary>
 	/// Measures a block-level inline collection, i.e. one that belongs to a TextBlock (or Paragraph, in the future).
 	/// </summary>
