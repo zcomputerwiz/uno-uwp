@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 WineExplorer contributors
 //
-// Windows.UI.Xaml.Hosting.ElementCompositionPreview: for now a probe. Every member logs its call (with the elements and
-// objects it was given) and fails with E_NOTIMPL, so the application's use of it can be read from the log before the
-// members are built on Uno's composition. Composition objects of another compositor (Wine's Windows.UI.Composition)
+// Windows.UI.Xaml.Hosting.ElementCompositionPreview on Uno's composition. A member that is not built yet logs its call (with the
+// elements and objects it was given) and fails with E_NOTIMPL. Composition objects of another compositor (Wine's Windows.UI.Composition)
 // are named as foreign in the log.
 
 namespace XamlShim.Abi;
@@ -117,11 +116,21 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
     public int GetScrollViewerManipulationPropertySet(IntPtr scrollViewer, IntPtr* result)
     { *result = IntPtr.Zero; return Probe("GetScrollViewerManipulationPropertySet", Describe(scrollViewer)); }
 
-    public int SetImplicitShowAnimation(IntPtr element, IntPtr animation)
-        => Probe("SetImplicitShowAnimation", $"{Describe(element)}, {Describe(animation)}");
+    /* The animations with which an element comes and goes (the toolkit's Implicit.ShowAnimations). They are taken and not played: the element
+     * appears and disappears at once. An error here would end what the application does for the element beside them, and an animation that
+     * stops halfway would leave it transparent. */
+    public int SetImplicitShowAnimation(IntPtr element, IntPtr animation) => NotPlayed("SetImplicitShowAnimation", element, animation);
 
-    public int SetImplicitHideAnimation(IntPtr element, IntPtr animation)
-        => Probe("SetImplicitHideAnimation", $"{Describe(element)}, {Describe(animation)}");
+    public int SetImplicitHideAnimation(IntPtr element, IntPtr animation) => NotPlayed("SetImplicitHideAnimation", element, animation);
+
+    static int notPlayed;
+
+    static int NotPlayed(string member, IntPtr element, IntPtr animation)
+    {
+        if (Boxing.Unbox(element) is not Microsoft.UI.Xaml.UIElement) return Probe(member, Describe(element) + " (not an element)");
+        if (Interlocked.Exchange(ref notPlayed, 1) == 0) Ccw.Log($"{member}({Describe(element)}, {Describe(animation)}): implicit show and hide animations are not played");
+        return 0;
+    }
 
     /* "Translation" becomes a property of the element's visual that animations can use */
     public int SetIsTranslationEnabled(IntPtr element, byte value)
