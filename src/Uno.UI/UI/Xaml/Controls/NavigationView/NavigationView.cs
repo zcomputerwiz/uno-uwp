@@ -5102,8 +5102,9 @@ public partial class NavigationView : ContentControl
 		var coreTitleBar = m_coreTitleBar;
 		if (HostTitleBar.Height > 0)
 		{
-			// WineExplorer: Uno's CoreApplicationViewTitleBar has no metrics; the host's title bar, with the rule for RS5 and later
-			if (IsTitleBarAutoPaddingEnabled && HostTitleBar.IsVisible && !IsFullScreenOrTabletMode() &&
+			// WineExplorer: Uno's CoreApplicationViewTitleBar has no metrics; the host's title bar, with the rule for RS5 and later.
+			// The host's is not visible in full screen mode; IsFullScreenOrTabletMode() needs UIViewSettings, which Uno does not have.
+			if (IsTitleBarAutoPaddingEnabled && HostTitleBar.IsVisible &&
 				XamlRoot?.Content is { } hostRoot && TransformToVisual(hostRoot).TransformPoint(Point.Zero).Y == 0.0f)
 			{
 				topPadding = HostTitleBar.Height;
