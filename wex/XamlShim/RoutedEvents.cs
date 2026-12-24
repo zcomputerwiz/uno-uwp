@@ -6,7 +6,6 @@
 // public static XxxEvent properties, its handler type from the event Xxx; the .NET handler raises the application's
 // delegate like the generated event accessors do (Events.Raise).
 
-using System.Linq.Expressions;
 using System.Reflection;
 using Mux = Microsoft.UI.Xaml;
 
@@ -29,9 +28,8 @@ static class RoutedEvents
         return result;
     });
 
-    /* Native: the handler as the application passed it (to find it again in RemoveHandler); Invokable: its delegate
-     * interface, AddRef'd while subscribed */
-    sealed record Entry(Mux.UIElement Element, Mux.RoutedEvent Event, IntPtr Native, IntPtr Invokable, Delegate Handler);
+    /* Native: the handler as the application passed it (to find it again in RemoveHandler); Held: its delegate interface */
+    sealed record Entry(Mux.UIElement Element, Mux.RoutedEvent Event, IntPtr Native, HeldHandler Held, Delegate Handler);
 
     /* a boxed delegate (C++/WinRT's box_value(PointerEventHandler{...})): IReference<PointerEventHandler>, whose Value
      * (slot 6) is the delegate; null if handler is not one */
@@ -58,8 +56,6 @@ static class RoutedEvents
     }
     static readonly List<Entry> entries = new();
 
-    static readonly MethodInfo raise = typeof(Events).GetMethod("Raise", BindingFlags.NonPublic | BindingFlags.Static)!;
-
     public static int Add(UI_Xaml_UIElement shim, IntPtr routedEvent, IntPtr handler, bool handledEventsToo)
     {
         if (shim.UnoObject is not Mux.UIElement element || Boxing.Unbox(routedEvent) is not Mux.RoutedEvent e || handler == IntPtr.Zero)
@@ -85,12 +81,11 @@ static class RoutedEvents
             }
             invokable = unboxed;
         }
-        var parameters = info.Handler.GetMethod("Invoke")!.GetParameters().Select(p => Expression.Parameter(p.ParameterType, p.Name)).ToArray();
-        var body = Expression.Call(raise, Expression.Constant(invokable), Expression.Constant(shim, typeof(ShimObject)), Expression.Constant(info.Name),
-                                   Expression.Convert(parameters[0], typeof(object)), Expression.Convert(parameters[1], typeof(object)));
-        var callback = Expression.Lambda(info.Handler, body, parameters).Compile();
+        var held = new HeldHandler(invokable);
+        Ccw.ComRelease(invokable);
+        var callback = Events.Callback(info.Handler, held, shim, info.Name);
         element.AddHandler(e, callback, handledEventsToo);
-        lock (entries) entries.Add(new Entry(element, e, handler, invokable, callback));
+        lock (entries) entries.Add(new Entry(element, e, handler, held, callback));
         if (Ccw.Calls) Ccw.Log($"AddHandler {info.Name} on {element.GetType().Name} {(element as Mux.FrameworkElement)?.Name}, handled too {handledEventsToo}");
         return 0;
     }
@@ -106,7 +101,7 @@ static class RoutedEvents
         }
         if (found == null) return 0;   /* as on Windows: removing a handler that is not there is no error */
         element.RemoveHandler(e, found.Handler);
-        Ccw.ComRelease(found.Invokable);
+        found.Held.Remove();
         return 0;
     }
 }

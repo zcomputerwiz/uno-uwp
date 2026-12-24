@@ -557,6 +557,8 @@ static unsafe class SelfTest
             PartsOfTemplate();
             TextToSystemEnum();
             TextsOfUid();
+            HandlerRemovedWhileRaising();
+            HandlersOfRoutedEvents();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1202,6 +1204,53 @@ static unsafe class SelfTest
         }
         catch (Exception e) { got = e.Message + " " + page; }
         Check(got == "1 1 App.Interactivity.Interaction.Behaviors=2 App.Interactivity.Implicit.Shows=1", $"attached lists of the application: {got}");
+    }
+
+    /* a handler that another handler of the same event removes is not called any more: its delegate may be gone */
+    static unsafe void HandlerRemovedWhileRaising()
+    {
+        var button = new Mux.Controls.Button();
+        var shim = Shim.For(button);
+        var iid = new Guid("de8a02b7-3f0c-4a14-9b0b-6f7c1f3f2a11");     /* the event asks for none, it only invokes */
+        var calls = new List<string>();
+        var tokens = new long[3];
+        IntPtr Handler(string name, Action? then = null) => Ccw.Get(new NativeDelegate(iid, (_, _) => { calls.Add(name); then?.Invoke(); }), iid);
+        IntPtr a = Handler("a", () => { Events.Remove(shim, "IsEnabledChanged", tokens[1]); Events.Remove(shim, "IsEnabledChanged", tokens[0]); }), b = Handler("b"), c = Handler("c");
+        fixed (long* t = tokens)
+        {
+            Events.Add(shim, "IsEnabledChanged", a, t);
+            Events.Add(shim, "IsEnabledChanged", b, t + 1);
+            Events.Add(shim, "IsEnabledChanged", c, t + 2);
+        }
+        foreach (var h in new[] { a, b, c }) Ccw.ComRelease(h);
+        button.IsEnabled = false;
+        var once = string.Join(" ", calls);
+        button.IsEnabled = true;
+        Events.Remove(shim, "IsEnabledChanged", tokens[2]);
+        button.IsEnabled = false;
+        Check(once == "a c" && string.Join(" ", calls) == "a c c", $"a handler removed while the event is raised: {once}, then {string.Join(" ", calls)}");
+    }
+
+    /* UIElement.AddHandler and RemoveHandler: the handler is called with the event, and not after its removal, also when another one removes it */
+    static void HandlersOfRoutedEvents()
+    {
+        var button = new Mux.Controls.Button();
+        var shim = (UI_Xaml_UIElement)Shim.For(button);
+        var e = Mux.UIElement.TappedEvent;
+        var iid = Iids.UI_Xaml_Input_TappedEventHandler;
+        var raise = typeof(Mux.UIElement).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).First(m => m.Name == "RaiseEvent" && m.GetParameters().Length == 3);
+        void Tap() => raise.Invoke(button, new object?[] { e, new Mux.Input.TappedRoutedEventArgs(), Activator.CreateInstance(raise.GetParameters()[2].ParameterType) });
+        var calls = new List<string>();
+        IntPtr routed = Boxing.Box(e), a = IntPtr.Zero, b = IntPtr.Zero;
+        a = Ccw.Get(new NativeDelegate(iid, (_, _) => { calls.Add("a"); shim.RemoveHandler(routed, b); }), iid);
+        b = Ccw.Get(new NativeDelegate(iid, (_, _) => calls.Add("b")), iid);
+        int first = shim.AddHandler(routed, a, 1), second = shim.AddHandler(routed, b, 1);
+        Tap();
+        var once = string.Join(" ", calls);
+        shim.RemoveHandler(routed, a);
+        Tap();
+        Check(first == 0 && second == 0 && once == "a" && calls.Count == 1, $"AddHandler: {first:x8} {second:x8}, called {once}, then {string.Join(" ", calls)}");
+        foreach (var p in new[] { routed, a, b }) Ccw.ComRelease(p);
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

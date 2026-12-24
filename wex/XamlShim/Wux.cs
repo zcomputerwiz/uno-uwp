@@ -480,31 +480,33 @@ public unsafe partial class UI_Xaml_Window
     static readonly Guid closedHandler = new("d08e4f66-3457-57f2-ba0c-cb347133bd15");      /* TypedEventHandler<CoreWindow, CoreWindowEventArgs> */
     static readonly Guid sizeChangedHandler = new("318dbb67-4089-5690-9040-1d454fb2f686"); /* TypedEventHandler<CoreWindow, WindowSizeChangedEventArgs> */
     static readonly Guid visibilityHandler = new("14b7f692-5583-52a1-aa42-fc1843c0f748");  /* TypedEventHandler<CoreWindow, VisibilityChangedEventArgs> */
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<long, IntPtr> relayed = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<long, HeldHandler> relayed = new();
 
     int Relay(IntPtr handler, Guid iid, delegate*<IntPtr, IntPtr, long*, int> add, long* token)
     {
         if (handler == IntPtr.Zero) return unchecked((int)0x80070057);   /* E_INVALIDARG */
         if (FrameworkView.CoreWindow == IntPtr.Zero) { *token = Shim.Token(); return 0; }
-        Ccw.ComAddRef(handler);
+        var held = new HeldHandler(handler);
         var relay = new NativeDelegate(iid, (sender, args) =>
         {
+            var h = held.Take();
+            if (h == IntPtr.Zero) return;
             var self = Ccw.Get(this);
-            try { int hr = Shim.Invoke(handler, self, args); if (hr < 0) Ccw.Log($"Window event handler returned {hr:x8}"); }
-            finally { Ccw.ComRelease(self); }
+            try { int hr = Shim.Invoke(h, self, args); if (hr < 0) Ccw.Log($"Window event handler returned {hr:x8}"); }
+            finally { Ccw.ComRelease(self); Ccw.ComRelease(h); }
         });
         var r = Ccw.Get(relay, iid);
         int result = add(FrameworkView.CoreWindow, r, token);
         Ccw.ComRelease(r);
-        if (result < 0) Ccw.ComRelease(handler);
-        else relayed[*token] = handler;
+        if (result < 0) held.Remove();
+        else relayed[*token] = held;
         return result;
     }
 
     int Unrelay(long token, delegate*<IntPtr, long, int> remove)
     {
         if (!relayed.TryRemove(token, out var handler)) return 0;
-        Ccw.ComRelease(handler);
+        handler.Remove();
         return FrameworkView.CoreWindow == IntPtr.Zero ? 0 : remove(FrameworkView.CoreWindow, token);
     }
 

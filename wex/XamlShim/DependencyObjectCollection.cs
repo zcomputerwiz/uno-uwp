@@ -16,7 +16,7 @@ public unsafe partial class UI_Xaml_DependencyObjectCollection : IVectorOwner
                                                      PInterface.Sig(Iids.UI_Xaml_IDependencyObject) + "))");
 
     VectorShim? vector;
-    readonly Dictionary<long, (VectorChangedEventHandler<Mux.DependencyObject> Uno, IntPtr Native)> handlers = new();
+    readonly Dictionary<long, (VectorChangedEventHandler<Mux.DependencyObject> Uno, HeldHandler Native)> handlers = new();
 
     Mux.DependencyObjectCollection Collection => (Mux.DependencyObjectCollection)UnoObject!;
 
@@ -29,19 +29,21 @@ public unsafe partial class UI_Xaml_DependencyObjectCollection : IVectorOwner
     public int AddVectorChanged(IntPtr handler, long* token)
     {
         if (handler == IntPtr.Zero) return unchecked((int)0x80070057);   /* E_INVALIDARG */
-        Ccw.ComAddRef(handler);
+        var held = new HeldHandler(handler);
         VectorChangedEventHandler<Mux.DependencyObject> uno = (_, e) =>
         {
+            var h = held.Take();
+            if (h == IntPtr.Zero) return;
             IntPtr sender = Ccw.Get(this, observable), args = Ccw.Get(new VectorChangedArgs((int)e.CollectionChange, e.Index), VectorChangedArgs.Iid);
             try
             {
-                int hr = Shim.Invoke(handler, sender, args);
+                int hr = Shim.Invoke(h, sender, args);
                 if (hr < 0) Ccw.Log($"VectorChanged handler returned {hr:x8}");
             }
-            finally { Ccw.ComRelease(sender); Ccw.ComRelease(args); }
+            finally { Ccw.ComRelease(sender); Ccw.ComRelease(args); Ccw.ComRelease(h); }
         };
         *token = Shim.Token();
-        handlers[*token] = (uno, handler);
+        handlers[*token] = (uno, held);
         Collection.VectorChanged += uno;
         return 0;
     }
@@ -50,7 +52,7 @@ public unsafe partial class UI_Xaml_DependencyObjectCollection : IVectorOwner
     {
         if (!handlers.Remove(token, out var h)) return 0;
         Collection.VectorChanged -= h.Uno;
-        Ccw.ComRelease(h.Native);
+        h.Native.Remove();
         return 0;
     }
 }

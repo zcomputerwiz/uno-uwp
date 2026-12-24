@@ -12,7 +12,7 @@ namespace XamlShim.Abi;
 
 public static class Events
 {
-    sealed record Subscription(object Target, EventInfo Event, Delegate Handler, IntPtr Native);
+    sealed record Subscription(object Target, EventInfo Event, Delegate Handler, HeldHandler Native);
 
     static readonly ConcurrentDictionary<long, Subscription> subscriptions = new();
     static readonly MethodInfo raise = typeof(Events).GetMethod(nameof(Raise), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -33,22 +33,28 @@ public static class Events
             *token = 0;
             return unchecked((int)0x80004001);
         }
-        var parameters = type.GetMethod("Invoke")!.GetParameters().Select(p => Expression.Parameter(p.ParameterType, p.Name)).ToArray();
-        if (parameters.Length != 2)
+        int count = type.GetMethod("Invoke")!.GetParameters().Length;
+        if (count != 2)
         {
-            Ccw.NotImplemented($"{((ShimObject)shim).RuntimeClassName}.{name} event ({parameters.Length} parameters)");
+            Ccw.NotImplemented($"{((ShimObject)shim).RuntimeClassName}.{name} event ({count} parameters)");
             *token = 0;
             return unchecked((int)0x80004001);
         }
-        /* (sender, args) => Events.Raise(handler, shim, sender, args) */
-        var body = Expression.Call(raise, Expression.Constant(handler), Expression.Constant(shim, typeof(ShimObject)), Expression.Constant(name),
-                                   Expression.Convert(parameters[0], typeof(object)), Expression.Convert(parameters[1], typeof(object)));
-        var callback = Expression.Lambda(type, body, parameters).Compile();
-        Ccw.ComAddRef(handler);
+        var held = new HeldHandler(handler);
+        var callback = Callback(type, held, (ShimObject)shim, name);
         info.AddEventHandler(target, callback);
         *token = Shim.Token();
-        subscriptions[*token] = new Subscription(target, info, callback, handler);
+        subscriptions[*token] = new Subscription(target, info, callback, held);
         return 0;
+    }
+
+    /* a delegate of an Uno event's type: (sender, args) => Raise(held, shim, name, sender, args) */
+    internal static Delegate Callback(Type type, HeldHandler held, ShimObject shim, string name)
+    {
+        var parameters = type.GetMethod("Invoke")!.GetParameters().Select(p => Expression.Parameter(p.ParameterType, p.Name)).ToArray();
+        var body = Expression.Call(raise, Expression.Constant(held), Expression.Constant(shim, typeof(ShimObject)), Expression.Constant(name),
+                                   Expression.Convert(parameters[0], typeof(object)), Expression.Convert(parameters[1], typeof(object)));
+        return Expression.Lambda(type, body, parameters).Compile();
     }
 
     public static int Remove(object shim, string name, long token)
@@ -56,15 +62,15 @@ public static class Events
         if (subscriptions.TryRemove(token, out var s))
         {
             s.Event.RemoveEventHandler(s.Target, s.Handler);
-            Ccw.ComRelease(s.Native);
+            s.Native.Remove();
         }
         return 0;
     }
 
     /* the sender is the element's shim (its outer object when the application derived from it) */
-    static void Raise(IntPtr handler, ShimObject owner, string name, object? sender, object? args)
+    static void Raise(HeldHandler held, ShimObject owner, string name, object? sender, object? args)
     {
-        IntPtr s = IntPtr.Zero, a = IntPtr.Zero;
+        IntPtr s = IntPtr.Zero, a = IntPtr.Zero, handler = IntPtr.Zero;
         /* a dialog closed by its operation's Cancel: Windows raises no Closing (DialogShow.cs) */
         if (name == "Closing" && sender != null && sender == DialogOperation.Canceling) return;
         try
@@ -81,6 +87,7 @@ public static class Events
             s = sender != null && (sender == owner.UnoObject || owner is UI_Xaml_Application) ? Ccw.Get(owner) : Boxing.Box(sender);
             /* Uno's placeholder for "no arguments" (EventHandler<Object>: FlyoutBase.Opened and Closed) is null in WinRT */
             a = args == EventArgs.Empty ? IntPtr.Zero : Boxing.Box(args);
+            if ((handler = held.Take()) == IntPtr.Zero) return;       /* removed by another handler of this event */
             if (Ccw.Calls) Ccw.Log($"raising {owner.RuntimeClassName} {(owner.UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}.{name}");
             int hr = Shim.Invoke(handler, s, a);
             if (Ccw.Calls) Ccw.Log($"raised {owner.RuntimeClassName} {(owner.UnoObject as Microsoft.UI.Xaml.FrameworkElement)?.Name}.{name}: {hr:x8}");
@@ -110,6 +117,7 @@ public static class Events
         }
         finally
         {
+            if (handler != IntPtr.Zero) Ccw.ComRelease(handler);
             if (s != IntPtr.Zero) Ccw.ComRelease(s);
             if (a != IntPtr.Zero) Ccw.ComRelease(a);
         }
