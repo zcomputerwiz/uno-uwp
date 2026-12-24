@@ -101,24 +101,7 @@ public static unsafe partial class XbfLoader
 
             ApplyRootPropertyElements(top, shim.UnoObject);
 
-            var element = new XElement(content[0]);
-            foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) element.SetAttributeValue(ns.Name, ns.Value);
-            ResolveConditionalNamespaces(element);
-            RelativeSourceBindings(element);
-            TemplateKeyFrames.Rewrite(element, shimNamespace);
-            TemplateBrushes.Rewrite(element, shimNamespace);
-            ClipBinding.Rewrite(element, shimNamespace);
-            ShimClass.Rewrite(element, shimNamespace);
-            MapPackageUris(element);
-            UnclampEllipsisIcons(element);
-            NativeControls.Prepare(element);
-            QualifyTargetTypes(element);
-            QualifyAttachedSetters(element);
-            AliasResources(element);
-            if (top.Attribute(X + "Name")?.Value is { Length: > 0 } rootName) RootBinding.Rewrite(element, rootName, shimNamespace);
-            BindingAttributes(element);
-            SourceBinding.Rewrite(element, shimNamespace);
-            SetterTargets.Rewrite(element, shimNamespace);
+            var element = Prepared(content[0], top);
             using (var setters = SetterTargets.Begin())
             using (RootBinding.Begin(shim.UnoObject))
             {
@@ -158,7 +141,9 @@ public static unsafe partial class XbfLoader
                 if (hb < 0) bindings = IntPtr.Zero;
             }
             int hr = UI_Xaml_Markup_IComponentConnector_Call.Connect(connector, root, component);
-            Ccw.Log($"Connect {root} (root): {hr:x8}");
+            /* and to the bindings, which hold it when the root has bound properties of its own */
+            int hc = bindings != IntPtr.Zero ? UI_Xaml_Markup_IComponentConnector_Call.Connect(bindings, root, component) : 0;
+            Ccw.Log($"Connect {root} (root): {hr:x8}" + (bindings != IntPtr.Zero ? $", bindings {hc:x8}" : ""));
         }
         DeferredLoad.SetBindings(deferred, bindings);
         foreach (var (n, id) in connections)
@@ -229,6 +214,30 @@ public static unsafe partial class XbfLoader
         }
     }
 
+    /* an element of a compiled file as Uno's reader takes it, with the namespaces of the file's root */
+    static XElement Prepared(XElement source, XElement top)
+    {
+        var element = new XElement(source);
+        foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) element.SetAttributeValue(ns.Name, ns.Value);
+        ResolveConditionalNamespaces(element);
+        RelativeSourceBindings(element);
+        TemplateKeyFrames.Rewrite(element, shimNamespace);
+        TemplateBrushes.Rewrite(element, shimNamespace);
+        ClipBinding.Rewrite(element, shimNamespace);
+        ShimClass.Rewrite(element, shimNamespace);
+        MapPackageUris(element);
+        UnclampEllipsisIcons(element);
+        NativeControls.Prepare(element);
+        QualifyTargetTypes(element);
+        QualifyAttachedSetters(element);
+        AliasResources(element);
+        if (top.Attribute(X + "Name")?.Value is { Length: > 0 } rootName) RootBinding.Rewrite(element, rootName, shimNamespace);
+        BindingAttributes(element);
+        SourceBinding.Rewrite(element, shimNamespace);
+        SetterTargets.Rewrite(element, shimNamespace);
+        return element;
+    }
+
     /* the root's property elements of one object (<UserControl.RenderTransform><ScaleTransform x:Name=.../>): the object
      * is read on its own and set on the root, inside the load's connection scope so that its connection ID is found
      * (Snipping Tool's crop handles rotate their CornerTransform when loaded). Resources are read separately; attached
@@ -251,12 +260,11 @@ public static unsafe partial class XbfLoader
             }
             try
             {
-                var value = new XElement(children[0]);
-                foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) value.SetAttributeValue(ns.Name, ns.Value);
-                property.SetValue(target, Mux.Markup.XamlReader.Load(value.ToString()));
+                using var binding = RootBinding.Begin(target);
+                property.SetValue(target, Mux.Markup.XamlReader.Load(Prepared(children[0], top).ToString()));
                 if (Ccw.Calls) Ccw.Log($"root property element {name}: {property.GetValue(target)?.GetType().Name}");
             }
-            catch (Exception e) { Ccw.Log($"root property element {name}: {FirstLine(e)}"); }
+            catch (Exception e) { Ccw.Log($"root property element {name}: {FirstLine(e)}{(e.InnerException is { } inner ? ": " + FirstLine(inner) : "")}"); }
         }
     }
 

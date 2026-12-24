@@ -514,6 +514,9 @@ public static unsafe class Ccw
         return ((IntPtr)inner, instance);
     }
 
+    /* one of our own blocks: an application's object that gives it for an interface has not got that interface itself */
+    public static bool IsOwnBlock(IntPtr p) => p != IntPtr.Zero && (*(IntPtr**)p)[0] == QueryThunk;
+
     /* the shim object behind a native pointer: one of our blocks, or an outer object that aggregates one */
     public static ShimObject? Unwrap(IntPtr p)
     {

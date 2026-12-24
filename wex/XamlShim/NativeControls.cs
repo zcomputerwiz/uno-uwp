@@ -38,6 +38,7 @@ public static unsafe partial class NativeControls
     static readonly MethodInfo setText = typeof(NativeControls).GetMethod(nameof(SetText))!;
     static readonly MethodInfo applyingTemplate = typeof(NativeControls).GetMethod(nameof(ApplyingTemplate))!;
     static readonly MethodInfo applyTemplate = typeof(NativeControls).GetMethod(nameof(ApplyTemplate))!;
+    static readonly MethodInfo callLayout = typeof(NativeControls).GetMethod(nameof(CallLayout))!;
     /* the assembly of the stand-ins, for Uno's Frame, which finds a page's type by its assembly-qualified name */
     internal static Assembly StandInAssembly => module.Assembly;
 
@@ -88,6 +89,49 @@ public static unsafe partial class NativeControls
         {
             lock (names) names.Remove(name);
             if (abi != IntPtr.Zero) Ccw.ComRelease(abi);
+            Ccw.ComRelease(overrides);
+        }
+    }
+
+    /* the layout overrides of the application that run now, innermost last: a call to its base comes back to the stand-in */
+    [ThreadStatic] static List<(object Element, bool Arrange)>? inLayout;
+    /* the application's classes without layout overrides: their objects give our own IFrameworkElementOverrides */
+    static readonly ConcurrentDictionary<Type, bool> withoutLayout = new();
+
+    /* the application's MeasureOverride or ArrangeOverride (a panel that places its children itself); false when it has none,
+     * when it failed, or when this is its call to the base: Uno's then */
+    public static bool CallLayout(object self, bool arrange, Windows.Foundation.Size size, out Windows.Foundation.Size result)
+    {
+        result = default;
+        if (withoutLayout.ContainsKey(self.GetType())) return false;
+        var running = inLayout ??= [];
+        for (var i = running.Count - 1; i >= 0; i--)
+            if (ReferenceEquals(running[i].Element, self) && running[i].Arrange == arrange) return false;
+        var native = Native(self);
+        if (native == IntPtr.Zero || Ccw.QueryInterface(native, Iids.UI_Xaml_IFrameworkElementOverrides, out var overrides) < 0) return false;
+        if (Ccw.IsOwnBlock(overrides))
+        {
+            Ccw.ComRelease(overrides);
+            withoutLayout.TryAdd(self.GetType(), true);
+            return false;
+        }
+        running.Add((self, arrange));
+        try
+        {
+            Foundation_Size given = new() { Width = (float)size.Width, Height = (float)size.Height }, answer = default;
+            int hr = arrange ? UI_Xaml_IFrameworkElementOverrides_Call.ArrangeOverride(overrides, given, &answer)
+                             : UI_Xaml_IFrameworkElementOverrides_Call.MeasureOverride(overrides, given, &answer);
+            if (hr < 0)
+            {
+                Ccw.Log($"{(arrange ? "Arrange" : "Measure")}Override of {self.GetType().FullName}: {hr:x8}");
+                return false;
+            }
+            result = new Windows.Foundation.Size(answer.Width, answer.Height);
+            return true;
+        }
+        finally
+        {
+            running.RemoveAt(running.Count - 1);
             Ccw.ComRelease(overrides);
         }
     }
@@ -489,6 +533,36 @@ public static unsafe partial class NativeControls
                 a.MarkLabel(done);
                 a.Emit(OpCodes.Ret);
                 builder.DefineMethodOverride(apply, unoApply);
+            }
+
+            /* MeasureOverride and ArrangeOverride: the application's first */
+            foreach (var arrange in new[] { false, true })
+            {
+                var name = arrange ? "ArrangeOverride" : "MeasureOverride";
+                Type size = typeof(Windows.Foundation.Size);
+                var unoLayout = typeof(Microsoft.UI.Xaml.FrameworkElement).IsAssignableFrom(unoBase)
+                    ? unoBase.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [size], null) : null;
+                if (unoLayout == null || !unoLayout.IsVirtual || unoLayout.IsFinal || !(unoLayout.IsFamily || unoLayout.IsPublic || unoLayout.IsFamilyOrAssembly))
+                    continue;
+                var method = builder.DefineMethod(name, (unoLayout.IsPublic ? MethodAttributes.Public : MethodAttributes.Family) | MethodAttributes.Virtual |
+                                                        MethodAttributes.HideBySig, size, [size]);
+                var l = method.GetILGenerator();
+                var answer = l.DeclareLocal(size);
+                var runBase = l.DefineLabel();
+                l.Emit(OpCodes.Ldarg_0);
+                l.Emit(arrange ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+                l.Emit(OpCodes.Ldarg_1);
+                l.Emit(OpCodes.Ldloca, answer);
+                l.Emit(OpCodes.Call, callLayout);
+                l.Emit(OpCodes.Brfalse, runBase);
+                l.Emit(OpCodes.Ldloc, answer);
+                l.Emit(OpCodes.Ret);
+                l.MarkLabel(runBase);
+                l.Emit(OpCodes.Ldarg_0);
+                l.Emit(OpCodes.Ldarg_1);
+                l.Emit(OpCodes.Call, unoLayout);
+                l.Emit(OpCodes.Ret);
+                builder.DefineMethodOverride(method, unoLayout);
             }
 
             /* the application's input and focus overrides (a toolkit card that is not clickable does not handle the press, but
