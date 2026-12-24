@@ -20,6 +20,9 @@ public abstract class ShimObject
     public object? UnoObject;
     /* the interfaces of an object that is not a runtime class of the generated table (delegates, view sources) */
     internal virtual (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => null;
+    /* the class's default interface where the generated table does not say it: null is the first generated interface (that
+     * is the metadata's default), or the first of CustomInterfaces without any. A list class's is its vector. */
+    internal virtual Guid? DefaultInterface => null;
     internal CcwState? CcwData;
     /* the vector of a list class that has no interface but its list's (Boxing.ListOf) */
     internal VectorShim? ListVector;
@@ -114,6 +117,8 @@ internal sealed unsafe class CcwState
     public IntPtr Inner;                              /* the non-delegating block, when aggregated */
     public readonly ConcurrentDictionary<Guid, IntPtr> Blocks = new();
     public readonly (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[] Table;
+    /* the default interface: what an application gets for a value of the class, and calls without asking for it */
+    public readonly (Guid Iid, IntPtr Vtbl) Default;
 
     public CcwState(ShimObject managed)
     {
@@ -129,6 +134,7 @@ internal sealed unsafe class CcwState
         {
             /* a runtime class's generated interfaces, then those written by hand (a generic IMap<K,V>, ...) */
             Table = ClassTable.Interfaces(managed.RuntimeClassName) ?? [];
+            var first = managed.DefaultInterface ?? (Table.Length > 0 ? Table[0].Iid : null);
             if (managed.CustomInterfaces is { } custom)
                 Table = [.. custom, .. Table];   /* the hand-written one first, where a class has both */
             /* a list class of the framework (InlineCollection, ColumnDefinitionCollection): its default interface is IVector<T>,
@@ -138,7 +144,10 @@ internal sealed unsafe class CcwState
                 if ((managed.ListVector = Boxing.ListOf(list)) is { } vector) Table = vector.ListInterfaces;
                 else Ccw.Log($"{managed.RuntimeClassName} has no list interface");
             }
+            foreach (var (iid, vtbl, _) in Table)
+                if (first == null || iid == first) { Default = (iid, vtbl); break; }
         }
+        if (Default.Vtbl == IntPtr.Zero) Default = Table.Length > 0 ? (Table[0].Iid, Table[0].Vtbl) : (Ccw.IID_IInspectable, Ccw.InspectableVtbl);
     }
 
     /* the object's weak reference (IWeakReference): its own block, which answers only for itself */
@@ -160,15 +169,15 @@ internal sealed unsafe class CcwState
         return (IntPtr)p;
     });
 
-    /* the identity (IUnknown): the block of the first (default) interface */
-    public IntPtr Identity => Table.Length > 0 ? Block(Table[0].Iid, Table[0].Vtbl) : Block(Ccw.IID_IInspectable, Ccw.InspectableVtbl);
+    /* the identity (IUnknown): the block of the default interface */
+    public IntPtr Identity => Block(Default.Iid, Default.Vtbl);
 
     /* IInspectable has a block of its own, as on Windows, where the IInspectable of an element (an event's sender, an
      * object property) is not the pointer of its default interface: C++/CX compares such pointers directly */
     /* Its table is the default interface's, though: .NET Native makes the RCW of an object it first met as an Object
      * (an IComponentConnector.Connect target) from that pointer and later calls the class's members on it, as the
      * default interface (the pointer of a C++ object's IInspectable is that of its first interface). */
-    public IntPtr Inspectable => Block(Ccw.IID_IInspectable, Table.Length > 0 ? Table[0].Vtbl : Ccw.InspectableVtbl);
+    public IntPtr Inspectable => Block(Ccw.IID_IInspectable, Default.Vtbl);
 
     public int LocalQuery(Guid iid, IntPtr* result)
     {
@@ -474,7 +483,7 @@ public static unsafe class Ccw
     {
         if (o == null) return IntPtr.Zero;
         var s = StateOf(o);
-        return Get(o, s.Table.Length > 0 ? s.Table[0].Iid : IID_IInspectable);
+        return Get(o, s.Default.Iid);
     }
 
     /* an AddRef'd pointer to one interface of o */

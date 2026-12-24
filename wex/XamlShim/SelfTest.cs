@@ -167,6 +167,32 @@ static unsafe class SelfTest
     }
 
     /* text of a page as values of the framework's types, by the names an application's metadata has for them */
+    /* the pointer an application gets for a value of a class is that of the class's default interface, also where the class has
+     * interfaces written by hand (Windows Terminal set an island's Content on IDesktopWindowXamlSourceNative) */
+    static void DefaultInterfaces()
+    {
+        const string vector = "913337e9-11a1-4345-a3a2-4e7f956e222d", observable = "5917eb53-50b4-4a0d-b309-65862b3f1dbc";
+        static Guid List(string kind, string element, Guid iid) => PInterface.Iid($"pinterface({{{kind}}};rc({element};{PInterface.Sig(iid)}))");
+        var panel = new Mux.Controls.StackPanel();
+        (string Name, ShimObject Shim, Guid Want)[] cases =
+        [
+            ("DesktopWindowXamlSource", new UI_Xaml_Hosting_DesktopWindowXamlSource(), Iids.UI_Xaml_Hosting_IDesktopWindowXamlSource),
+            ("ResourceDictionary", new UI_Xaml_ResourceDictionary { UnoObject = new Mux.ResourceDictionary() }, Iids.UI_Xaml_IResourceDictionary),
+            ("SwapChainPanel", new UI_Xaml_Controls_SwapChainPanel(), Iids.UI_Xaml_Controls_ISwapChainPanel),
+            ("SurfaceImageSource", new UI_Xaml_Media_Imaging_SurfaceImageSource(), Iids.UI_Xaml_Media_Imaging_ISurfaceImageSource),
+            ("UIElementCollection", new VectorShim(new AbiList<Mux.UIElement>(panel.Children), true, "Windows.UI.Xaml.Controls.UIElementCollection"),
+             List(vector, "Windows.UI.Xaml.UIElement", Iids.UI_Xaml_IUIElement)),
+            ("DependencyObjectCollection", new UI_Xaml_DependencyObjectCollection { UnoObject = new Mux.DependencyObjectCollection() },
+             List(observable, "Windows.UI.Xaml.DependencyObject", Iids.UI_Xaml_IDependencyObject)),
+            ("ItemCollection", new VectorShim(new AbiList<object>(new Mux.Controls.ListView().Items), false, "Windows.UI.Xaml.Controls.ItemCollection"),
+             PInterface.Iid($"pinterface({{{observable}}};{VectorShim.ObjectSig})")),
+        ];
+        var wrong = cases.Where(c => Ccw.GetDefault(c.Shim) is var p && (p == IntPtr.Zero || p != Ccw.Get(c.Shim, c.Want))).Select(c => c.Name).ToArray();
+        Check(wrong.Length == 0, $"default interfaces of {cases.Length} classes with interfaces written by hand: " + (wrong.Length == 0 ? "right" : "wrong for " + string.Join(", ", wrong)));
+        Check(Values.Convert(-1, typeof(uint)) is uint.MaxValue && Values.Convert(7, typeof(uint)) is 7u && Values.Convert(-1, typeof(ulong)) is ulong.MaxValue,
+              $"a default value of -1 for an unsigned property: {Values.Convert(-1, typeof(uint))}");
+    }
+
     static void TextValues()
     {
         object?[] got = [NativeControls.TextValue("Int32", "3"), NativeControls.TextValue("System.UInt32", "4"), NativeControls.TextValue("System.Nullable`1<System.Int32>", "5"),
@@ -408,6 +434,7 @@ static unsafe class SelfTest
         TemplateBrushName();
         BatchWithoutWindow();
             TextValues();
+            DefaultInterfaces();
             WindowCompositor();
             OwnComposition();
             Layouts();

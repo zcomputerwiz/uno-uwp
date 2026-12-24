@@ -521,7 +521,7 @@ public static unsafe partial class XbfLoader
      * (the Store's "Light.xaml") is relative to the folder of the file it is in, with a leading slash to the package. */
     static XElement? CompiledSource(string source, List<(string Name, XDocument Document)> files, ref string folder)
     {
-        const string scheme = "ms-appx://";
+        const string scheme = "ms-appx://", resource = "ms-resource:///Files/";
         string path;
         if (source.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
         {
@@ -530,6 +530,8 @@ public static unsafe partial class XbfLoader
             if (slash < 0) return null;
             path = rest[(slash + 1)..];
         }
+        /* the resource itself (Windows Terminal): ms-resource:///Files/Dir/File.xaml */
+        else if (source.StartsWith(resource, StringComparison.OrdinalIgnoreCase)) path = source[resource.Length..];
         else if (source.Contains(':')) return null;
         else
         {

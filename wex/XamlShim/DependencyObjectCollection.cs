@@ -24,6 +24,7 @@ public unsafe partial class UI_Xaml_DependencyObjectCollection : IVectorOwner
         ("Windows.UI.Xaml.DependencyObject", Iids.UI_Xaml_IDependencyObject), "Windows.UI.Xaml.DependencyObjectCollection");
 
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => Vector.CustomInterfaces;
+    internal override Guid? DefaultInterface => Vector.DefaultInterface;
 
     public int AddVectorChanged(IntPtr handler, long* token)
     {
@@ -65,6 +66,7 @@ public unsafe partial class UI_Composition_CompositionShapeCollection : IVectorO
         ("Windows.UI.Composition.CompositionShape", Iids.UI_Composition_ICompositionShape), "Windows.UI.Composition.CompositionShapeCollection");
 
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => Vector.CustomInterfaces;
+    internal override Guid? DefaultInterface => Vector.DefaultInterface;
     public int AddVectorChanged(IntPtr handler, long* token) { *token = Shim.Token(); return 0; }
     public int RemoveVectorChanged(long token) => 0;
 }

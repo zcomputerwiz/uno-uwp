@@ -304,11 +304,17 @@ static unsafe class Values
         return Convert(value, target);
     }
 
-    static object? Convert(object? value, Type target)
+    internal static object? Convert(object? value, Type target)
     {
         if (value == null || target == typeof(object) || target.IsInstanceOfType(value)) return value;
         if (target.IsEnum && value is IConvertible) return Enum.ToObject(target, System.Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture));
-        if (target.IsPrimitive && value is IConvertible) return System.Convert.ChangeType(value, target, System.Globalization.CultureInfo.InvariantCulture);
+        if (target.IsPrimitive && value is IConvertible)
+        {
+            try { return System.Convert.ChangeType(value, target, System.Globalization.CultureInfo.InvariantCulture); }
+            /* a default of -1 for an unsigned property (the toolkit's GridSplitter): its bits, as native code would have it */
+            catch (OverflowException) when (target == typeof(uint)) { return unchecked((uint)System.Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture)); }
+            catch (OverflowException) when (target == typeof(ulong)) { return unchecked((ulong)System.Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture)); }
+        }
         return value;
     }
 

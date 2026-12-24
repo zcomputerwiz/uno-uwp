@@ -460,6 +460,14 @@ static unsafe class NativeListTest
         int hr = UI_Xaml_Controls_IItemsControl_Call.get_GroupStyle(control, &styles);
         if (hr == 0)
         {
+            /* the property's type is IObservableVector<GroupStyle>: the vector is asked for */
+            IntPtr observable = styles;
+            hr = Ccw.QueryInterface(observable, PInterface.Iid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};rc(Windows.UI.Xaml.Controls.GroupStyle;" +
+                                                               PInterface.Sig(Iids.UI_Xaml_Controls_IGroupStyle) + "))"), out styles);
+            Ccw.ComRelease(observable);
+        }
+        if (hr == 0)
+        {
             hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)(*(IntPtr**)styles)[13])(styles, native);     /* Append */
             hr |= ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)(*(IntPtr**)styles)[6])(styles, 0, &back);     /* GetAt */
             if (back != IntPtr.Zero) hr |= UI_Xaml_Controls_IGroupStyle_Call.get_HidesIfEmpty(back, &hides);

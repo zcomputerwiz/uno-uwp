@@ -384,6 +384,12 @@ public unsafe class VectorShim : ShimObject
     public override string RuntimeClassName => className;
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
 
+    /* IVector<T> (or IVectorView<T>); IObservableVector<T> for a property of that type and for the two classes that have it
+     * as their default */
+    internal override Guid? DefaultInterface =>
+        className is "Windows.UI.Xaml.Controls.ItemCollection" or "Windows.UI.Xaml.DependencyObjectCollection" ||
+        className.StartsWith("Windows.Foundation.Collections.IObservableVector`1", StringComparison.Ordinal) ? table[2].Item1 : table[0].Item1;
+
     /* IVector<T> and IIterable<T>: what a list class has that does not report its changes */
     internal (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[] ListInterfaces => table[..2];
 
