@@ -611,8 +611,29 @@ public static unsafe partial class XbfLoader
         }
     }
 
+    /* <XamlControlsResources><XamlControlsResources.MergedDictionaries><ResourceDictionary/>... (the Store): the same as a dictionary
+     * that merges WinUI's and then those, which can be read one by one when Uno's reader refuses something in one of them */
+    internal static void SplitControlsResources(XElement root)
+    {
+        foreach (var e in root.Descendants().Where(d => d.Name.LocalName == "XamlControlsResources" && d.HasElements).ToList())
+        {
+            var parts = e.Elements().ToList();
+            foreach (var part in parts) part.Remove();
+            var dictionary = new XElement(presentation + "ResourceDictionary");
+            if (e.Attribute(X + "Key") is { } key) { dictionary.SetAttributeValue(key.Name, key.Value); key.Remove(); }
+            var merged = new XElement(presentation + "ResourceDictionary.MergedDictionaries", new XElement(e));
+            dictionary.Add(merged);
+            foreach (var part in parts)
+                if (part.Name.LocalName == "XamlControlsResources.MergedDictionaries") merged.Add(part.Elements());
+                else if (part.Name.LocalName.StartsWith("XamlControlsResources.", StringComparison.Ordinal))
+                    dictionary.Add(new XElement(presentation + ("ResourceDictionary" + part.Name.LocalName["XamlControlsResources".Length..]), part.Attributes(), part.Elements()));
+                else dictionary.Add(part);
+            e.ReplaceWith(dictionary);
+        }
+    }
+
     /* a resource dictionary from the entries of a compiled XAML file's root (its X.Resources) */
-    static Mux.ResourceDictionary BuildDictionary(XElement top, List<XElement> children, string what)
+    internal static Mux.ResourceDictionary BuildDictionary(XElement top, List<XElement> children, string what)
     {
         foreach (var e in children.SelectMany(c => c.DescendantsAndSelf())) e.Attribute(X + "ConnectionId")?.Remove();
 
@@ -625,6 +646,7 @@ public static unsafe partial class XbfLoader
         var namespaces = top.Attributes().Where(a => a.IsNamespaceDeclaration &&
                                                      (a.Name.LocalName != "xmlns" || a.Value == dict.Name.NamespaceName)).ToList();
         foreach (var ns in namespaces) dict.SetAttributeValue(ns.Name, ns.Value);
+        SplitControlsResources(dict);
         ResolveConditionalNamespaces(dict);
         HoistStyleResources(dict);
         ContentTemplateBindings(dict);
@@ -678,7 +700,8 @@ public static unsafe partial class XbfLoader
         {
             var copy = new XElement(element);
             copy.Attribute(X + "Key")?.Remove();
-            foreach (var ns in namespaces) copy.SetAttributeValue(ns.Name, ns.Value);
+            /* a prefix that its own file declares stays: two files can mean two namespaces by it */
+            foreach (var ns in namespaces) if (copy.Attribute(ns.Name) == null) copy.SetAttributeValue(ns.Name, ns.Value);
             if (copy.Name.LocalName != "ResourceDictionary")
                 copy = new XElement(dict.Name, namespaces.Select(a => new XAttribute(a)), new XElement(element));
             return (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(copy.ToString());
@@ -1093,11 +1116,10 @@ public static unsafe partial class XbfLoader
                                          FindInTheme(Mux.Application.Current.Resources, target.Value, theme) : null)
                         ?? Find(into, target.Value) ?? Find(root, target.Value))));
                 }
-                else if (key != null && !e.HasElements && e.Value.Trim().Length > 0 && UnoType(local) is { IsEnum: true } type)
+                else if (key != null && ValueText(e) is { } text)
                 {
                     e.Remove();
-                    var text = e.Value.Trim();
-                    deferred.Add(new(theme, key, (_, _) => Enum.Parse(type, text)));
+                    deferred.Add(new(theme, key, (_, _) => ValueResource.Parse(local, text)));
                 }
             }
         }
@@ -1126,8 +1148,33 @@ public static unsafe partial class XbfLoader
         return null;
     }
 
+    /* the text of an element that is a value of the framework (<Visibility x:Key="K">Collapsed</Visibility>, <Duration>, <Thickness>):
+     * Uno's reader knows only the primitive ones of the x: namespace this way */
+    static string? ValueText(XElement e) =>
+        e.Name.Namespace == presentation && !e.HasElements && e.Value.Trim() is { Length: > 0 } text && UnoType(e.Name.LocalName) is { IsValueType: true } ? text : null;
+
+    /* a markup extension that is the only content of <Grid.Resources> is taken by Uno's reader as the value of the property
+     * (Resources set to the resource, or to null): the entries go into an explicit dictionary */
+    static void InDictionary(XElement e)
+    {
+        if (e.Parent is not { } property || !property.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal) ||
+            property.Elements().Any(c => c.Name.LocalName == "ResourceDictionary")) return;
+        var entries = property.Elements().ToList();
+        foreach (var entry in entries) entry.Remove();
+        property.Add(new XElement(presentation + "ResourceDictionary", entries));
+    }
+
     internal static void AliasResources(XElement root)
     {
+        foreach (var e in root.Descendants().Where(e => e.Attribute(X + "Key") != null && ValueText(e) != null).ToList())
+        {
+            var text = ValueText(e)!;
+            e.SetAttributeValue("Type", e.Name.LocalName);
+            e.SetAttributeValue("Text", text);
+            e.Name = shimNamespace + nameof(ValueResource);
+            e.RemoveNodes();
+            InDictionary(e);
+        }
         foreach (var e in root.Descendants().Where(e => e.Name.LocalName == "StaticResource" && e.Attribute("ResourceKey") != null).ToList())
         {
             var target = AliasTarget(e);
@@ -1140,15 +1187,7 @@ public static unsafe partial class XbfLoader
                 continue;
             }
             e.Name = shimNamespace + nameof(ResourceAlias);
-            /* a markup extension that is the only content of <Grid.Resources> is taken by Uno's reader as the value of
-             * the property (Resources set to the resource, or to null): the entries go into an explicit dictionary */
-            if (e.Parent is { } property && property.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal) &&
-                !property.Elements().Any(c => c.Name.LocalName == "ResourceDictionary"))
-            {
-                var entries = property.Elements().ToList();
-                foreach (var entry in entries) entry.Remove();
-                property.Add(new XElement((XNamespace)"http://schemas.microsoft.com/winfx/2006/xaml/presentation" + "ResourceDictionary", entries));
-            }
+            InDictionary(e);
         }
     }
 

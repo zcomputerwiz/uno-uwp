@@ -190,6 +190,42 @@ static unsafe class SelfTest
         Check(d.ThemeDictionaries.Count == 2 && Red("Light") == 1 && Red("Default") == 2, $"theme dictionaries in files of their own: {d.ThemeDictionaries.Count}, {Red("Light")}, {Red("Default")}");
     }
 
+    /* a NavigationView under a title bar its application draws into: the padding is worked out from the host's title bar alone */
+    static void NavigationTitleBar()
+    {
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var view = new Mux.Controls.NavigationView();
+        view.ApplyTemplate();
+        typeof(Mux.Controls.NavigationView).GetField("m_appliedTemplate", hidden)!.SetValue(view, true);
+        var result = "ok";
+        Mux.Controls.HostTitleBar.Set(32, true);
+        try { typeof(Mux.Controls.NavigationView).GetMethod("UpdateTitleBarPadding", hidden)!.Invoke(view, null); }
+        catch (System.Reflection.TargetInvocationException e) { result = e.InnerException!.GetType().Name; }
+        finally { Mux.Controls.HostTitleBar.Set(0, false); }
+        Check(result == "ok", $"NavigationView below the host's title bar: {result}");
+    }
+
+    /* WinUI's dictionary with others merged into it, one of them with values written as text, in a dictionary and in an element */
+    static void MergedIntoControlsResources()
+    {
+        var e = System.Xml.Linq.XElement.Parse("<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' " +
+            "xmlns:muxc='using:Microsoft.UI.Xaml.Controls'><ResourceDictionary.MergedDictionaries><muxc:XamlControlsResources><muxc:XamlControlsResources.MergedDictionaries>" +
+            "<ResourceDictionary><Visibility x:Key='V'>Collapsed</Visibility><Duration x:Key='D'>0:0:0.3</Duration><x:String x:Key='S'>s</x:String></ResourceDictionary>" +
+            "</muxc:XamlControlsResources.MergedDictionaries></muxc:XamlControlsResources></ResourceDictionary.MergedDictionaries></ResourceDictionary>");
+        var d = XbfLoader.BuildDictionary(e, [e], "self-test");
+        d.TryGetValue("V", out var v);
+        d.TryGetValue("D", out var duration);
+        d.TryGetValue("S", out var s);
+        Check(v is Mux.Visibility.Collapsed && duration is Mux.Duration { TimeSpan.TotalMilliseconds: 300 } && s is "s",
+              $"values as text, merged into WinUI's dictionary: {v ?? "null"}, {duration ?? "null"}, {s ?? "null"}");
+        var page = System.Xml.Linq.XElement.Parse("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<Grid.Resources><Duration x:Key='D'>0:0:0.5</Duration></Grid.Resources></Grid>");
+        XbfLoader.AliasResources(page);
+        var grid = (Mux.Controls.Grid)Mux.Markup.XamlReader.Load(page.ToString());
+        grid.Resources.TryGetValue("D", out var inside);
+        Check(inside is Mux.Duration { TimeSpan.TotalMilliseconds: 500 }, $"a value as text in an element's resources: {inside ?? "null"}");
+    }
+
     /* a dictionary named without a scheme is beside the file that names it, or above it, or from the package's root */
     static void RelativeFiles()
     {
@@ -308,6 +344,8 @@ static unsafe class SelfTest
             Markup();
             ThemeFiles();
         RelativeFiles();
+        MergedIntoControlsResources();
+        NavigationTitleBar();
             TextValues();
             WindowCompositor();
             OwnComposition();

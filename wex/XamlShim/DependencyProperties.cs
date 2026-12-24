@@ -257,6 +257,16 @@ sealed class UnsetValueObject : ShimObject
     public override string RuntimeClassName => "Windows.UI.Xaml.DependencyProperty.UnsetValue";
 }
 
+/* XamlBindingHelper.SetPropertyFromTimeSpan: the binding code of compiled XAML sets a TimeSpan property with it */
+public partial class UI_Xaml_Markup_XamlBindingHelper_Factory
+{
+    int IUI_Xaml_Markup_IXamlBindingHelperStatics_Abi.SetPropertyFromTimeSpan(IntPtr dependencyObject, IntPtr propertyToSet, long value)
+    {
+        Reflect.Call(this, "SetPropertyFromTimeSpan", [Boxing.UnboxObject(dependencyObject), Boxing.Unbox(propertyToSet), TimeSpan.FromTicks(value)]);
+        return 0;
+    }
+}
+
 static unsafe class Values
 {
     /* the value of an IInspectable for a property of type target */
@@ -599,6 +609,7 @@ public unsafe partial class UI_Xaml_DependencyObject
     {
         var p = DependencyProperties.Of(dp);
         var local = Values.ToUno(value, p.PropertyType);
+        if (Ccw.Calls) Ccw.Log($"SetValue {typeof(Mux.DependencyProperty).GetProperty("Name", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(p.Uno)} ({p.PropertyType.Name}) of {Do.GetType().Name} {(Do as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {local?.GetType().Name ?? "null"} {(local is ValueType or string ? local : "")}, was {(Equals(Do.ReadLocalValue(p.Uno), local) ? "the same" : "another")}");
         LocalValues.Replace(Do, p.Uno);
         Do.SetValue(p.Uno, local);
         return 0;

@@ -8,6 +8,21 @@ using Mux = Microsoft.UI.Xaml;
 
 namespace XamlShim.Abi;
 
+/* <Duration x:Key="K">0:0:0.3</Duration> inside a page's or a template's resources: the value of the framework that the text means */
+public sealed class ValueResource : Mux.Markup.MarkupExtension
+{
+    public string? Type { get; set; }
+    public string? Text { get; set; }
+
+    internal static object? Parse(string type, string text)
+    {
+        var uno = XbfLoader.UnoType(type);
+        return uno == null ? null : uno.IsEnum ? Enum.Parse(uno, text, ignoreCase: true) : Mux.Markup.XamlBindingHelper.ConvertValue(uno, text);
+    }
+
+    protected override object? ProvideValue() => Type != null && Text != null ? Parse(Type, Text) : null;
+}
+
 public sealed class ResourceAlias : Mux.Markup.MarkupExtension
 {
     public string? ResourceKey { get; set; }

@@ -6,6 +6,13 @@ using Mux = Microsoft.UI.Xaml;
 
 namespace XamlShim.Abi;
 
+/* LayoutInformation.GetLayoutExceptionElement, which the Store asks in its handler of unhandled exceptions: Uno does not know the element
+ * a layout failed in, and Windows gives none either when no layout failed */
+public unsafe partial class UI_Xaml_Controls_Primitives_LayoutInformation_Factory
+{
+    int IUI_Xaml_Controls_Primitives_ILayoutInformationStatics_Abi.GetLayoutExceptionElement(IntPtr dispatcher, IntPtr* result) { *result = IntPtr.Zero; return 0; }
+}
+
 public partial class UI_Xaml_UIElement
 {
     public unsafe int get_ActualSize(System.Numerics.Vector2* result)

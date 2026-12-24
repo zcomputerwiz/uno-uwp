@@ -8,7 +8,9 @@ public unsafe partial class UI_Xaml_UnhandledExceptionEventArgs
 {
     int IUI_Xaml_IUnhandledExceptionEventArgs_Abi.get_Exception(int* result)
     {
-        *result = (UnoObject as Microsoft.UI.Xaml.UnhandledExceptionEventArgs)?.Exception?.HResult ?? unchecked((int)0x80004005);
+        var exception = (UnoObject as Microsoft.UI.Xaml.UnhandledExceptionEventArgs)?.Exception;
+        if (exception != null) Ccw.Log($"unhandled exception: {(Ccw.Calls ? exception.ToString() : exception.GetType().Name + " " + exception.Message)}");
+        *result = exception?.HResult ?? unchecked((int)0x80004005);
         return 0;
     }
 }

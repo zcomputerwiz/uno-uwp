@@ -417,8 +417,9 @@ public static unsafe partial class NativeControls
             if (content != null)
                 builder.SetCustomAttribute(new CustomAttributeBuilder(contentAttribute.GetConstructor(Type.EmptyTypes)!, [],
                                                                       [nameField], [content]));
-            /* a collection class of the application (<ux:BreakpointCollection><ux:Breakpoint/>...): its elements are its content */
-            else if (isCollection && unoBase == typeof(NativeStandInObject))
+            /* a collection class of the application (<ux:BreakpointCollection><ux:Breakpoint/>...), also one over the framework's
+             * collection of objects (the toolkit's <animations:AnimationSet>): its elements are its content */
+            else if (isCollection && (unoBase == typeof(NativeStandInObject) || unoBase == typeof(Microsoft.UI.Xaml.DependencyObjectCollection)))
             {
                 const string items = "WexItems";
                 var property = builder.DefineProperty(items, PropertyAttributes.None, typeof(NativeItems), null);
