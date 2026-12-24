@@ -272,7 +272,8 @@ static unsafe class SelfTest
     static void ApplicationTypes()
     {
         string[] own = ["CalculatorApp.Controls", "Microsoft.Terminal.UI", "Microsoft.Toolkit.Uwp.UI.Controls", "Microsoft.Graphics.Canvas.UI.Xaml", "Microsoft.UIKit"],
-                 framework = ["Windows.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls.Primitives", "Microsoft.UI"];
+                 framework = ["Windows.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls.Primitives", "Microsoft.UI",
+                              "Microsoft.Xaml.Interactivity", "Microsoft.Xaml.Interactions.Core"];
         var wrong = own.Where(n => NativeControls.ApplicationType("using:" + n, "X") != n + ".X").Concat(framework.Where(n => NativeControls.ApplicationType("using:" + n, "X") != null)).ToArray();
         Check(wrong.Length == 0, "an application's own types by their namespace: " + (wrong.Length == 0 ? "right" : "wrong for " + string.Join(", ", wrong)));
     }

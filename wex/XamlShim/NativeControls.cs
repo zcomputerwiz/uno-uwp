@@ -245,6 +245,10 @@ public static unsafe partial class NativeControls
          * package's own, whatever its name says: Win2D, the Community Toolkit, and the applications of Microsoft
          * (Microsoft.Terminal.UI, Microsoft.Media.Player.Converters) */
         if (clr.StartsWith("Windows.", StringComparison.Ordinal) || clr == "Microsoft.UI" || clr.StartsWith("Microsoft.UI.", StringComparison.Ordinal)) return null;
+        /* the behaviors library stays without: its collection (Interaction.Behaviors, an attached property of a class that is not
+         * generic) is more than Uno's reader takes, and a whole file would fail to load. Behaviors are left out of a file, as in every
+         * release so far (KNOWN_BUGS BXAML-99) */
+        if (clr is "Microsoft.Xaml.Interactivity" || clr.StartsWith("Microsoft.Xaml.Interactions", StringComparison.Ordinal)) return null;
         return clr + "." + localName;
     }
 
