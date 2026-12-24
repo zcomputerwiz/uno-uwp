@@ -469,7 +469,8 @@ namespace Microsoft.UI.Xaml.Controls
 		protected internal DependencyObject GetTemplateChild(string childName)
 		{
 			return FindNameInScope(TemplatedRoot as IFrameworkElement, childName) as DependencyObject
-				?? FindName(childName) as DependencyObject;
+				?? FindName(childName) as DependencyObject
+				?? Markup.Reader.TemplateNames.Find(TemplatedRoot, childName);
 		}
 
 		/// <summary>

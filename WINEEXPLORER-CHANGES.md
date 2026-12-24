@@ -248,3 +248,6 @@ every other Uno assembly is the unchanged 7.0.65 package.
 19. A `NavigationView` at the top of the window keeps clear of the title bar its application draws into
     (`src/Uno.UI/UI/Xaml/Controls/NavigationView/NavigationView.cs`, `HostTitleBar.cs`): the host gives the height and
     visibility, which Uno's `CoreApplicationViewTitleBar` does not have.
+20. `Control.GetTemplateChild` finds an object of the template that has an `x:Name` but no `Name` property, such as a brush,
+    in a template read at run time (`src/Uno.UI/UI/Xaml/Markup/Reader/XamlObjectBuilder.cs`, `TemplateNames.cs`,
+    `src/Uno.UI/UI/Xaml/Controls/Control/Control.cs`). The reader dropped such a name.

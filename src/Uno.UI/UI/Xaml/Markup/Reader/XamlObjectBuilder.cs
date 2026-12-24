@@ -41,6 +41,9 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 		private Queue<Action> _postActions = new Queue<Action>();
 		private List<XamlParseException>? _parseExceptions;
 
+		// WineExplorer: the named objects without a Name property (brushes, transforms) of the template being built
+		private Dictionary<string, DependencyObject>? _templateNames;
+
 		private static Type[] _genericConvertibles = new[]
 		{
 			typeof(Media.Brush),
@@ -217,7 +220,21 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 				{
 					var contentOwner = unknownContent;
 
-					return LoadObject(contentOwner?.Objects.FirstOrDefault(), rootInstance: rootInstance, settings: s) as _View;
+					var outerNames = _templateNames;
+					_templateNames = new();
+					try
+					{
+						var root = LoadObject(contentOwner?.Objects.FirstOrDefault(), rootInstance: rootInstance, settings: s) as _View;
+						if (root is not null && _templateNames.Count > 0)
+						{
+							TemplateNames.Set(root, _templateNames);
+						}
+						return root;
+					}
+					finally
+					{
+						_templateNames = outerNames;
+					}
 				};
 
 				// We're validating the content here to ensure that any parse exception is
@@ -600,6 +617,10 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 				if (TypeResolver.GetPropertyByName(control.Type, "Name") is PropertyInfo nameInfo)
 				{
 					GetPropertySetter(nameInfo).Invoke(instance, new[] { member.Value });
+				}
+				else if (_templateNames is not null && instance is DependencyObject namedObject && member.Value is string templateName)
+				{
+					_templateNames[templateName] = namedObject;
 				}
 
 				// Update x:Name generated fields, if any
