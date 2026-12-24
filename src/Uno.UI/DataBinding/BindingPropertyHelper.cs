@@ -1475,6 +1475,11 @@ namespace Uno.UI.DataBinding
 					{
 						return ConvertToEnum(propertyType, value);
 					}
+					else if (value is Duration { HasTimeSpan: true } duration && (Nullable.GetUnderlyingType(propertyType) ?? propertyType) == typeof(TimeSpan))
+					{
+						// A <Duration> resource as the value of a TimeSpan property (the toolkit's animations).
+						return duration.TimeSpan;
+					}
 					else if ((Nullable.GetUnderlyingType(propertyType) ?? propertyType) is { IsPrimitive: true } toTypeUnwrapped && IsPrimitive(value))
 					{
 						return ConvertPrimitiveToPrimitive(toTypeUnwrapped, value);
