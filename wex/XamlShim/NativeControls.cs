@@ -216,6 +216,29 @@ public static unsafe partial class NativeControls
 
     static readonly HashSet<string> initialized = new();
 
+    /* the application's own base classes of one of its types, nearest first (a trigger that derives from the toolkit's): each has members and
+     * dependency properties of its own, and its metadata names only those */
+    static readonly ConcurrentDictionary<string, string[]> ownBases = new();
+    static string[] OwnBases(string type)
+    {
+        if (ownBases.TryGetValue(type, out var known)) return known;
+        if (XamlType(type) is var t && t == IntPtr.Zero) return [];
+        var found = new List<string>();
+        for (var first = true; t != IntPtr.Zero; first = false)
+        {
+            IntPtr h = IntPtr.Zero, next = IntPtr.Zero;
+            UI_Xaml_Markup_IXamlType_Call.get_FullName(t, &h);
+            var name = HString.Read(h);
+            HString.Delete(h);
+            var own = !name.StartsWith("Windows.", StringComparison.Ordinal) && !name.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal) && name != "Object";
+            if (own && !first) found.Add(name);
+            if (!own || UI_Xaml_Markup_IXamlType_Call.get_BaseType(t, &next) < 0) next = IntPtr.Zero;
+            Ccw.ComRelease(t);
+            t = next;
+        }
+        return ownBases[type] = found.ToArray();
+    }
+
     /* the dependency property an application type registered under a name (it or a base), or null; asking the
      * application's metadata for the member first has the type registered its properties */
     public static Microsoft.UI.Xaml.DependencyProperty? FindProperty(string type, string member)
@@ -224,6 +247,8 @@ public static unsafe partial class NativeControls
         {
             for (var t = standIns.TryGetValue(type, out var s) ? s : null; t != null; t = t.BaseType)
                 if (DependencyProperties.Registered.TryGetValue((t, member), out var dp)) return dp;
+            foreach (var b in OwnBases(type))
+                if (StandIn(b) is { } owner && DependencyProperties.Registered.TryGetValue((owner, member), out var dp)) return dp;
             return null;
         }
         if (Look() is { } found) return found;
@@ -388,6 +413,9 @@ public static unsafe partial class NativeControls
         }
         UsedMembers().TryGetValue(fullName, out var used);
         var members = new List<string>(used ?? []);
+        /* those written with the name of a base class (<base:EqualTrigger.Value> in a <my:EqualTrigger>) */
+        foreach (var b in OwnBases(fullName))
+            if (UsedMembers().TryGetValue(b, out var inherited)) members.AddRange(inherited.Where(m => !members.Contains(m)).ToList());
         /* implicit content goes to the application's content property */
         if (content != null && !members.Contains(content)) members.Add(content);
         lock (module)
@@ -731,6 +759,24 @@ public static unsafe partial class NativeControls
     internal static IntPtr SeparateNative(object? value) =>
         value is NativeStandInObject || value is VirtualizingLayoutStandIn or NonVirtualizingLayoutStandIn && Shim.UnoOf(Native(value)) != value ? Native(value) : IntPtr.Zero;
 
+    /* diagnostics: what an application's IXamlType says about itself */
+    static string Describe(IntPtr xamlType)
+    {
+        byte constructible = 0, collection = 0, bindable = 0;
+        IntPtr h = IntPtr.Zero, parent = IntPtr.Zero;
+        int hr = UI_Xaml_Markup_IXamlType_Call.get_IsConstructible(xamlType, &constructible);
+        UI_Xaml_Markup_IXamlType_Call.get_IsCollection(xamlType, &collection);
+        UI_Xaml_Markup_IXamlType_Call.get_IsBindable(xamlType, &bindable);
+        if (UI_Xaml_Markup_IXamlType_Call.get_BaseType(xamlType, &parent) >= 0 && parent != IntPtr.Zero)
+        {
+            UI_Xaml_Markup_IXamlType_Call.get_FullName(parent, &h);
+            Ccw.ComRelease(parent);
+        }
+        var name = h == IntPtr.Zero ? "none" : HString.Read(h);
+        if (h != IntPtr.Zero) HString.Delete(h);
+        return $"constructible {constructible} ({hr:x8}) collection {collection} bindable {bindable} base {name}";
+    }
+
     /* the IXamlMember of an application type's member (AddRef'd), or zero */
     internal static IntPtr XamlMember(string type, string member)
     {
@@ -739,9 +785,19 @@ public static unsafe partial class NativeControls
         var h = HString.Create(member);
         IntPtr result = IntPtr.Zero;
         int hr = UI_Xaml_Markup_IXamlType_Call.GetMember(xamlType, h, &result);
+        /* a type's metadata has its own members; those it inherits are its base's */
+        if (hr >= 0 && result == IntPtr.Zero)
+            foreach (var b in OwnBases(type))
+            {
+                var baseType = XamlType(b);
+                if (baseType == IntPtr.Zero) continue;
+                hr = UI_Xaml_Markup_IXamlType_Call.GetMember(baseType, h, &result);
+                Ccw.ComRelease(baseType);
+                if (hr < 0 || result != IntPtr.Zero) break;
+            }
         HString.Delete(h);
+        if (hr < 0 || result == IntPtr.Zero) Ccw.Log($"{type}.{member}: no member ({hr:x8})" + (Ccw.Calls ? " " + Describe(xamlType) : ""));
         Ccw.ComRelease(xamlType);
-        if (hr < 0 || result == IntPtr.Zero) Ccw.Log($"{type}.{member}: no member ({hr:x8})");
         return hr < 0 ? IntPtr.Zero : result;
     }
 
