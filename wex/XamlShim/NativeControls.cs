@@ -245,10 +245,6 @@ public static unsafe partial class NativeControls
          * package's own, whatever its name says: Win2D, the Community Toolkit, and the applications of Microsoft
          * (Microsoft.Terminal.UI, Microsoft.Media.Player.Converters) */
         if (clr.StartsWith("Windows.", StringComparison.Ordinal) || clr == "Microsoft.UI" || clr.StartsWith("Microsoft.UI.", StringComparison.Ordinal)) return null;
-        /* the behaviors library stays without: its collection (Interaction.Behaviors, an attached property of a class that is not
-         * generic) is more than Uno's reader takes, and a whole file would fail to load. Behaviors are left out of a file, as in every
-         * release so far (KNOWN_BUGS BXAML-99) */
-        if (clr is "Microsoft.Xaml.Interactivity" || clr.StartsWith("Microsoft.Xaml.Interactions", StringComparison.Ordinal)) return null;
         return clr + "." + localName;
     }
 
@@ -315,15 +311,15 @@ public static unsafe partial class NativeControls
      * Microsoft.UI), defined before Uno reads it */
     public static void Prepare(XElement root)
     {
+        AttachedLists.Rewrite(root, IsCollectionMember);
         foreach (var e in root.DescendantsAndSelf())
         {
             if (ApplicationType(e.Name.Namespace, e.Name.LocalName) is { } type) StandIn(type);
-            /* the owner of an attached property that is written as an element (<ex:UIElementEx.DropConfiguration><ex:DropConfiguration/>...); not for
-             * a collection (the toolkit's Implicit.ShowAnimations), which Uno's reader cannot fill: such a one is left out of the page */
+            /* the owner of an attached property that is written as an element (<ex:UIElementEx.DropConfiguration><ex:DropConfiguration/>...); a
+             * collection is not one any more (AttachedLists) */
             var dot = e.Name.LocalName.IndexOf('.');
             if (dot > 0 && e.Parent != null && e.Parent.Name.LocalName != e.Name.LocalName[..dot] &&
-                ApplicationType(e.Name.Namespace, e.Name.LocalName[..dot]) is { } owner && e.Elements().Count() == 1 &&
-                !IsCollectionMember(owner, e.Name.LocalName[(dot + 1)..])) StandIn(owner);
+                ApplicationType(e.Name.Namespace, e.Name.LocalName[..dot]) is { } owner && e.Elements().Count() == 1) StandIn(owner);
             /* markup extensions used in attribute values */
             foreach (var a in e.Attributes())
                 foreach (Match m in MarkupUse().Matches(a.Value))
@@ -820,6 +816,26 @@ public static unsafe partial class NativeControls
         finally
         {
             if (memberType != IntPtr.Zero) Ccw.ComRelease(memberType);
+            Ccw.ComRelease(m);
+        }
+    }
+
+    /* the items of an attached list of the application (AttachedLists) */
+    internal static void AddToAttached(object element, string owner, string member, List<object> items)
+    {
+        IntPtr m = XamlMember(owner, member), native = IntPtr.Zero;
+        if (m == IntPtr.Zero) { Ccw.Log($"attached {owner}.{member}: no member"); return; }
+        try
+        {
+            native = Boxing.Box(element);
+            var all = new NativeItems();
+            all.AddRange(items);
+            SetItems(m, native, all, $"attached {owner}.{member} of {element.GetType().Name}");
+        }
+        catch (Exception e) { Ccw.Log($"attached {owner}.{member}: {e.Message}"); }
+        finally
+        {
+            if (native != IntPtr.Zero) Ccw.ComRelease(native);
             Ccw.ComRelease(m);
         }
     }

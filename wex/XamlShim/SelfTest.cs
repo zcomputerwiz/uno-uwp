@@ -271,9 +271,9 @@ static unsafe class SelfTest
     /* which types of a XAML file are the application's own and get a stand-in */
     static void ApplicationTypes()
     {
-        string[] own = ["CalculatorApp.Controls", "Microsoft.Terminal.UI", "Microsoft.Toolkit.Uwp.UI.Controls", "Microsoft.Graphics.Canvas.UI.Xaml", "Microsoft.UIKit"],
-                 framework = ["Windows.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls.Primitives", "Microsoft.UI",
-                              "Microsoft.Xaml.Interactivity", "Microsoft.Xaml.Interactions.Core"];
+        string[] own = ["CalculatorApp.Controls", "Microsoft.Terminal.UI", "Microsoft.Toolkit.Uwp.UI.Controls", "Microsoft.Graphics.Canvas.UI.Xaml", "Microsoft.UIKit",
+                        "Microsoft.Xaml.Interactivity", "Microsoft.Xaml.Interactions.Core"],
+                 framework = ["Windows.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls", "Microsoft.UI.Xaml.Controls.Primitives", "Microsoft.UI"];
         var wrong = own.Where(n => NativeControls.ApplicationType("using:" + n, "X") != n + ".X").Concat(framework.Where(n => NativeControls.ApplicationType("using:" + n, "X") != null)).ToArray();
         Check(wrong.Length == 0, "an application's own types by their namespace: " + (wrong.Length == 0 ? "right" : "wrong for " + string.Join(", ", wrong)));
     }
@@ -557,6 +557,7 @@ static unsafe class SelfTest
             PartsOfTemplate();
             TextToSystemEnum();
             TextsOfUid();
+            AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
             SettersOfWinUi2();
@@ -1183,6 +1184,24 @@ static unsafe class SelfTest
                   $"a page's setter of an element taken out after the build: in the page {grid.Children.Contains(notice)}, {notice.Visibility}");
         }
         finally { Mux.HeldBackElements.Find = before; }
+    }
+
+    /* an attached list of the application is written as a list of the shim's, which Uno's reader fills; anything else stays */
+    static void AttachedListsOfApplication()
+    {
+        var page = System.Xml.Linq.XElement.Parse("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:i='using:App.Interactivity'>" +
+            "<i:Interaction.Behaviors><SolidColorBrush x:Name='First' Color='Red'/><SolidColorBrush Color='Blue'/></i:Interaction.Behaviors><i:Implicit.Shows><SolidColorBrush/></i:Implicit.Shows>" +
+            "<Grid.RowDefinitions><RowDefinition/></Grid.RowDefinitions><TextBlock Text='content'/></Grid>");
+        AttachedLists.Rewrite(page, (type, member) => type.StartsWith("App.Interactivity.", StringComparison.Ordinal));
+        string got;
+        try
+        {
+            var grid = (Mux.Controls.Grid)Mux.Markup.XamlReader.Load(page.ToString());
+            var lists = AttachedLists.GetValue(grid)?.Lists.OfType<AttachedList>().ToList() ?? [];
+            got = $"{grid.Children.Count} {grid.RowDefinitions.Count} " + string.Join(" ", lists.Select(l => $"{l.Owner}.{l.Member}={l.Items.OfType<Mux.Media.SolidColorBrush>().Count()}"));
+        }
+        catch (Exception e) { got = e.Message + " " + page; }
+        Check(got == "1 1 App.Interactivity.Interaction.Behaviors=2 App.Interactivity.Implicit.Shows=1", $"attached lists of the application: {got}");
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */
