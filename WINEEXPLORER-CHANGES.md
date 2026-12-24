@@ -261,3 +261,8 @@ every other Uno assembly is the unchanged 7.0.65 package.
 23. The text of a `RichTextBlock` is aligned in the width it was arranged in, as its embedded elements are
     (`src/Uno.UI/UI/Xaml/Documents/ParsedText.cs`, `BlockLayout/ParagraphNode.cs`). It was aligned in the width it was
     measured with, so right-aligned or centred text and its embedded elements were drawn apart.
+24. A visual state whose trigger is active already while the control's template is read gets its setters applied once the
+    template is loaded (`src/Uno.UI/UI/Xaml/FrameworkElement.Layout.cs`). The elements the setters name did not exist
+    before, and the state was not applied again because it was the current one.
+25. `Control.GetTemplateChild` finds visual states, their groups and the items of submenus
+    (`src/Uno.UI/UI/Xaml/Markup/Reader/TemplateNames.cs`, `XamlObjectBuilder.cs`), as on Windows.

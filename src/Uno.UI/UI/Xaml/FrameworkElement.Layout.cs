@@ -212,6 +212,19 @@ namespace Microsoft.UI.Xaml
 				VisualStateManager.InitializeStateTriggers(pControl);
 			}
 
+			// WineExplorer: the visual states of a template are on its root, which InitializeStateTriggers does not look at. A state
+			// whose trigger was active while the template was read has not found the elements its setters name: they are there now.
+			if (addedVisuals && pControl?.TemplatedRoot is FrameworkElement templateRoot)
+			{
+				foreach (var group in VisualStateManager.GetVisualStateGroups(templateRoot))
+				{
+					if (group.CurrentState is not null)
+					{
+						group.RefreshStateTriggers(force: true);
+					}
+				}
+			}
+
 			//var control = this as Control;
 
 			if (addedVisuals)

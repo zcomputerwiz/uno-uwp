@@ -41,7 +41,7 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 		private Queue<Action> _postActions = new Queue<Action>();
 		private List<XamlParseException>? _parseExceptions;
 
-		// WineExplorer: the named objects without a Name property (brushes, transforms) of the template being built
+		// WineExplorer: the named objects without a Name property (brushes, transforms) and menu items of the template being built
 		private Dictionary<string, DependencyObject>? _templateNames;
 
 		private static Type[] _genericConvertibles = new[]
@@ -617,6 +617,12 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 				if (TypeResolver.GetPropertyByName(control.Type, "Name") is PropertyInfo nameInfo)
 				{
 					GetPropertySetter(nameInfo).Invoke(instance, new[] { member.Value });
+
+					// WineExplorer: FindName does not look into the submenus of a flyout
+					if (_templateNames is not null && instance is Controls.MenuFlyoutItemBase menuItem && member.Value is string itemName)
+					{
+						_templateNames[itemName] = menuItem;
+					}
 				}
 				else if (_templateNames is not null && instance is DependencyObject namedObject && member.Value is string templateName)
 				{
