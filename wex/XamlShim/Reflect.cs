@@ -166,8 +166,12 @@ public static class Reflect
         var parameters = method.GetParameters();
         var converted = new object?[args.Length];
         for (int i = 0; i < args.Length; i++) converted[i] = ConvertArgument(args[i], parameters[i].ParameterType);
-        if (Ccw.Calls) Ccw.Log($"Reflect.Call {method.DeclaringType?.Name}.{name}");
-        return method.Invoke(target, converted);
+        var returned = method.Invoke(target, converted);
+        /* the texts and numbers it was called with, and whether there is a result (GetTemplateChild of a part that is missing) */
+        if (Ccw.Calls)
+            Ccw.Log($"Reflect.Call {method.DeclaringType?.Name}.{name}(" + string.Join(", ", converted.Select(c => c is string or int or bool or double ? c.ToString() : c?.GetType().Name ?? "null")) + ")" +
+                    (method.ReturnType == typeof(void) ? "" : " -> " + (returned?.GetType().Name ?? "null")));
+        return returned;
     }
 
     /* for the self-test: the Uno methods a generated body could call, by name and number of parameters as Call looks them up */

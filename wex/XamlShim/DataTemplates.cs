@@ -65,11 +65,17 @@ public unsafe partial class UI_Xaml_Markup_XamlBindingHelper_Factory
         return 0;
     }
 
-    /* x:Bind's conversion of a value to a property's type (a string to a Thickness or a brush, a boxed number): Uno's */
+    /* x:Bind's conversion of a value to a property's type (a string to a Thickness, a brush or a key, a boxed number): Uno's */
     int IUI_Xaml_Markup_IXamlBindingHelperStatics_Abi.ConvertValue(TypeName type, IntPtr value, IntPtr* result)
     {
-        var target = NativeTypes.For(type);
-        var converted = Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(target, Boxing.Unbox(value)!);
+        var target = type.Kind == 1 && NativeTypes.SystemEnum(HString.Read(type.Name)) is { } system ? system : NativeTypes.For(type);
+        object? given = Boxing.Unbox(value), converted;
+        try { converted = Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(target, given!); }
+        catch (Exception e) when (e is not NotImplementedException)
+        {
+            Ccw.Log($"ConvertValue {HString.Read(type.Name)} ({target.Name}) from {given?.GetType().Name ?? "null"} \"{(given is string s ? s : "")}\": {e.GetType().Name}");
+            throw;
+        }
         Ccw.Trace($"ConvertValue {HString.Read(type.Name)} ({target.Name}): {converted?.GetType().Name ?? "null"}");
         *result = Boxing.Box(converted);
         return 0;

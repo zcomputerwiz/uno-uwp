@@ -59,6 +59,13 @@ static class NativeTypes
 
     public static Type? UnoType(string winrtName) => Known(winrtName);
 
+    static readonly ConcurrentDictionary<string, Type?> systemEnums = new();
+
+    /* an enumeration of the system outside XAML (Windows.System.VirtualKey), to convert a text to it. For() keeps such a type opaque:
+     * the values an application stores in its own properties of that type are given back as they came. */
+    public static Type? SystemEnum(string name) => !name.StartsWith("Windows.", StringComparison.Ordinal) ? null : systemEnums.GetOrAdd(name, n =>
+        AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic).Select(a => a.GetType(n)).FirstOrDefault(t => t is { IsEnum: true }));
+
     /* Windows.UI.Xaml.X is Uno's Microsoft.UI.Xaml.X; the Windows.Foundation and Windows.UI structs are Uno's own */
     static Type? Known(string name)
     {

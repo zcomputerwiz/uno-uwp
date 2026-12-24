@@ -554,6 +554,8 @@ static unsafe class SelfTest
             RelativeAddresses();
             TriggerWithConverter();
             TemplateBindingAsContent();
+            PartsOfTemplate();
+            TextToSystemEnum();
             ComposedInner();
             CollectionObject();
             UnhandledExceptionEvent();
@@ -1067,6 +1069,33 @@ static unsafe class SelfTest
         Check(loaded is { PrimaryCommands.Count: 2, SecondaryCommands.Count: 2 }, $"a command bar with a check box: {loaded?.PrimaryCommands.Count} {loaded?.SecondaryCommands.Count}");
     }
 
+    /* x:Bind's conversion of a text to an enumeration outside XAML (KeyboardAccelerator.Key), and the way back to the application */
+    static void TextToSystemEnum()
+    {
+        var key = NativeTypes.SystemEnum("Windows.System.VirtualKey");
+        var converted = key == null ? null : Mux.Markup.XamlBindingHelper.ConvertValue(key, "O");
+        var boxed = Boxing.Box(converted);
+        var back = boxed == IntPtr.Zero ? null : StructReference.Read(boxed, typeof(Windows.System.VirtualKey));
+        if (boxed != IntPtr.Zero) Ccw.ComRelease(boxed);
+        Check(back is Windows.System.VirtualKey.O && NativeTypes.SystemEnum("Windows.System.Launcher") == null && NativeTypes.SystemEnum("App.Key") == null,
+              $"a text as a VirtualKey: {converted} {back}");
+    }
+
+    /* what GetTemplateChild finds besides elements: the items of a submenu, visual states and their groups (Uno change 25) */
+    static void PartsOfTemplate()
+    {
+        var control = (Mux.Controls.ContentControl)Mux.Markup.XamlReader.Load("<ContentControl xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<ContentControl.Template><ControlTemplate TargetType='ContentControl'><Grid><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='Fades'><VisualState x:Name='FadeIn'/></VisualStateGroup></VisualStateManager.VisualStateGroups><AppBarButton><AppBarButton.Flyout><MenuFlyout><MenuFlyoutItem x:Name='First'/><MenuFlyoutSubItem><MenuFlyoutSubItem.Items>" +
+            "<MenuFlyoutItem x:Name='Deep'/></MenuFlyoutSubItem.Items></MenuFlyoutSubItem></MenuFlyout></AppBarButton.Flyout></AppBarButton></Grid></ControlTemplate></ContentControl.Template></ContentControl>");
+        control.ApplyTemplate();
+        var find = typeof(Mux.Controls.Control).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                                              .First(m => m.Name == "GetTemplateChild" && !m.IsGenericMethod);
+        object? Part(string name) => find.Invoke(control, [name]);
+        Check(Part("Deep") is Mux.Controls.MenuFlyoutItem { Name: "Deep" } && Part("First") is Mux.Controls.MenuFlyoutItem && Part("Fades") is Mux.VisualStateGroup &&
+              Part("FadeIn") is Mux.VisualState { Name: "FadeIn" } && Part("None") == null,
+              $"the parts of a template: {Part("Deep")?.GetType().Name} {Part("First")?.GetType().Name} {Part("Fades")?.GetType().Name} {Part("FadeIn")?.GetType().Name}, a name that is not there: {Part("None")?.GetType().Name ?? "null"}, no name: {Part("")?.GetType().Name ?? "null"}");
+    }
+
     /* the content of a control inside a border, a button and a view box of its template, written as an element */
     static void TemplateBindingAsContent()
     {
@@ -1127,6 +1156,19 @@ static unsafe class SelfTest
             control.IsTabStop = true;
             Check(!off && plain.IsActive, $"a state trigger bound to its control: {off} {plain.IsActive}");
             window?.Children.Remove(control);
+            /* the condition is met before the template is read (Uno change 24): in the tree and outside of it */
+            foreach (var live in new[] { true, false })
+            {
+                var early = new Mux.Controls.ContentControl { Tag = "inline", Style = (Mux.Style)Mux.Markup.XamlReader.Load(style.ToString()) };
+                if (live) window?.Children.Add(early);
+                early.ApplyTemplate();
+                var pages = (Mux.Controls.Border)((Mux.Controls.Grid)Mux.Media.VisualTreeHelper.GetChild(early, 0)).Children[0];
+                var shown = pages.Visibility;
+                early.Tag = "other";
+                Check(shown == Mux.Visibility.Visible && pages.Visibility == Mux.Visibility.Collapsed,
+                      $"a visual state that is active when the template is read ({(live ? "in" : "outside")} the tree): {shown}, then {pages.Visibility}");
+                window?.Children.Remove(early);
+            }
         }
         catch (Exception e) { Check(false, $"a state trigger bound to its control with a converter: {e}"); }
         finally { resources.Remove("WexSameText"); }
