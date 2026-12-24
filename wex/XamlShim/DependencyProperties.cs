@@ -557,11 +557,39 @@ static unsafe class DependencyProperties
         }
         shim = new UI_Xaml_DependencyProperty { UnoObject = dp, PropertyType = pt, NativeMetadata = md };
         Ccw.Wrap(dp, () => shim);
+        if (!attached && UnoOwn(HString.Read(ownerType.Name), n) is { } own) unoOwn.AddOrUpdate(shim, new(own.Owner, own.Property));
         if (duplicate) Ccw.Trace($"property {HString.Read(ownerType.Name)}.{n} registered again: a new property");
         else Registered[(ot, n)] = dp;
         Ccw.Trace($"{(attached ? "attached " : "")}property {HString.Read(ownerType.Name)}.{n} ({HString.Read(propertyType.Name)})");
         *result = Ccw.Get(shim, Iids.UI_Xaml_IDependencyProperty);
         return 0;
+    }
+
+    /* The elements of WinUI 2 on a page are Uno's objects, but the factory of their class is that of the package's WinUI 2 library
+     * (combase asks no other), which registers the properties once more: NavigationView.SettingsItemProperty is none that Uno's
+     * NavigationView has. On an object of Uno's class such a property means Uno's of that name; the library's own objects keep theirs.
+     * (Media Player waits for its settings item with a callback on that property.) */
+    sealed record Own(Type Owner, Mux.DependencyProperty Property);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UI_Xaml_DependencyProperty, Own> unoOwn = new();
+
+    static Own? UnoOwn(string owner, string name)
+    {
+        if (!owner.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal)) return null;
+        var comma = owner.IndexOf(',');
+        var type = typeof(Mux.UIElement).Assembly.GetType(comma > 0 ? owner[..comma].Trim() : owner);
+        return type?.GetProperty(name + "Property", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is Mux.DependencyProperty dp ? new(type, dp) : null;
+    }
+
+    /* the property as it is meant on an object */
+    public static UI_Xaml_DependencyProperty Of(IntPtr dp, Mux.DependencyObject on)
+    {
+        var s = Of(dp);
+        if (!unoOwn.TryGetValue(s, out var own) || !own.Owner.IsInstanceOfType(on)) return s;
+        return new UI_Xaml_DependencyProperty
+        {
+            UnoObject = own.Property,
+            PropertyType = typeof(Mux.DependencyProperty).GetProperty("Type", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(own.Property) as Type ?? typeof(object),
+        };
     }
 
     /* the shim of a DependencyProperty: one registered here, or one of Uno's (type from its registration) */
@@ -611,7 +639,7 @@ public unsafe partial class UI_Xaml_DependencyObject
 
     int IUI_Xaml_IDependencyObject_Abi.GetValue(IntPtr dp, IntPtr* result)
     {
-        var p = DependencyProperties.Of(dp);
+        var p = DependencyProperties.Of(dp, Do);
         var value = Do.GetValue(p.Uno);
         *result = Values.ToAbi(value);
         if (Ccw.Calls) Ccw.Log($"GetValue {typeof(Mux.DependencyProperty).GetProperty("Name", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(p.Uno)} ({p.PropertyType.Name}) of {Do.GetType().Name} {(Do as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {value?.GetType().Name ?? "null"} -> {*result:x}");
@@ -620,7 +648,7 @@ public unsafe partial class UI_Xaml_DependencyObject
 
     int IUI_Xaml_IDependencyObject_Abi.SetValue(IntPtr dp, IntPtr value)
     {
-        var p = DependencyProperties.Of(dp);
+        var p = DependencyProperties.Of(dp, Do);
         var local = Values.ToUno(value, p.PropertyType);
         if (Ccw.Calls) Ccw.Log($"SetValue {typeof(Mux.DependencyProperty).GetProperty("Name", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(p.Uno)} ({p.PropertyType.Name}) of {Do.GetType().Name} {(Do as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {local?.GetType().Name ?? "null"} {(local is ValueType or string ? local : "")}, was {(Equals(Do.ReadLocalValue(p.Uno), local) ? "the same" : "another")}");
         LocalValues.Replace(Do, p.Uno);
@@ -628,17 +656,17 @@ public unsafe partial class UI_Xaml_DependencyObject
         return 0;
     }
 
-    int IUI_Xaml_IDependencyObject_Abi.ClearValue(IntPtr dp) { Do.ClearValue(DependencyProperties.Of(dp).Uno); return 0; }
+    int IUI_Xaml_IDependencyObject_Abi.ClearValue(IntPtr dp) { Do.ClearValue(DependencyProperties.Of(dp, Do).Uno); return 0; }
 
     int IUI_Xaml_IDependencyObject_Abi.ReadLocalValue(IntPtr dp, IntPtr* result)
     {
-        *result = Values.ToAbi(Do.ReadLocalValue(DependencyProperties.Of(dp).Uno));
+        *result = Values.ToAbi(Do.ReadLocalValue(DependencyProperties.Of(dp, Do).Uno));
         return 0;
     }
 
     int IUI_Xaml_IDependencyObject_Abi.GetAnimationBaseValue(IntPtr dp, IntPtr* result)
     {
-        *result = Values.ToAbi(Do.GetAnimationBaseValue(DependencyProperties.Of(dp).Uno));
+        *result = Values.ToAbi(Do.GetAnimationBaseValue(DependencyProperties.Of(dp, Do).Uno));
         return 0;
     }
 
@@ -646,7 +674,8 @@ public unsafe partial class UI_Xaml_DependencyObject
     {
         var p = DependencyProperties.Of(dp);
         Ccw.ComAddRef(callback);
-        *result = Do.RegisterPropertyChangedCallback(p.Uno, (sender, property) =>
+        /* the callback gets the property it was registered with */
+        *result = Do.RegisterPropertyChangedCallback(DependencyProperties.Of(dp, Do).Uno, (sender, property) =>
         {
             if (Shim.TryFor(sender) is not { } s) return;
             var o = Ccw.Get(s, Iids.UI_Xaml_IDependencyObject);
@@ -661,7 +690,7 @@ public unsafe partial class UI_Xaml_DependencyObject
 
     int IUI_Xaml_IDependencyObject2_Abi.UnregisterPropertyChangedCallback(IntPtr dp, long token)
     {
-        Do.UnregisterPropertyChangedCallback(DependencyProperties.Of(dp).Uno, token);
+        Do.UnregisterPropertyChangedCallback(DependencyProperties.Of(dp, Do).Uno, token);
         return 0;
     }
 }

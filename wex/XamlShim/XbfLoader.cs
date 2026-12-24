@@ -1227,6 +1227,9 @@ public static unsafe partial class XbfLoader
                 var full = ns.NamespaceName["using:".Length..] + "." + target[(colon + 1)..];
                 if (ns == standInNamespace && typeof(Microsoft.UI.Xaml.Controls.InkCanvas).Assembly.GetType(full) is { } own)
                     has = HasProperty(own, a.Value); /* XamlShim's own control (InkToolbarPenButton) */
+                /* a class of WinUI 2 is Uno's class of that name, not the application's (muxc:NavigationView.PaneDisplayMode) */
+                else if (full.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal) && typeof(Mux.UIElement).Assembly.GetType(full) is { } winui)
+                    has = HasProperty(winui, a.Value);
                 else if ((type = NativeControls.StandIn(full)) == null) continue;
                 else has = HasProperty(type.BaseType!, a.Value) || NativeControls.FindProperty(full, a.Value) != null;
             }

@@ -557,6 +557,8 @@ static unsafe class SelfTest
             PartsOfTemplate();
             TextToSystemEnum();
             TextsOfUid();
+            SettersOfWinUi2();
+            PropertyOfWinUi2Library();
             MergedClassOneByOne();
             ComposedInner();
             CollectionObject();
@@ -1081,6 +1083,42 @@ static unsafe class SelfTest
         string Text(string key) => built.TryGetValue(key, out var v) ? $"{v}" : "none";
         Check(Text("OfTheClass") == "found" && Text("Plain") == "plain" && Text("Own") == "own" && Text("Broken") == "none",
               $"a merged dictionary that is a class, read one by one: {Text("OfTheClass")} {Text("Plain")} {Text("Own")} {Text("Broken")}");
+    }
+
+    /* a property that the package's WinUI 2 library registers for its class is Uno's own on Uno's object, and its own on any other */
+    static unsafe void PropertyOfWinUi2Library()
+    {
+        IntPtr name = HString.Create("PaneTitle"), text = HString.Create("String"), owner = HString.Create("Microsoft.UI.Xaml.Controls.NavigationView"), dp;
+        int hr = DependencyProperties.Register(name, new TypeName { Name = text, Kind = 0 }, new TypeName { Name = owner, Kind = 1 }, IntPtr.Zero, false, &dp);
+        var view = new Mux.Controls.NavigationView();
+        var other = new Mux.Controls.Button();
+        IntPtr value = Boxing.Box("library"), read;
+        var onView = (IUI_Xaml_IDependencyObject_Abi)Shim.For(view);
+        var onOther = (IUI_Xaml_IDependencyObject_Abi)Shim.For(other);
+        onView.SetValue(dp, value);
+        var title = view.PaneTitle;
+        view.PaneTitle = "uno";
+        onView.GetValue(dp, &read);
+        var back = Boxing.Unbox(read);
+        onOther.SetValue(dp, value);
+        var elsewhere = other.GetValue(Mux.Controls.NavigationView.PaneTitleProperty);
+        onOther.GetValue(dp, &read);
+        Check(hr == 0 && title == "library" && back is "uno" && Boxing.Unbox(read) is "library" && elsewhere is not "library",
+              $"a property of WinUI 2's library on Uno's control: {hr:x8} {title} {back}, on another: {Boxing.Unbox(read)} {elsewhere}");
+        Ccw.ComRelease(value);
+        HString.Delete(name);
+        HString.Delete(text);
+        HString.Delete(owner);
+    }
+
+    /* a style of a WinUI 2 class keeps its setters; one of a property that nobody has goes */
+    static void SettersOfWinUi2()
+    {
+        var root = System.Xml.Linq.XElement.Parse("<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:m='using:Microsoft.UI.Xaml.Controls'>" +
+            "<Style TargetType='m:NavigationView'><Setter Property='PaneDisplayMode' Value='Top'/><Setter Property='NoSuchThing' Value='1'/></Style></ResourceDictionary>");
+        XbfLoader.QualifyAttachedSetters(root);
+        var left = string.Join(" ", root.Descendants().Where(e => e.Name.LocalName == "Setter").Select(e => e.Attribute("Property")!.Value));
+        Check(left == "PaneDisplayMode", $"the setters of a WinUI 2 class: {left}");
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

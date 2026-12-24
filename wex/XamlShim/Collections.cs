@@ -451,6 +451,7 @@ public unsafe class VectorShim : ShimObject
 
     static int Run(string what, Func<int> body)
     {
+        if (Ccw.Calls) Ccw.Log("call " + what);
         try { return body(); }
         catch (ArgumentOutOfRangeException) { return unchecked((int)0x8000000B); }   /* E_BOUNDS */
         catch (Exception e) { return Ccw.Fail(what, e); }

@@ -684,7 +684,7 @@ public unsafe partial class UI_Xaml_FrameworkElement
     int IUI_Xaml_IFrameworkElement_Abi.SetBinding(IntPtr dp, IntPtr binding)
     {
         if (Shim.UnoOf(binding) is not Mux.Data.BindingBase b) return unchecked((int)0x80070057);   /* E_INVALIDARG */
-        Fe.SetBinding(DependencyProperties.Of(dp).Uno, b);
+        Fe.SetBinding(DependencyProperties.Of(dp, Fe).Uno, b);
         return 0;
     }
 }
