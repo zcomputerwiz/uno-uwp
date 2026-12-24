@@ -802,6 +802,10 @@ public static unsafe partial class XbfLoader
          * entry like this one, so one entry Uno cannot read does not take the others with it */
         Mux.ResourceDictionary LoadMerged(XElement m)
         {
+            /* a class of the application or XamlControlsResources: merged into a dictionary; as an entry of it, without a key, it would be lost */
+            if (m.Name.LocalName != "ResourceDictionary")
+                return (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(new XElement(presentation + "ResourceDictionary", namespaces.Select(a => new XAttribute(a)),
+                    new XElement(presentation + "ResourceDictionary.MergedDictionaries", new XElement(m))).ToString());
             try { return LoadDictionary(m); }
             catch (Exception) when (m.Name.LocalName == "ResourceDictionary" && m.Attribute("Source") == null && m.HasElements)
             {

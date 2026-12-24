@@ -557,6 +557,7 @@ static unsafe class SelfTest
             PartsOfTemplate();
             TextToSystemEnum();
             TextsOfUid();
+            MergedClassOneByOne();
             ComposedInner();
             CollectionObject();
             UnhandledExceptionEvent();
@@ -1068,6 +1069,18 @@ static unsafe class SelfTest
         Check(kinds == "AppBarElementContainer CheckBox AppBarButton CommandBar.SecondaryCommands AppBarSeparator AppBarElementContainer TextBlock", $"elements in a command bar: {kinds}");
         var loaded = Mux.Markup.XamlReader.Load(bar.ToString()) as Mux.Controls.CommandBar;
         Check(loaded is { PrimaryCommands.Count: 2, SecondaryCommands.Count: 2 }, $"a command bar with a check box: {loaded?.PrimaryCommands.Count} {loaded?.SecondaryCommands.Count}");
+    }
+
+    /* resources read one by one, because one entry cannot be read: a merged dictionary that is a class is not lost */
+    static void MergedClassOneByOne()
+    {
+        var top = System.Xml.Linq.XElement.Parse("<Application xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:own='using:XamlShim.Abi'>" +
+            "<ResourceDictionary><ResourceDictionary.MergedDictionaries><own:SelfTestDictionary/><ResourceDictionary><x:String x:Key='Plain'>plain</x:String></ResourceDictionary></ResourceDictionary.MergedDictionaries>" +
+            "<own:NoSuchClass x:Key='Broken'/><x:String x:Key='Own'>own</x:String></ResourceDictionary></Application>");
+        var built = XbfLoader.BuildDictionary(top, top.Elements().ToList(), "selftest");
+        string Text(string key) => built.TryGetValue(key, out var v) ? $"{v}" : "none";
+        Check(Text("OfTheClass") == "found" && Text("Plain") == "plain" && Text("Own") == "own" && Text("Broken") == "none",
+              $"a merged dictionary that is a class, read one by one: {Text("OfTheClass")} {Text("Plain")} {Text("Own")} {Text("Broken")}");
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */
@@ -2093,4 +2106,10 @@ static unsafe class SelfTest
             Check(hr < 0 && factory == IntPtr.Zero, $"{name} is not activatable from the shim: {hr:x8}");
         }
     }
+}
+
+/* a dictionary with a class of its own, for MergedClassOneByOne */
+public class SelfTestDictionary : Mux.ResourceDictionary
+{
+    public SelfTestDictionary() { this["OfTheClass"] = "found"; }
 }
