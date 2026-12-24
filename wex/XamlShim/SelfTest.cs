@@ -563,6 +563,8 @@ static unsafe class SelfTest
             OwnTriggerInTemplate();
             InheritedMembersOfApplication();
             NullableProperties();
+            PeerOfOwner();
+            BringIntoViewDistance();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1335,6 +1337,30 @@ static unsafe class SelfTest
         var button = new Mux.Controls.Button();
         button.SetValue(maybeTime, time);
         Check(names == "Double Boolean none none" && button.GetValue(maybeTime) is TimeSpan { TotalSeconds: 3 }, $"nullable properties: {names}, {button.GetValue(maybeTime)}");
+    }
+
+    /* a composable factory whose method takes arguments: the automation peer of an element, by itself and derived from */
+    static unsafe void PeerOfOwner()
+    {
+        var button = new Mux.Controls.Button { Name = "Owner" };
+        var factory = Ccw.Get(FactoryTable.Create["Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer"](), Iids.UI_Xaml_Automation_Peers_IFrameworkElementAutomationPeerFactory);
+        var owner = Ccw.Get(Shim.For(button), Iids.UI_Xaml_IFrameworkElement);
+        IntPtr inner = IntPtr.Zero, peer = IntPtr.Zero, statics = IntPtr.Zero, back = IntPtr.Zero;
+        int hr = UI_Xaml_Automation_Peers_IFrameworkElementAutomationPeerFactory_Call.CreateInstanceWithOwner(factory, owner, IntPtr.Zero, &inner, &peer), q = -1, o = -1;
+        if (hr >= 0 && (q = Ccw.QueryInterface(peer, Iids.UI_Xaml_Automation_Peers_IFrameworkElementAutomationPeer, out statics)) >= 0)
+            o = UI_Xaml_Automation_Peers_IFrameworkElementAutomationPeer_Call.get_Owner(statics, &back);
+        Check(hr == 0 && q == 0 && o == 0 && back != IntPtr.Zero && Shim.UnoOf(back) == button, $"the peer of an owner: {hr:x8} {q:x8} {o:x8} {(back == IntPtr.Zero ? "none" : Shim.UnoOf(back)?.GetType().Name)}");
+        foreach (var p in new[] { factory, owner, inner, peer, statics, back }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* EffectiveViewportChangedEventArgs.BringIntoViewDistanceX, Y: through the viewports from the nearest outwards (UIElementLayout.cpp's cases) */
+    static void BringIntoViewDistance()
+    {
+        var m = typeof(Mux.EffectiveViewportChangedEventArgs).GetMethod("BringIntoViewDistance", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        double Of(double offset, double length, params (double, double)[] viewports) => (double)m.Invoke(null, [offset, length, viewports.ToList()])!;
+        var got = string.Join(" ", new[] { Of(10, 20, (0, 100)), Of(150, 20, (0, 100)), Of(-30, 20, (0, 100)), Of(-10, 200, (0, 100)), Of(150, 20, (0, 100), (500, 100)), Of(0, 10) }
+            .Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Check(got == "0 70 30 0 490 Infinity", $"distance to bring an element into view: {got}");
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

@@ -241,6 +241,18 @@ public static class Reflect
         return Convert.ChangeType(value, t, CultureInfo.InvariantCulture);
     }
 
+    /* a new object of an Uno class from the constructor that takes these arguments; null if it has none */
+    internal static object? Construct(Type type, object?[] args)
+    {
+        foreach (var c in type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Where(c => !c.IsPrivate).OrderByDescending(c => c.IsPublic))
+        {
+            var ps = c.GetParameters();
+            if (ps.Length != args.Length || ps.Zip(args).Any(x => x.Second == null ? x.First.ParameterType.IsValueType : !Accepts(x.First.ParameterType, x.Second))) continue;
+            return c.Invoke(ps.Zip(args).Select(x => ConvertArgument(x.Second, x.First.ParameterType)).ToArray());
+        }
+        return null;
+    }
+
     public static long GetInteger(object shim, string name) => Convert.ToInt64(Get(shim, name), CultureInfo.InvariantCulture);
 
     /* struct properties: the ABI struct and Uno's struct of the same shape, member by member (StructConvert) */

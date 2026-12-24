@@ -522,7 +522,7 @@ sealed class Generator
                              ps[1].Name == "@innerInterface" && ps[2].Name == "result";
             var body = composable
                 ? "=> ShimFactory.ComposeDefault(this, @baseInterface, @innerInterface, result);"
-                : PropertyBody(mname, ps) ?? EventBody(mname, ps) ?? AttachedBody(mname, ps) ?? MethodBody(mname, md.GetString(m.Name), ps) ??
+                : ComposableBody(mname, ps) ?? PropertyBody(mname, ps) ?? EventBody(mname, ps) ?? AttachedBody(mname, ps) ?? MethodBody(mname, md.GetString(m.Name), ps) ??
                   $"{{ Ccw.NotImplemented(\"{name}.{mname}\"); return unchecked((int)0x80004001); }}";
             s.AppendLine($"    int {mname}({string.Join(", ", ps.Select(p => p.Decl))}) {body}");
             var projected = md.GetString(m.Name);
@@ -651,22 +651,7 @@ sealed class Generator
         if (projected.EndsWith("Async", StringComparison.Ordinal) || ps.Any(p => p.Type == null)) return null;
         var hasResult = ps.Count > 0 && ps[^1].Name == "result";
         var inputs = hasResult ? ps.Take(ps.Count - 1).ToList() : ps;
-        var args = new List<string>();
-        foreach (var p in inputs)
-        {
-            var arg = p.Type!.Kind switch
-            {
-                "string" => $"HString.Read({p.Name})",
-                "bool" => $"{p.Name} != 0",
-                "prim" => $"(object){p.Name}",
-                "enum" => $"(long){p.Name}",
-                "object" => p.Type.In(p.Name),
-                "struct" => $"(object){p.Name}",
-                _ => null,
-            };
-            if (arg == null) return null;
-            args.Add(arg);
-        }
+        if (Arguments(inputs) is not { } args) return null;
         var call = $"Reflect.Call(this, \"{projected}\", new object?[] {{ {string.Join(", ", args)} }})";
         if (!hasResult) return $"{{ {call}; return 0; }}";
         var t = ps[^1].Type!;
@@ -680,6 +665,37 @@ sealed class Generator
             "struct" => $"{{ *result = {call} is {{ }} v__ ? ({t.Cs})StructConvert.ToAbi(v__, typeof({t.Cs})) : default; return 0; }}",
             _ => null,
         };
+    }
+
+    /* the parameters as objects, for the methods that take them by reflection; null if one has no such form */
+    static List<string>? Arguments(List<(string Decl, string Name, AbiType? Type)> inputs)
+    {
+        var args = new List<string>();
+        foreach (var p in inputs)
+        {
+            var arg = p.Type?.Kind switch
+            {
+                "string" => $"HString.Read({p.Name})",
+                "bool" => $"{p.Name} != 0",
+                "prim" => $"(object){p.Name}",
+                "enum" => $"(long){p.Name}",
+                "object" => p.Type.In(p.Name),
+                "struct" => $"(object){p.Name}",
+                _ => null,
+            };
+            if (arg == null) return null;
+            args.Add(arg);
+        }
+        return args;
+    }
+
+    /* a composable factory's method with arguments (CreateInstanceWithOwner(owner, outer, inner, instance)): the Uno class's constructor
+     * that takes them */
+    static string? ComposableBody(string mname, List<(string Decl, string Name, AbiType? Type)> ps)
+    {
+        if (!mname.StartsWith("CreateInstance", StringComparison.Ordinal) || ps.Count < 4 || ps[^3].Name != "@baseInterface" || ps[^2].Name != "@innerInterface" ||
+            ps[^1].Name != "result" || Arguments(ps.Take(ps.Count - 3).ToList()) is not { } args) return null;
+        return $"=> ShimFactory.ComposeWith(this, new object?[] {{ {string.Join(", ", args)} }}, @baseInterface, @innerInterface, result);";
     }
 
     /* a default body for an event accessor: the Uno object's event of the same name (Events, XamlShim) */

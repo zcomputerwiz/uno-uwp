@@ -60,6 +60,21 @@ public abstract class ShimFactory : ShimObject
         return Shim.Compose(Shim.For(uno), outer, inner, result);
     }
 
+    /* and of its CreateInstanceWithX(arguments, outer, inner, instance): the peer of an element (FrameworkElementAutomationPeer(owner)) */
+    public static unsafe int ComposeWith(object factory, object?[] args, IntPtr outer, IntPtr* inner, IntPtr* result)
+    {
+        var f = (ShimFactory)factory;
+        *result = IntPtr.Zero;
+        if (inner != null) *inner = IntPtr.Zero;
+        if (UnoTypeOf(f.ClassName) is not { IsAbstract: false } type || Reflect.Construct(type, args) is not { } uno)
+        {
+            Ccw.NotImplemented($"{f.ClassName} factory CreateInstance with {args.Length} arguments ({string.Join(", ", args.Select(a => a?.GetType().Name ?? "null"))})");
+            return unchecked((int)0x80004001);
+        }
+        WinUi2.Made(f.ClassName);
+        return Shim.Compose(Shim.For(uno), outer, inner, result);
+    }
+
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Type?> unoTypes = new();
 
     /* the Uno class of a runtime class name, or null */
