@@ -269,3 +269,6 @@ every other Uno assembly is the unchanged 7.0.65 package.
 26. A setter or an animation of a visual state whose target is not in the tree asks the host for an element it holds back
     (`src/Uno.UI/UI/Xaml/HeldBackElements.cs`, `Setter.cs`, `Media/Animation/Timeline.cs`): on Windows, naming an element with
     `x:Load="False"` there creates it.
+27. `SemanticZoom` with the views' part in `ListViewBase` (`src/Uno.UI/UI/Xaml/Controls/SemanticZoom`, `ListViewBase`, `ScrollViewer`): taken
+    over from upstream (pull request 27609, a port of WinUI 2.7.2), with its two corrections of `CollectionView.IndexOf` and of
+    an attached `ZoomMode`. It was an empty stub.
