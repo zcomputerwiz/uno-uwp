@@ -475,6 +475,13 @@ public unsafe partial class UI_Xaml_Data_PropertyChangedEventArgs_Factory
         Shim.Compose(new UI_Xaml_Data_PropertyChangedEventArgs { PropertyName = HString.Read(name) ?? "" }, outer, inner, result);
 }
 
+/* new ItemIndexRange(first, length): a list's selected ranges (composable) */
+public unsafe partial class UI_Xaml_Data_ItemIndexRange_Factory
+{
+    int IUI_Xaml_Data_IItemIndexRangeFactory_Abi.CreateInstance(int firstIndex, uint length, IntPtr outer, IntPtr* inner, IntPtr* result) =>
+        Shim.Compose(new UI_Xaml_Data_ItemIndexRange { UnoObject = new Mux.Data.ItemIndexRange(firstIndex, length) }, outer, inner, result);
+}
+
 // ---- DependencyProperty ----
 
 public unsafe partial class UI_Xaml_DependencyProperty

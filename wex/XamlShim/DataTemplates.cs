@@ -70,7 +70,13 @@ public unsafe partial class UI_Xaml_Markup_XamlBindingHelper_Factory
     {
         var target = type.Kind == 1 && NativeTypes.SystemEnum(HString.Read(type.Name)) is { } system ? system : NativeTypes.For(type);
         object? given = Boxing.Unbox(value), converted;
-        try { converted = Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(target, given!); }
+        try
+        {
+            /* Uno has no text as an address (x:Bind of a HyperlinkButton's NavigateUri); a relative one is the package's */
+            converted = HString.Read(type.Name) is "Windows.Foundation.Uri" or "System.Uri" && given is string address
+                ? Uri.TryCreate(address, UriKind.Absolute, out var absolute) ? absolute : new Uri("ms-appx:///" + address.TrimStart('/'))
+                : Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(target, given!);
+        }
         catch (Exception e) when (e is not NotImplementedException)
         {
             Ccw.Log($"ConvertValue {HString.Read(type.Name)} ({target.Name}) from {given?.GetType().Name ?? "null"} \"{(given is string s ? s : "")}\": {e.GetType().Name}");

@@ -53,6 +53,11 @@ public static unsafe partial class XbfLoader
 
         /* connection IDs: named elements keep their names, others get one */
         var connections = new List<(string Name, int Id)>();
+        /* the elements of a <ControlTemplate> with an id of its own (it has x:Bind) */
+        foreach (var e in top.Descendants().Where(e => e.Attribute(X + "ConnectionId") != null))
+            if (e.Ancestors().FirstOrDefault(a => a.Name.LocalName.EndsWith("Template", StringComparison.Ordinal) && !a.Name.LocalName.Contains('.')) is { Name.LocalName: "ControlTemplate" } template &&
+                template.Attribute(X + "ConnectionId") is { } templateId)
+                e.SetAttributeValue(shimNamespace + "XamlConnection.Template", templateId.Value);
         foreach (var e in top.Descendants())
         {
             var id = e.Attribute(X + "ConnectionId");

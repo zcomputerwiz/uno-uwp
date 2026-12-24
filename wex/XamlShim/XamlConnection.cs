@@ -29,6 +29,67 @@ public static unsafe class XamlConnection
 
     public static void SetHost(Mux.DependencyObject o, string? value) => o.SetValue(HostProperty, value);
 
+    /* the connection id of the control template an element belongs to (x:Bind inside a <ControlTemplate>): the application's bindings
+     * are those of the template and of the control it is applied to, not of the element. Set before Id. */
+    public static Mux.DependencyProperty TemplateProperty { get; } = Mux.DependencyProperty.RegisterAttached(
+        "Template", typeof(string), typeof(XamlConnection), new Mux.PropertyMetadata(null));
+
+    public static string? GetTemplate(Mux.DependencyObject o) => (string?)o.GetValue(TemplateProperty);
+
+    public static void SetTemplate(Mux.DependencyObject o, string? value) => o.SetValue(TemplateProperty, value);
+
+    /* the bindings of a control's template, kept as long as the control */
+    sealed class TemplateBindings
+    {
+        public string Key = "";
+        public IntPtr Pointer;
+        public bool Ran;
+        ~TemplateBindings() { if (Pointer != IntPtr.Zero) Ccw.ComRelease(Pointer); }
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mux.DependencyObject, TemplateBindings> ofControls = new();
+    static readonly System.Reflection.MethodInfo? templatedParent = typeof(Mux.FrameworkElement).GetMethod("GetTemplatedParent",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic, Type.EmptyTypes);
+
+    /* the last step of a template with bindings: they are connected to the template itself once its elements are there, and take their first
+     * values then (CControlTemplate::ConnectTemplate of microsoft-ui-xaml; the compiler's code calls Initialize in Connect) */
+    static void Run(TemplateBindings bindings, int template, Mux.DependencyObject control)
+    {
+        if (bindings.Ran || bindings.Pointer == IntPtr.Zero || control is not Mux.Controls.Control { Template: { } applied }) return;
+        bindings.Ran = true;
+        var p = Ccw.Get(Shim.For(applied));
+        int hr = UI_Xaml_Markup_IComponentConnector_Call.Connect(bindings.Pointer, template, p);
+        Ccw.ComRelease(p);
+        if (Ccw.Calls || hr < 0) Ccw.Log($"bindings of {bindings.Key} for a {control.GetType().Name}: {hr:x8}");
+    }
+
+    /* the bindings (not AddRef'd) for an element of the template with this id; zero when the application has none */
+    static IntPtr OfTemplate(IntPtr component, string host, int template, Mux.DependencyObject element)
+    {
+        if (templatedParent?.Invoke(element, null) is not Mux.DependencyObject control) return IntPtr.Zero;
+        var key = host + "#" + template.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (ofControls.TryGetValue(control, out var known) && known.Key == key) return known.Pointer;
+        if (Ccw.QueryInterface(component, Iids.UI_Xaml_Markup_IComponentConnector2, out var connector2) < 0) return IntPtr.Zero;
+        IntPtr bindings = IntPtr.Zero, p = Ccw.Get(Shim.For(control));
+        int hr = UI_Xaml_Markup_IComponentConnector2_Call.GetBindingConnector(connector2, template, p, &bindings);
+        Ccw.ComRelease(connector2);
+        Ccw.ComRelease(p);
+        if (Ccw.Calls) Ccw.Log($"GetBindingConnector {template} of the template of a {control.GetType().Name}: {hr:x8} {(bindings != IntPtr.Zero ? "bindings" : "none")}");
+        if (hr < 0) bindings = IntPtr.Zero;
+        var made = new TemplateBindings { Key = key, Pointer = bindings };
+        ofControls.AddOrUpdate(control, made);
+        /* every element of the template is built and connected before the first of them enters the tree */
+        if (element is Mux.FrameworkElement first)
+        {
+            void Loading(Mux.FrameworkElement s, object a)
+            {
+                first.Loading -= Loading;
+                Run(made, template, control);
+            }
+            first.Loading += Loading;
+        }
+        return bindings;
+    }
+
     static readonly Dictionary<string, IntPtr> hosts = new();
     [ThreadStatic] static IntPtr lastBindings;
 
@@ -55,6 +116,14 @@ public static unsafe class XamlConnection
         IntPtr bindings = IntPtr.Zero;
         try
         {
+            if (GetTemplate(element) is { } t && int.TryParse(t, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var template))
+            {
+                int hp = UI_Xaml_Markup_IComponentConnector_Call.Connect(connector, id, p);
+                var its = OfTemplate(component, host, template, element);
+                int ht = its != IntPtr.Zero ? UI_Xaml_Markup_IComponentConnector_Call.Connect(its, id, p) : 0;
+                Ccw.Log($"Connect {id} {element.GetType().Name} of control template {template} in {host}: {hp:x8}" + (its != IntPtr.Zero ? $", bindings {ht:x8}" : ""));
+                return;
+            }
             if (Ccw.QueryInterface(component, Iids.UI_Xaml_Markup_IComponentConnector2, out var connector2) >= 0)
             {
                 int hb = UI_Xaml_Markup_IComponentConnector2_Call.GetBindingConnector(connector2, id, p, &bindings);
