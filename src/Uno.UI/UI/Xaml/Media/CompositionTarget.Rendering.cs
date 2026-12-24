@@ -320,6 +320,7 @@ public partial class CompositionTarget
 			}
 			_phaseLastRenderStart = phaseT0;
 		}
+		WaitingAnimations.Run(this); // WineExplorer: animations started before their visual was in this window
 		var recording = Renderer.CreateRecording();
 		var compositor = Compositor.GetSharedCompositor();
 		// A record between vsyncs (from the layout tick) reuses the last frame's timestamp, which after an idle

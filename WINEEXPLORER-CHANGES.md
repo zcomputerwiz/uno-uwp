@@ -251,3 +251,7 @@ every other Uno assembly is the unchanged 7.0.65 package.
 20. `Control.GetTemplateChild` finds an object of the template that has an `x:Name` but no `Name` property, such as a brush,
     in a template read at run time (`src/Uno.UI/UI/Xaml/Markup/Reader/XamlObjectBuilder.cs`, `TemplateNames.cs`,
     `src/Uno.UI/UI/Xaml/Controls/Control/Control.cs`). The reader dropped such a name.
+21. A key frame animation that the host reports as started on a visual without a window ends on time, so that
+    `CompositionScopedBatch.Completed` comes, and it runs once the visual is in a window
+    (`src/Uno.UI/UI/Xaml/Media/WaitingAnimations.cs`, `CompositionTarget.Rendering.cs`). Uno's compositor
+    (`Uno.UI.Composition`, not changed) counts it in the batch and never runs it.
