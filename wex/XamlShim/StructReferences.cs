@@ -36,6 +36,9 @@ sealed unsafe class StructReference : ShimObject
         [typeof(Mux.Duration)] = Make("Windows.UI.Xaml.Duration", "struct(Windows.Foundation.TimeSpan;i8);enum(Windows.UI.Xaml.DurationType;i4)", 16,
             o => { var d = (Mux.Duration)o; return Join(BitConverter.GetBytes(d.HasTimeSpan ? d.TimeSpan.Ticks : 0L), d.HasTimeSpan ? 1 : d == Mux.Duration.Forever ? 2 : 0); },
             b => BitConverter.ToInt32(b, 8) switch { 1 => new Mux.Duration(TimeSpan.FromTicks(BitConverter.ToInt64(b, 0))), 2 => Mux.Duration.Forever, _ => Mux.Duration.Automatic }),
+        [typeof(Mux.Media.Animation.KeyTime)] = Make("Windows.UI.Xaml.Media.Animation.KeyTime", "struct(Windows.Foundation.TimeSpan;i8)", 8,
+            o => BitConverter.GetBytes(((Mux.Media.Animation.KeyTime)o).TimeSpan.Ticks),
+            b => Mux.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromTicks(BitConverter.ToInt64(b, 0)))),
         [typeof(Windows.Foundation.Point)] = Make("Windows.Foundation.Point", "f4;f4", 8,
             o => { var p = (Windows.Foundation.Point)o; return Floats(p.X, p.Y); },
             b => new Windows.Foundation.Point(FloatAt(b, 0), FloatAt(b, 1))),
@@ -86,6 +89,23 @@ sealed unsafe class StructReference : ShimObject
 
     public override string RuntimeClassName => $"Windows.Foundation.IReference`1<{kind.Name}>";
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => [(kind.Iid, vtbl, _ => true)];
+
+    /* the same for a property of the structure itself (StructConvert): the ABI's structure of a Uno one and back, null for a
+     * type that is not in the table. Uno's Duration does not show its kind, so it cannot be copied member by member. */
+    internal static object? ToAbi(object uno, Type abi)
+    {
+        if (!kinds.TryGetValue(uno.GetType(), out var kind) || Marshal.SizeOf(abi) != kind.Size) return null;
+        var bytes = kind.Write(uno);
+        fixed (byte* b = bytes) return Marshal.PtrToStructure((IntPtr)b, abi);
+    }
+
+    internal static object? ToUno(object abi, Type uno)
+    {
+        if (!kinds.TryGetValue(uno, out var kind) || Marshal.SizeOf(abi) != kind.Size) return null;
+        var bytes = new byte[kind.Size];
+        fixed (byte* b = bytes) Marshal.StructureToPtr(abi, (IntPtr)b, false);
+        return kind.Read(bytes);
+    }
 
     /* an AddRef'd IReference<T>, or zero for another type */
     public static IntPtr Box(object value) =>

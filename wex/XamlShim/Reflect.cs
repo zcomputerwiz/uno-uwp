@@ -62,6 +62,7 @@ public static class Reflect
             var type = ShimFactory.UnoTypeOf(factory.ClassName);
             if (type?.GetProperty(name, statics) is { } sp) return sp.GetValue(null);
             if (type?.GetField(name, statics) is { } sf) return sf.GetValue(null);
+            if (stored.TryGetValue(shim, out var kept) && kept.TryGetValue(name, out var set)) return set;
             Ccw.NotImplemented($"{factory.ClassName}.{name} (no Uno static member)");
             return null;
         }
@@ -229,8 +230,10 @@ public static class Reflect
     /* struct properties: the ABI struct and Uno's struct of the same shape, member by member (StructConvert) */
     public static T GetStruct<T>(object shim, string name) where T : struct
     {
-        if (Stored(shim, name, out var values)) return values.TryGetValue(name, out var v) && v is T t ? t : default;
+        /* a static one (GridLengthHelper.Auto) is Uno's static member, which Get finds */
+        if (shim is not ShimFactory && Stored(shim, name, out var values)) return values.TryGetValue(name, out var v) && v is T t ? t : default;
         var value = Get(shim, name);
+        if (value is T own) return own;
         return value == null ? default : (T)StructConvert.ToAbi(value, typeof(T));
     }
 
@@ -245,6 +248,14 @@ public static class Reflect
 
     public static void Set(object shim, string name, object? value)
     {
+        /* a static one (Timeline.AllowDependentAnimations) */
+        if (shim is ShimFactory factory && ShimFactory.UnoTypeOf(factory.ClassName)?.GetProperty(name, BindingFlags.Public | BindingFlags.Static) is { CanWrite: true } shared)
+        {
+            shared.SetValue(null, value == null || shared.PropertyType.IsInstanceOfType(value) ? value
+                                  : shared.PropertyType.IsEnum ? Enum.ToObject(shared.PropertyType, Convert.ToInt64(value, CultureInfo.InvariantCulture))
+                                  : Convert.ChangeType(value, shared.PropertyType, CultureInfo.InvariantCulture));
+            return;
+        }
         if (Stored(shim, name, out var values)) { values[name] = value; return; }
         var (target, property) = Find(shim, name);
         if (!property.CanWrite)
@@ -293,6 +304,7 @@ public static class StructConvert
     public static object ToAbi(object uno, Type abi)
     {
         if (abi.IsInstanceOfType(uno)) return uno;  /* a type both sides share (Guid) */
+        if (StructReference.ToAbi(uno, abi) is { } known) return known;
         object result = Activator.CreateInstance(abi)!;
         foreach (var field in abi.GetFields(BindingFlags.Public | BindingFlags.Instance))
             field.SetValue(result, Convert(Member(uno, field.Name), field.FieldType));
@@ -302,6 +314,7 @@ public static class StructConvert
     public static object ToUno(object abi, Type uno)
     {
         if (uno.IsInstanceOfType(abi)) return abi;  /* a type both sides share (Guid) */
+        if (StructReference.ToUno(abi, uno) is { } known) return known;
         var fields = abi.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance);
         /* a constructor taking every member by name */
         foreach (var ctor in uno.GetConstructors())

@@ -78,7 +78,9 @@ public static unsafe partial class XbfLoader
             Ccw.Log($"nothing loaded ({content.Count} content elements)");
             return 0;
         }
-        if (content.Count > 1) Ccw.Log($"{content.Count} content elements: only the first is loaded");
+        /* a panel (Windows Terminal's TitlebarControl is a Grid): its children are read together, in one name scope, and moved */
+        var panel = shim.UnoObject as UnoControls.Panel;
+        if (content.Count > 1 && panel == null) Ccw.Log($"{content.Count} content elements: only the first is loaded");
         ApplyRootAttributes(top, shim.UnoObject);
         /* the connected objects of the root's resources and of its content (a menu flyout in the resources) */
         var scope = XamlConnection.Begin();
@@ -101,7 +103,7 @@ public static unsafe partial class XbfLoader
 
             ApplyRootPropertyElements(top, shim.UnoObject);
 
-            var element = Prepared(content[0], top);
+            var element = Prepared(panel == null ? content[0] : new XElement(presentation + "Grid", content.Select(e => new XElement(e))), top);
             using (var setters = SetterTargets.Begin())
             using (RootBinding.Begin(shim.UnoObject))
             {
@@ -116,6 +118,10 @@ public static unsafe partial class XbfLoader
         {
         case UnoControls.UserControl user: user.Content = built; break;
         case UnoControls.ContentControl control: control.Content = built; break;
+        case UnoControls.Panel:
+            MoveChildren((UnoControls.Panel)built, panel!);
+            built = panel!;
+            break;
         default: Ccw.Log($"cannot set the content of {shim.UnoObject?.GetType().Name}"); return 0;
         }
         if (deferred.Count > 0) DeferredLoad.Detach(deferred, built, shim.UnoObject, component, connected);
@@ -238,10 +244,29 @@ public static unsafe partial class XbfLoader
         return element;
     }
 
+    internal static void MoveChildren(UnoControls.Panel from, UnoControls.Panel to)
+    {
+        while (from.Children.Count > 0)
+        {
+            var child = from.Children[0];
+            from.Children.RemoveAt(0);
+            to.Children.Add(child);
+        }
+    }
+
+    /* for the self-test: what a file with this root does to an element that is the root, without connections */
+    internal static void ApplyRootForTest(XElement top, UnoControls.Panel target)
+    {
+        ApplyRootAttributes(top, target);
+        ApplyRootPropertyElements(top, target);
+        var children = top.Elements().Where(e => !e.Name.LocalName.Contains('.')).Select(e => new XElement(e));
+        MoveChildren((UnoControls.Panel)Mux.Markup.XamlReader.Load(Prepared(new XElement(presentation + "Grid", children), top).ToString()), target);
+    }
+
     /* the root's property elements of one object (<UserControl.RenderTransform><ScaleTransform x:Name=.../>): the object
      * is read on its own and set on the root, inside the load's connection scope so that its connection ID is found
-     * (Snipping Tool's crop handles rotate their CornerTransform when loaded). Resources are read separately; attached
-     * properties and collections are left out. */
+     * (Snipping Tool's crop handles rotate their CornerTransform when loaded). The objects of a list the root has already
+     * (<Grid.ColumnDefinitions>) are added to it. Resources are read separately; attached properties are left out. */
     static void ApplyRootPropertyElements(XElement top, object? target)
     {
         if (target == null) return;
@@ -253,6 +278,19 @@ public static unsafe partial class XbfLoader
             var children = p.Elements().ToList();
             var property = name.Contains('.') ? null :
                 target.GetType().GetProperty(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            /* a list: its ICollection<T>.Add */
+            var list = property == null ? null : property.PropertyType.GetInterfaces().Append(property.PropertyType)
+                .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>));
+            if (list != null && property!.GetValue(target) is { } items)
+            {
+                int added = 0;
+                using var binding = RootBinding.Begin(target);
+                foreach (var child in children)
+                    try { list.GetMethod("Add")!.Invoke(items, [Mux.Markup.XamlReader.Load(Prepared(child, top).ToString())]); added++; }
+                    catch (Exception e) { Ccw.Log($"root property element {name}: {FirstLine(e)}{(e.InnerException is { } inner ? ": " + FirstLine(inner) : "")}"); }
+                if (Ccw.Calls) Ccw.Log($"root property element {name}: {added} of {children.Count} objects");
+                continue;
+            }
             if (property == null || !property.CanWrite || children.Count != 1)
             {
                 Ccw.Log($"root property element {name} ({children.Count} objects): left out");

@@ -193,6 +193,58 @@ static unsafe class SelfTest
               $"a default value of -1 for an unsigned property: {Values.Convert(-1, typeof(uint))}");
     }
 
+    /* every structure of a property goes to the ABI's and back (Uno's Duration has no member for its kind) */
+    static void Structures()
+    {
+        (object Uno, Type Abi)[] values =
+        [
+            (new Mux.Duration(TimeSpan.FromSeconds(3)), typeof(UI_Xaml_Duration)), (Mux.Duration.Forever, typeof(UI_Xaml_Duration)), (Mux.Duration.Automatic, typeof(UI_Xaml_Duration)),
+            (new Mux.Thickness(1, 2, 3, 4), typeof(UI_Xaml_Thickness)), (new Mux.CornerRadius(1, 2, 3, 4), typeof(UI_Xaml_CornerRadius)),
+            (new Mux.GridLength(3, Mux.GridUnitType.Star), typeof(UI_Xaml_GridLength)), (Mux.GridLength.Auto, typeof(UI_Xaml_GridLength)),
+            (new Mux.Media.Animation.RepeatBehavior(2.5), typeof(UI_Xaml_Media_Animation_RepeatBehavior)),
+            (new Mux.Media.Animation.RepeatBehavior(TimeSpan.FromSeconds(4)), typeof(UI_Xaml_Media_Animation_RepeatBehavior)),
+            (Mux.Media.Animation.RepeatBehavior.Forever, typeof(UI_Xaml_Media_Animation_RepeatBehavior)),
+            (Mux.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(5)), typeof(UI_Xaml_Media_Animation_KeyTime)),
+            (new Mux.Media.Matrix(1, 2, 3, 4, 5, 6), typeof(UI_Xaml_Media_Matrix)),
+            (new Windows.Foundation.Rect(1, 2, 3, 4), typeof(Foundation_Rect)), (Windows.UI.Color.FromArgb(1, 2, 3, 4), typeof(UI_Color)),
+            (new Windows.UI.Text.FontWeight(700), typeof(UI_Text_FontWeight)),
+        ];
+        var wrong = new List<string>();
+        foreach (var (uno, abi) in values)
+            try { if (!Equals(StructConvert.ToUno(StructConvert.ToAbi(uno, abi), uno.GetType()), uno)) wrong.Add($"{uno.GetType().Name} {uno}: another value"); }
+            catch (Exception e) { wrong.Add($"{uno.GetType().Name} {uno}: {e.Message}"); }
+        Check(wrong.Count == 0, $"{values.Length} structures to the ABI and back: " + (wrong.Count == 0 ? "the same" : string.Join("; ", wrong)));
+    }
+
+    /* a file whose root is a panel with several children and lists of its own */
+    static unsafe void PanelRoot()
+    {
+        const string xaml = """
+            <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Height="40">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/></Grid.ColumnDefinitions>
+              <Border x:Name="First" Width="7"/>
+              <TextBlock Grid.Column="1" Text="{Binding Width, ElementName=First}"/>
+              <Border Grid.Column="2"/>
+            </Grid>
+            """;
+        var grid = new Mux.Controls.Grid();
+        XbfLoader.ApplyRootForTest(System.Xml.Linq.XElement.Parse(xaml), grid);
+        var columns = string.Join(" ", grid.ColumnDefinitions.Select(c => $"{c.Width.Value}{c.Width.GridUnitType}"));
+        var at = string.Join(" ", grid.Children.Select(c => Mux.Controls.Grid.GetColumn((Mux.FrameworkElement)c)));
+        var text = grid.Children.Count == 3 ? (grid.Children[1] as Mux.Controls.TextBlock)?.Text : null;
+        Check(columns == "1Auto 1Star 12Pixel" && at == "0 1 2" && text == "7" && grid.Height == 40 && grid.FindName("First") == (object)grid.Children[0],
+              $"a file with a panel for its root: columns {columns}, children in {at}, bound text {text}, height {grid.Height}, by name {grid.FindName("First")?.GetType().Name}");
+
+        UI_Xaml_GridLength auto, pixels;
+        UI_Xaml_Duration forever;
+        UI_Xaml_Thickness lengths;
+        var g = (IUI_Xaml_IGridLengthHelperStatics_Abi)new UI_Xaml_GridLengthHelper_Factory();
+        int hr = g.get_Auto(&auto) | g.FromPixels(5, &pixels) | ((IUI_Xaml_IDurationHelperStatics_Abi)new UI_Xaml_DurationHelper_Factory()).get_Forever(&forever) |
+                 ((IUI_Xaml_IThicknessHelperStatics_Abi)new UI_Xaml_ThicknessHelper_Factory()).FromLengths(1, 2, 3, 4, &lengths);
+        Check(hr == 0 && auto is { Value: 1, GridUnitType: 0 } && pixels is { Value: 5, GridUnitType: 1 } && forever.Type == 2 && lengths is { Left: 1, Top: 2, Right: 3, Bottom: 4 },
+              $"static value helpers: {hr:x8}, Auto {auto.Value} {auto.GridUnitType}, 5 pixels {pixels.Value} {pixels.GridUnitType}, Forever {forever.Type}, thickness {lengths.Left} {lengths.Top} {lengths.Right} {lengths.Bottom}");
+    }
+
     static void TextValues()
     {
         object?[] got = [NativeControls.TextValue("Int32", "3"), NativeControls.TextValue("System.UInt32", "4"), NativeControls.TextValue("System.Nullable`1<System.Int32>", "5"),
@@ -435,6 +487,8 @@ static unsafe class SelfTest
         BatchWithoutWindow();
             TextValues();
             DefaultInterfaces();
+            Structures();
+            PanelRoot();
             WindowCompositor();
             OwnComposition();
             Layouts();
