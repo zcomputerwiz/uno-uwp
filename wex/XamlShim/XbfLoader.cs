@@ -119,7 +119,7 @@ public static unsafe partial class XbfLoader
             {
                 built = (Mux.UIElement)Mux.Markup.XamlReader.Load(element.ToString());
                 setters.Join(top.Attribute(X + "Name")?.Value, shim.UnoObject,
-                             (top.Attribute(X + "Class")?.Value ?? Path.GetFileNameWithoutExtension(relative)).Split('.').Last());
+                             (top.Attribute(X + "Class")?.Value ?? Path.GetFileNameWithoutExtension(relative)).Split('.').Last(), deferred.Select(d => d.Name));
             }
         }
         finally { scope.Dispose(); }

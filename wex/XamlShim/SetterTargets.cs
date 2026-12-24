@@ -144,14 +144,17 @@ public static class SetterTargets
 
         /* after the build: the setters get the objects themselves */
         /* root: the page itself, whose x:Name is no element of the content (the Calculator's Graphing page sets its own
-         * property: Target="Control.IsSmallState") */
-        public void Join(string? rootName, object? root, string pageClass)
+         * property: Target="Control.IsSmallState")
+         * heldBack: the names of the elements that are taken out of the page after the build (x:Load="False"): their setters keep the
+         * name, so that the state that sets them brings them in (HeldBackElements); the object would be set where nobody sees it */
+        public void Join(string? rootName, object? root, string pageClass, IEnumerable<string>? heldBack = null)
         {
             int joined = 0;
             if (!string.IsNullOrEmpty(rootName) && root is Mux.DependencyObject page) Objects.TryAdd(rootName, page);
+            var names = heldBack?.ToHashSet();
             foreach (var (name, setter) in Setters)
             {
-                if (setter.Target is not { Target: null } path) continue;
+                if (setter.Target is not { Target: null } path || names?.Contains(name) == true) continue;
                 if (Objects.TryGetValue(name, out var o))
                 {
                     joined++;

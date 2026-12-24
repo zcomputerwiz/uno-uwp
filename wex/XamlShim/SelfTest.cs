@@ -558,6 +558,7 @@ static unsafe class SelfTest
             TextToSystemEnum();
             TextsOfUid();
             StateNamesHeldBack();
+            SetterOfHeldBack();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1147,6 +1148,39 @@ static unsafe class SelfTest
             var b = grid.FindName("HeldB") as Mux.Controls.Border;
             Check(none == 0 && a?.Opacity == 0.5 && b != null && asked.Distinct().Count() == 2 && grid.Children.Count == 2,
                   $"a visual state names an element that is held back: asked {string.Join(" ", asked)}, {a?.Opacity}, {b?.Visibility}");
+        }
+        finally { Mux.HeldBackElements.Find = before; }
+    }
+
+    /* a page's setter of an element that is taken out after the build: the state brings it back in, and sets that one */
+    static void SetterOfHeldBack()
+    {
+        System.Xml.Linq.XNamespace shim = "using:XamlShim.Abi";
+        var page = System.Xml.Linq.XElement.Parse("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='G'><VisualState x:Name='NoData'><VisualState.StateTriggers><StateTrigger IsActive='False'/></VisualState.StateTriggers>" +
+            "<VisualState.Setters><Setter Target='Notice.Visibility' Value='Visible'/><Setter Target='Title.Visibility' Value='Collapsed'/></VisualState.Setters></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups>" +
+            "<TextBlock x:Name='Title'/><Border x:Name='Notice' Visibility='Collapsed'/></Grid>");
+        SetterTargets.Rewrite(page, shim);
+        Mux.Controls.Grid grid;
+        using (var setters = SetterTargets.Begin())
+        {
+            grid = (Mux.Controls.Grid)Mux.Markup.XamlReader.Load(page.ToString());
+            setters.Join(null, null, "Page", ["Notice"]);
+        }
+        var notice = (Mux.Controls.Border)grid.FindName("Notice");
+        grid.Children.Remove(notice);
+        var before = Mux.HeldBackElements.Find;
+        Mux.HeldBackElements.Find = (_, name) =>
+        {
+            if (name != "Notice") return null;
+            grid.Children.Add(notice);
+            return notice;
+        };
+        try
+        {
+            ((Mux.StateTrigger)Mux.VisualStateManager.GetVisualStateGroups(grid)[0].States[0].StateTriggers[0]).IsActive = true;
+            Check(grid.Children.Contains(notice) && notice.Visibility == Mux.Visibility.Visible && ((Mux.UIElement)grid.FindName("Title")).Visibility == Mux.Visibility.Collapsed,
+                  $"a page's setter of an element taken out after the build: in the page {grid.Children.Contains(notice)}, {notice.Visibility}");
         }
         finally { Mux.HeldBackElements.Find = before; }
     }

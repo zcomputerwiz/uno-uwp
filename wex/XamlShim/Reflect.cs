@@ -292,6 +292,15 @@ public static class Reflect
         if (value != null && !type.IsInstanceOfType(value))
             value = type.IsEnum ? Enum.ToObject(type, Convert.ToInt64(value, CultureInfo.InvariantCulture))
                                 : Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
+        /* what a property is set to: numbers and texts as they are, a list with its size */
+        if (Ccw.Calls && name != "DataContext")
+            Ccw.Log($"set {target.GetType().Name} {(target as Microsoft.UI.Xaml.FrameworkElement)?.Name}.{name} = " + value switch
+            {
+                null => "null",
+                string or ValueType => value.ToString(),
+                NativeList list => $"NativeList, {list.Count} items, more {list.HasMoreItems}",
+                _ => value.GetType().Name,
+            });
         if (Ccw.Calls && name == "DataContext") Ccw.Log($"set {target.GetType().FullName} {(target as Microsoft.UI.Xaml.FrameworkElement)?.Name}.DataContext = {value?.GetType().FullName ?? "null"}");
         if (name == "DataContext" && value is NativeObject probed) NativeControls.Probe(probed.Pointer, "DataContext");
         LocalValues.Replace(target, name);
