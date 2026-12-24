@@ -108,9 +108,11 @@ public static unsafe class Boxing
             Ccw.ComAddRef(native);
             return native;
         }
-        /* a list of framework objects without a runtime class of its own (VisualState.StateTriggers, VisualStateGroup.States):
-         * IVector of their class over it, before a shim of its base class (DependencyObject) without a list interface */
-        if (value != null && value.GetType().IsGenericType && FrameworkList(value) is { } frameworkList) return Ccw.Get(frameworkList);
+        /* a list of framework objects without a runtime class of its own (VisualState.StateTriggers, VisualStateGroup.States,
+         * MenuFlyoutSubItem.Items, whose class is Uno's): IVector of their class over it, before a shim of its base class
+         * (DependencyObject) without a list interface */
+        if (value is System.Collections.IEnumerable and not string and not Mux.UIElement && FrameworkList(value) is { } frameworkList &&
+            (value.GetType().IsGenericType || !Shim.HasOwnClass(value.GetType()))) return Ccw.Get(frameworkList);
         /* framework objects (elements, event arguments, ...) through their shims */
         if (value != null && value is not string && !value.GetType().IsPrimitive && Shim.TryFor(value) is { } shim)
             return Ccw.Get(shim);
@@ -141,6 +143,9 @@ public static unsafe class Boxing
         case TimeSpan v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateTimeSpan(Statics(), v.Ticks, &result)); return AsReference(result, "struct(Windows.Foundation.TimeSpan;i8)");
         case DateTimeOffset v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDateTime(Statics(), ToDateTime(v), &result)); return AsReference(result, "struct(Windows.Foundation.DateTime;i8)");
         case Uri u: return MakeUri(u);
+        /* the arguments of a list's change as those of an event of a control (TabView.TabItemsChanged) */
+        case Windows.Foundation.Collections.IVectorChangedEventArgs v:
+            return Ccw.Get(new VectorChangedArgs((int)v.CollectionChange, v.Index), VectorChangedArgs.Iid);
         /* a list of objects (RadioButtons.Items, an ObservableCollection<object>): IVector<Object> over it, one per list */
         case IList<object> list:
             return Ccw.Get(objectLists.GetValue(list, l => new VectorShim(new AbiList<object>((IList<object>)l), false, "Windows.Foundation.Collections.IVector`1<Object>")));
@@ -184,6 +189,9 @@ public static unsafe class Boxing
             {
                 if (!i.IsGenericType || i.GetGenericTypeDefinition() != typeof(IList<>)) continue;
                 var element = i.GetGenericArguments()[0];
+                /* CommandBarFlyout.PrimaryCommands: IObservableVector<ICommandBarElement>, of an interface */
+                if (element == typeof(Mux.Controls.ICommandBarElement))
+                    return (typeof(AbiList<Mux.Controls.ICommandBarElement>), "", Iids.UI_Xaml_Controls_ICommandBarElement);
                 if (element.FullName is not { } name || !name.StartsWith(uno, StringComparison.Ordinal)) continue;
                 /* Microsoft.UI.Xaml.Media.Animation.Timeline: Iids.UI_Xaml_Media_Animation_ITimeline */
                 int dot = name.LastIndexOf('.');
@@ -194,7 +202,8 @@ public static unsafe class Boxing
         });
         if (known is not { } k) return null;
         return frameworkLists.GetValue(value, v => new VectorShim((IAbiList)Activator.CreateInstance(k.List, v)!, (k.Class, k.Iid),
-                                                                  $"Windows.Foundation.Collections.IVector`1<{k.Class}>")
+                                                                  k.Class.Length == 0 ? "Windows.Foundation.Collections.IObservableVector`1<Windows.UI.Xaml.Controls.ICommandBarElement>"
+                                                                  : $"Windows.Foundation.Collections.IVector`1<{k.Class}>")
             { UnoObject = v });   /* the way back: an application may pass the list on as an object */
     }
 
@@ -235,6 +244,8 @@ public static unsafe class Boxing
     {
         if (p == IntPtr.Zero) return null;
         if (Shim.UnoOf(p) is { } uno) return uno;
+        /* a structure the application got from the shim as an object (a Thickness of a resource dictionary) */
+        if (Ccw.Unwrap(p) is StructReference boxed) return boxed.Value;
         /* a composition object that is not one of the shim's (Wine's Windows.UI.Composition, another compositor): the
          * shim's composition is Uno's, it cannot take part; E_INVALIDARG to the caller, never a silent null */
         if (ForeignComposition(p) is { } foreign)
@@ -253,7 +264,7 @@ public static unsafe class Boxing
             switch (type)
             {
             /* PropertyType: UInt8 1, Int16 2, UInt16 3, Int32 4, UInt32 5, Int64 6, UInt64 7, Single 8, Double 9,
-             * Char16 10, Boolean 11, String 12, DateTime 14, TimeSpan 15, Guid 16 */
+             * Char16 10, Boolean 11, String 12, DateTime 14, TimeSpan 15, Guid 16, Point 17, Size 18, Rect 19 */
             case 1: { byte v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetUInt8(pv, &v)); return v; }
             case 2: { short v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetInt16(pv, &v)); return v; }
             case 3: { ushort v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetUInt16(pv, &v)); return v; }
@@ -266,6 +277,9 @@ public static unsafe class Boxing
             case 10: { char v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetChar16(pv, &v)); return v; }
             case 14: { long v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetDateTime(pv, &v)); return FromDateTime(v); }
             case 15: { long v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetTimeSpan(pv, &v)); return TimeSpan.FromTicks(v); }
+            case 17: { Foundation_Point v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetPoint(pv, &v)); return new Windows.Foundation.Point(v.X, v.Y); }
+            case 18: { Foundation_Size v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetSize(pv, &v)); return new Windows.Foundation.Size(v.Width, v.Height); }
+            case 19: { Foundation_Rect v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetRect(pv, &v)); return new Windows.Foundation.Rect(v.X, v.Y, v.Width, v.Height); }
             case 16: { Guid v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetGuid(pv, &v)); return v; }
             case 11: { byte v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetBoolean(pv, &v)); return v != 0; }
             case 12:
@@ -293,7 +307,8 @@ public static unsafe class Boxing
             }
             /* any other IReference<T> (a boxed enum or structure of the application, MyVirtualKey): kept as it is, as the
              * application's object, and given back to it as it was */
-            case 20: return NativeObject.For(p);
+            /* (and arrays, 1025 and on) */
+            case 20 or > 1024: return NativeObject.For(p);
             default: throw new NotSupportedException($"property value of type {type}");
             }
         }
@@ -409,7 +424,8 @@ public unsafe class VectorShim : ShimObject
     /* IVector<T> (or IVectorView<T>); IObservableVector<T> for a property of that type and for the two classes that have it
      * as their default */
     internal override Guid? DefaultInterface =>
-        className is "Windows.UI.Xaml.Controls.ItemCollection" or "Windows.UI.Xaml.DependencyObjectCollection" ||
+        className is "Windows.UI.Xaml.Controls.ItemCollection" or "Windows.UI.Xaml.DependencyObjectCollection"
+                  or "Windows.UI.Xaml.Controls.CommandBarElementCollection" ||
         className.StartsWith("Windows.Foundation.Collections.IObservableVector`1", StringComparison.Ordinal) ? table[2].Item1 : table[0].Item1;
 
     /* IVector<T> and IIterable<T>: what a list class has that does not report its changes */

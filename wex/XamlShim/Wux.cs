@@ -34,6 +34,10 @@ static class Shim
     public static ShimObject For(object uno) =>
         TryFor(uno) ?? throw new NotSupportedException($"no shim class for {uno.GetType().FullName}");
 
+    /* a class of the framework by its own name, not by a base class's */
+    public static bool HasOwnClass(Type unoType) =>
+        FindShimType(unoType) is { } found && unoType.FullName is { } n && found.Name.EndsWith(n[n.LastIndexOf('.')..].Replace('.', '_'), StringComparison.Ordinal);
+
     static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Type?> shimTypes = new();
 
     static Type? ShimType(Type unoType) => shimTypes.GetOrAdd(unoType, t =>

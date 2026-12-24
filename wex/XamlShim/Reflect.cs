@@ -68,6 +68,7 @@ public static class Reflect
         }
         if (Stored(shim, name, out var values)) return values.TryGetValue(name, out var v) ? v : null;
         var (target, property) = Find(shim, name);
+        if (name == "UriSource" && pictures.TryGetValue(target, out var given)) return given;
         var result = property.GetValue(target);
         if (Ccw.Calls && name == "DataContext")
         {
@@ -148,7 +149,13 @@ public static class Reflect
             if (ctor != null)
             {
                 var cps = ctor.GetParameters();
-                return ctor.Invoke(args.Select((a, i) => ConvertArgument(a, cps[i].ParameterType)).ToArray());
+                var values = args.Select((a, i) => ConvertArgument(a, cps[i].ParameterType)).ToArray();
+                /* new BitmapImage(uri), new SvgImageSource(uri) */
+                var given = typeof(Microsoft.UI.Xaml.Media.ImageSource).IsAssignableFrom(type) && values is [Uri] ? (Uri)values[0]! : null;
+                if (given != null) values[0] = PackageFile(given);
+                var made = ctor.Invoke(values);
+                if (given != null) pictures.AddOrUpdate(made, given);
+                return made;
             }
         }
         if (method == null)
@@ -211,6 +218,11 @@ public static class Reflect
         finally { Ccw.ComRelease(native); }
     }
 
+    /* the URI a picture was given: Uno gets the package's file for an ms-appx one, the application reads back its own */
+    static readonly ConditionalWeakTable<object, Uri> pictures = new();
+
+    static Uri PackageFile(Uri uri) => PackageUri.Map(uri.OriginalString) is { } file ? new Uri(file) : uri;
+
     static object? ConvertArgument(object? value, Type parameter)
     {
         /* a Windows.Foundation.Uri of the application */
@@ -264,6 +276,15 @@ public static class Reflect
             throw new NotImplementedException();
         }
         var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        if (type == typeof(Uri))
+        {
+            value = ConvertArgument(value, type);
+            if (name == "UriSource")
+            {
+                pictures.Remove(target);
+                if (value is Uri given) { pictures.Add(target, given); value = PackageFile(given); }
+            }
+        }
         if (value != null && !type.IsInstanceOfType(value))
             value = type.IsEnum ? Enum.ToObject(type, Convert.ToInt64(value, CultureInfo.InvariantCulture))
                                 : Convert.ChangeType(value, type, CultureInfo.InvariantCulture);

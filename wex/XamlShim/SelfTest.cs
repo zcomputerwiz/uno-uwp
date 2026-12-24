@@ -214,6 +214,16 @@ static unsafe class SelfTest
             got.Add(FormattableString.Invariant($"{Boxing.Unbox(key)}={Boxing.Unbox(value)}"));
             ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)(*(IntPtr**)first)[8])(first, &more);
         }
+        /* ThemeDictionaries is an IMap: get_Size and Insert on the pointer itself */
+        IntPtr themes, light = Ccw.Get(Shim.For(new Mux.ResourceDictionary())), name = Boxing.Box("Light");
+        uint size = 9;
+        byte replaced = 9;
+        var own = (IUI_Xaml_IResourceDictionary_Abi)Shim.For(dictionary);
+        int map = own.get_ThemeDictionaries(&themes);
+        map |= ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, byte*, int>)(*(IntPtr**)themes)[10])(themes, name, light, &replaced);
+        map |= ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)themes)[7])(themes, &size);
+        Check(map == 0 && size == 1 && replaced == 0 && dictionary.ThemeDictionaries.ContainsKey("Light"), $"ThemeDictionaries as a map: {map:x8}, {size} entries");
+
         got.Sort(StringComparer.Ordinal);
         Check(hr == 0 && got.SequenceEqual(["a=1.5", "b=text"]), $"the entries of a dictionary one after the other: {hr:x8} {string.Join(" ", got)}");
     }
@@ -226,6 +236,34 @@ static unsafe class SelfTest
         int hr = p == IntPtr.Zero ? -1 : ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)p)[6])(p, &h);
         var back = hr == 0 ? HString.Read(h) : "";
         Check(hr == 0 && back == text && Boxing.Box(new Uri("a/b.xaml", UriKind.Relative)) == IntPtr.Zero, $"a Uri as an object: {hr:x8} {back}");
+
+        /* and an application's object goes into such a property and comes back */
+        var icon = new UI_Xaml_Controls_BitmapIconSource { UnoObject = new Mux.Controls.BitmapIconSource() };
+        IntPtr same = IntPtr.Zero;
+        IUI_Xaml_Controls_IBitmapIconSource_Abi abi = icon;
+        int put = abi.put_UriSource(p), get = abi.get_UriSource(&same);
+        var set = ((Mux.Controls.BitmapIconSource)icon.UnoObject).UriSource;
+        IntPtr h2 = IntPtr.Zero;
+        if (get == 0 && same != IntPtr.Zero) ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)same)[6])(same, &h2);
+        Check(put == 0 && get == 0 && set?.OriginalString == text && h2 != IntPtr.Zero && HString.Read(h2) == text, $"BitmapIconSource.UriSource: {put:x8} {get:x8} {set}");
+
+        var items = Boxing.Box(new Mux.Controls.MenuFlyoutSubItem().Items);
+        int menu = Ccw.QueryInterface(items, PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};rc(Windows.UI.Xaml.Controls.MenuFlyoutItemBase;" +
+                                                            PInterface.Sig(Iids.UI_Xaml_Controls_IMenuFlyoutItemBase) + "))"), out var given);
+        /* called on the pointer itself, as an application does */
+        uint count = 9;
+        int counted = ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)items)[7])(items, &count);
+        Check(menu == 0 && counted == 0 && count == 0, $"MenuFlyoutSubItem.Items: vector {menu:x8}, {counted:x8} {count} items");
+
+        var rect = Boxing.Unbox(Boxing.Box(new Windows.Foundation.Rect(1, 2, 3, 4)));
+        Check(rect is Windows.Foundation.Rect { X: 1, Y: 2, Width: 3, Height: 4 }, $"a Rect as an object and back: {rect}");
+
+        /* the commands of a flyout: an observable vector of the interface; a list's change as an event's arguments */
+        var commands = Boxing.Box(new Mux.Controls.CommandBarFlyout().PrimaryCommands);
+        var element = PInterface.Sig(Iids.UI_Xaml_Controls_ICommandBarElement);
+        int vector = Ccw.QueryInterface(commands, PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};{element})"), out _);
+        int observable = Ccw.QueryInterface(commands, PInterface.Iid($"pinterface({{5917eb53-50b4-4a0d-b309-65862b3f1dbc}};{element})"), out _);
+        Check(vector == 0 && observable == 0, $"CommandBarFlyout.PrimaryCommands: vector {vector:x8}, observable {observable:x8}");
         if (h != IntPtr.Zero) HString.Delete(h);
         if (p != IntPtr.Zero) Ccw.ComRelease(p);
     }

@@ -81,6 +81,8 @@ sealed unsafe class StructReference : ShimObject
     readonly Kind kind;
     readonly byte[] bytes;
 
+    public object Value => kind.Read(bytes);
+
     StructReference(Kind kind, byte[] bytes)
     {
         this.kind = kind;

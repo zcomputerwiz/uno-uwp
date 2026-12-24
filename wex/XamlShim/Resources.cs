@@ -25,6 +25,14 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
 
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
 
+    /* the property's type is IMap<Object, Object>, not the class: the application calls the map's methods on it */
+    int IUI_Xaml_IResourceDictionary_Abi.get_ThemeDictionaries(IntPtr* result)
+    {
+        var themes = ((Mux.ResourceDictionary)UnoObject!).ThemeDictionaries;
+        *result = Ccw.Get(Shim.For(themes), table[0].Item1);
+        return 0;
+    }
+
     static Mux.ResourceDictionary Dict(IntPtr block) => (Mux.ResourceDictionary)((ShimObject)Ccw.Target(block)).UnoObject!;
 
     static int Run(string what, Func<int> body)
