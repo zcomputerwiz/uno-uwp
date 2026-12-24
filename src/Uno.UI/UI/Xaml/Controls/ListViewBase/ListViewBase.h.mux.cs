@@ -110,8 +110,11 @@ namespace Microsoft.UI.Xaml.Controls
 			return false;
 		}
 
-		// Sets the value of m_isHolding
-		internal void SetIsHolding(bool isHolding) => m_isHolding = isHolding;
+		//	// Sets the value of m_isHolding
+		//	void SetIsHolding( bool isHolding)
+		//	{
+		//		m_isHolding = isHolding;
+		//	}
 
 #pragma warning disable CS0414 // Assigned but never read: Uno does not show scrolling placeholders (ShowsScrollingPlaceholders is not implemented).
 #pragma warning disable IDE0052

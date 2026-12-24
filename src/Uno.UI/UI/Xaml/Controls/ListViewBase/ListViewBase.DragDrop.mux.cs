@@ -103,6 +103,8 @@ namespace Microsoft.UI.Xaml.Controls
 			return pResult;
 		}
 
+		internal bool IsInExclusiveInteraction() => IsInDragDrop();
+
 		// Returns true if a drag and drop is in progress.
 		internal bool IsInDragDrop()
 		{
