@@ -552,6 +552,8 @@ static unsafe class SelfTest
             EarlyDates();
             ListInTemplate();
             RelativeAddresses();
+            TriggerWithConverter();
+            TemplateBindingAsContent();
             ComposedInner();
             CollectionObject();
             UnhandledExceptionEvent();
@@ -1063,6 +1065,71 @@ static unsafe class SelfTest
         Check(kinds == "AppBarElementContainer CheckBox AppBarButton CommandBar.SecondaryCommands AppBarSeparator AppBarElementContainer TextBlock", $"elements in a command bar: {kinds}");
         var loaded = Mux.Markup.XamlReader.Load(bar.ToString()) as Mux.Controls.CommandBar;
         Check(loaded is { PrimaryCommands.Count: 2, SecondaryCommands.Count: 2 }, $"a command bar with a check box: {loaded?.PrimaryCommands.Count} {loaded?.SecondaryCommands.Count}");
+    }
+
+    /* the content of a control inside a border, a button and a view box of its template, written as an element */
+    static void TemplateBindingAsContent()
+    {
+        foreach (var (holder, member) in new[] { ("Border", "Child"), ("Viewbox", "Child"), ("Button", "Content"), ("ScrollViewer", "Content") })
+        {
+            var style = System.Xml.Linq.XElement.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ContentControl'><Setter Property='Template'><Setter.Value>" +
+                $"<ControlTemplate TargetType='ContentControl'><Grid><{holder}><TemplateBinding Property='Content'/></{holder}></Grid></ControlTemplate></Setter.Value></Setter></Style>");
+            XbfLoader.ContentTemplateBindings(style);
+            object? found = null, inside = new Mux.Controls.TextBlock { Text = "page" };
+            try
+            {
+                var control = new Mux.Controls.ContentControl { Style = (Mux.Style)Mux.Markup.XamlReader.Load(style.ToString()), Content = inside };
+                control.ApplyTemplate();
+                var part = ((Mux.Controls.Grid)Mux.Media.VisualTreeHelper.GetChild(control, 0)).Children[0];
+                found = part.GetType().GetProperty(member)!.GetValue(part);
+            }
+            catch (Exception e) { Ccw.Log($"template binding in a {holder}: {e.Message}"); }
+            Check(ReferenceEquals(found, inside), $"a control's content in a {holder} of its template: {found?.GetType().Name ?? "nothing"}");
+        }
+    }
+
+    sealed class SameText : Mux.Data.IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language) => value is string v && parameter is string p && v == p;
+        public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
+    }
+
+    /* a state trigger in a control template whose condition is a binding to the control with a converter and a parameter from the resources */
+    static void TriggerWithConverter()
+    {
+        var resources = Mux.Application.Current.Resources;
+        resources["WexSameText"] = new SameText();
+        try
+        {
+            var style = System.Xml.Linq.XElement.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ContentControl'>" +
+                "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ContentControl'><Grid><Grid.Resources><x:String x:Key='WexInline'>inline</x:String></Grid.Resources><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='G'>" +
+                "<VisualState x:Name='Hidden'/><VisualState x:Name='Inline'><VisualState.StateTriggers><StateTrigger><StateTrigger.IsActive>" +
+                "<Binding Path='Tag' Converter='{StaticResource WexSameText}' ConverterParameter='{StaticResource WexInline}'><Binding.RelativeSource><RelativeSource Mode='TemplatedParent'/></Binding.RelativeSource></Binding>" +
+                "</StateTrigger.IsActive></StateTrigger></VisualState.StateTriggers><VisualState.Setters><Setter Target='Pages.Visibility' Value='Visible'/></VisualState.Setters></VisualState>" +
+                "</VisualStateGroup><VisualStateGroup x:Name='H'><VisualState x:Name='On'><VisualState.StateTriggers><StateTrigger><StateTrigger.IsActive>" +
+                "<Binding Path='IsTabStop'><Binding.RelativeSource><RelativeSource Mode='TemplatedParent'/></Binding.RelativeSource></Binding></StateTrigger.IsActive></StateTrigger></VisualState.StateTriggers></VisualState>" +
+                "</VisualStateGroup></VisualStateManager.VisualStateGroups><Border x:Name='Pages' Visibility='Collapsed'/></Grid></ControlTemplate></Setter.Value></Setter></Style>");
+            XbfLoader.RelativeSourceBindings(style);
+            var control = new Mux.Controls.ContentControl { Style = (Mux.Style)Mux.Markup.XamlReader.Load(style.ToString()) };
+            var window = Mux.Window.Current?.Content as Mux.Controls.Panel;
+            window?.Children.Add(control);
+            control.ApplyTemplate();
+            var root = (Mux.Controls.Grid)Mux.Media.VisualTreeHelper.GetChild(control, 0);
+            var trigger = (Mux.StateTrigger)Mux.VisualStateManager.GetVisualStateGroups(root)[0].States[1].StateTriggers[0];
+            var before = trigger.IsActive;
+            control.Tag = "inline";
+            var active = trigger.IsActive;
+            control.Tag = "other";
+            Check(!before && active && !trigger.IsActive, $"a state trigger bound to its control with a converter: {before} {active} {trigger.IsActive}");
+            var plain = (Mux.StateTrigger)Mux.VisualStateManager.GetVisualStateGroups(root)[1].States[0].StateTriggers[0];
+            control.IsTabStop = false;
+            var off = plain.IsActive;
+            control.IsTabStop = true;
+            Check(!off && plain.IsActive, $"a state trigger bound to its control: {off} {plain.IsActive}");
+            window?.Children.Remove(control);
+        }
+        catch (Exception e) { Check(false, $"a state trigger bound to its control with a converter: {e}"); }
+        finally { resources.Remove("WexSameText"); }
     }
 
     /* list elements written out inside a template (the figures of a ring) */

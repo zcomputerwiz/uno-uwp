@@ -15,6 +15,7 @@ namespace XamlShim.Abi;
 public static partial class TemplateKeyFrames
 {
     [ThreadStatic] static WeakReference<Mux.DependencyObject>? current;
+    [ThreadStatic] static WeakReference<Mux.DependencyObject>? currentRoot;
 
     static readonly System.Reflection.MethodInfo? getTemplatedParent = typeof(Mux.DependencyObject).GetMethod("GetTemplatedParent",
         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic, Type.EmptyTypes);
@@ -38,12 +39,19 @@ public static partial class TemplateKeyFrames
     /* the control whose template is being read */
     internal static Mux.DependencyObject? Current => current != null && current.TryGetTarget(out var parent) ? parent : null;
 
+    /* the root element of that template: its resources are known to all objects in it */
+    internal static Mux.DependencyObject? CurrentRoot => Current != null && currentRoot != null && currentRoot.TryGetTarget(out var root) ? root : null;
+
     static int failures;
 
     static void OnRoot(Mux.DependencyObject o, Mux.DependencyPropertyChangedEventArgs e)
     {
         current = null;
-        if (getTemplatedParent?.Invoke(o, null) is Mux.DependencyObject parent) current = new(parent);
+        if (getTemplatedParent?.Invoke(o, null) is Mux.DependencyObject parent)
+        {
+            current = new(parent);
+            currentRoot = new(o);
+        }
         else if (failures++ < 5) Ccw.Log($"template key frames: {o.GetType().Name} has no templated parent" + (getTemplatedParent == null ? " (no GetTemplatedParent)" : ""));
     }
 

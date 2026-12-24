@@ -61,8 +61,13 @@ public static unsafe partial class XbfLoader
             if (n == null) { n = "__connection" + id.Value; e.SetAttributeValue(X + "Name", n); }
             connections.Add((n, int.Parse(id.Value, System.Globalization.CultureInfo.InvariantCulture)));
             /* the file, so that an element a template builds later (outside this load) finds its component */
-            e.SetAttributeValue(shimNamespace + "XamlConnection.Host", relative);
-            e.SetAttributeValue(shimNamespace + "XamlConnection.Id", id.Value);
+            if (NativeControls.ApplicationType(e.Name.Namespace, e.Name.LocalName) is { } own && typeof(NativeStandInObject).IsAssignableFrom(NativeControls.StandIn(own)))
+                e.SetAttributeValue(nameof(NativeStandInObject.WexConnection), id.Value);
+            else
+            {
+                e.SetAttributeValue(shimNamespace + "XamlConnection.Host", relative);
+                e.SetAttributeValue(shimNamespace + "XamlConnection.Id", id.Value);
+            }
             id.Remove();
         }
         int? rootConnection = null;
@@ -233,6 +238,7 @@ public static unsafe partial class XbfLoader
         foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) element.SetAttributeValue(ns.Name, ns.Value);
         ResolveConditionalNamespaces(element);
         ContainCommandBarContent(element);
+        ContentTemplateBindings(element);
         RelativeSourceBindings(element);
         TemplateKeyFrames.Rewrite(element, shimNamespace);
         TemplateBrushes.Rewrite(element, shimNamespace);
@@ -852,17 +858,38 @@ public static unsafe partial class XbfLoader
             if (parent.Name.LocalName != element.Name.LocalName[..dot] || member.Contains('.') || parent.Attribute(member) != null) continue;
             if (binding.Attributes().Any(a => a.Name.Namespace != XNamespace.None || !allowed.Contains(a.Name.LocalName))) continue;
             if (binding.Attribute("Converter")?.Value is not { } converter || binding.Attribute("Path")?.Value is not { Length: > 0 } path) continue;
-            var ct = converter.Trim();
-            if (!ct.StartsWith("{StaticResource ", StringComparison.Ordinal) || !ct.EndsWith('}')) continue;
-            var resourceKey = ct["{StaticResource ".Length..^1].Trim();
-            if (resourceKey.Length == 0 || resourceKey.Any(char.IsWhiteSpace) || binding.Attributes().Any(a => a.Name.LocalName is "ConverterLanguage" or "FallbackValue" or "TargetNullValue")) continue;
-            var prm = binding.Attribute("ConverterParameter")?.Value ?? "";
-            if (prm.StartsWith('{') || prm.Contains(';') || prm.Contains('|') || path.Contains(';') || path.Contains('|')) continue;
-            var existing = parent.Attribute(shimNamespace + "ConverterBinding.Bindings")?.Value;
-            var spec = $"{member}={path}|{resourceKey}|{binding.Attribute("Mode")?.Value}|{prm}";
-            parent.SetAttributeValue(shimNamespace + "ConverterBinding.Bindings", existing == null ? spec : existing + ";" + spec);
-            element.Remove();
+            if (binding.Attributes().Any(a => a.Name.LocalName is "ConverterLanguage" or "FallbackValue" or "TargetNullValue")) continue;
+            if (AddConverterBinding(parent, member, path, converter, binding, null)) element.Remove();
         }
+    }
+
+    /* the key of a {StaticResource Key}, or null */
+    static string? StaticKey(string text)
+    {
+        text = text.Trim();
+        if (!text.StartsWith("{StaticResource ", StringComparison.Ordinal) || !text.EndsWith('}')) return null;
+        var key = text["{StaticResource ".Length..^1].Trim();
+        return key.Length == 0 || key.Any(c => char.IsWhiteSpace(c) || c is '{' or '}' or '|' or ';') ? null : key;
+    }
+
+    static bool AddConverterBinding(XElement parent, string member, string path, string converter, XElement binding, string? relative)
+    {
+        if ((converter.Length == 0 ? "" : StaticKey(converter)) is not { } key) return false;
+        var prm = binding.Attribute("ConverterParameter")?.Value ?? "";
+        if (prm.StartsWith('{'))
+        {
+            if (StaticKey(prm) is not { } resource) return false;
+            prm = "@" + resource;
+        }
+        else if (prm.StartsWith('@')) return false;
+        if (prm.Contains(';') || prm.Contains('|') || path.Contains(';') || path.Contains('|')) return false;
+        var existing = parent.Attribute(shimNamespace + "ConverterBinding.Bindings")?.Value;
+        var spec = $"{member}={path}|{key}|{binding.Attribute("Mode")?.Value}|{prm}" + (relative == null ? "" : "|" + relative);
+        parent.SetAttributeValue(shimNamespace + "ConverterBinding.Bindings", existing == null ? spec : existing + ";" + spec);
+        if (relative == "TemplatedParent" && parent.Ancestors().FirstOrDefault(a => a.Name.LocalName is "ControlTemplate" or "DataTemplate" or "ItemsPanelTemplate")
+                is { Name.LocalName: "ControlTemplate" } template && template.Elements().FirstOrDefault(e => !e.Name.LocalName.Contains('.')) is { } top)
+            top.SetAttributeValue(shimNamespace + "TemplateKeyFrames.Root", "True");
+        return true;
     }
 
     /* <Grid.Clip>...<RectangleGeometry.Rect><Binding Path="TemplateSettings.ClipRect"><Binding.RelativeSource><RelativeSource
@@ -871,7 +898,7 @@ public static unsafe partial class XbfLoader
      * property keeps its default (Snipping Tool's CommandBar template clips its layout root to an empty rectangle and the
      * "..." button is not drawn). As an attribute, Rect="{Binding TemplateSettings.ClipRect, RelativeSource={RelativeSource
      * TemplatedParent}}", the reader sets it. */
-    static void RelativeSourceBindings(XElement root)
+    internal static void RelativeSourceBindings(XElement root)
     {
         foreach (var element in root.Descendants().Where(e => e.Name.LocalName.Contains('.') && e.Parent != null && e.Nodes().Count() == 1 &&
                                                               e.FirstNode is XElement { Name.LocalName: "Binding", HasElements: true }).ToList())
@@ -886,6 +913,19 @@ public static unsafe partial class XbfLoader
                 relative.Attributes().Any(a => a.Name.Namespace != XNamespace.None || a.Name.LocalName != "Mode") ||
                 relative.Attribute("Mode")?.Value is not ("TemplatedParent" or "Self"))
                 continue;
+            /* with a converter, the way of BindingAttributes, and the relative source with it; for a state trigger always, since it is no
+             * element and Uno's reader gives it no templated parent */
+            if ((binding.Attribute("Converter")?.Value ?? (parent.Name.LocalName == "StateTrigger" ? "" : null)) is { } converter)
+            {
+                if (binding.Attributes().All(a => a.Name.Namespace == XNamespace.None && a.Name.LocalName is "Path" or "Mode" or "Converter" or "ConverterParameter") &&
+                    binding.Attribute("Path")?.Value is { Length: > 0 } converted &&
+                    AddConverterBinding(parent, member, converted, converter, binding, relative.Attribute("Mode")!.Value))
+                {
+                    element.Remove();
+                    if (Ccw.Tracing) Ccw.Log($"relative source binding: {parent.Name.LocalName}.{member} by ConverterBinding, {converted}");
+                }
+                continue;
+            }
             if (binding.Attributes().Any(a => a.Name.Namespace != XNamespace.None || a.Name.LocalName is not ("Path" or "Mode") ||
                                               a.Value.IndexOfAny(['{', '}', ',', '=']) >= 0))
                 continue;
@@ -899,18 +939,29 @@ public static unsafe partial class XbfLoader
         }
     }
 
-    /* A TemplateBinding as the content of a button or presenter (<ToggleButton><TemplateBinding Property="Header"/></ToggleButton>):
-     * Uno's reader takes the markup extension in an attribute, so it becomes Content="{TemplateBinding Header}". */
-    static void ContentTemplateBindings(XElement dict)
+    /* the content property of an element of the framework that holds one object (Content, a Border's Child), or null: no such element, or a
+     * collection (a panel's Children) */
+    static string? SingleContent(XElement e)
     {
-        string[] holders = ["ToggleButton", "Button", "ContentControl", "ContentPresenter", "HyperlinkButton", "RepeatButton", "CheckBox", "RadioButton"];
-        foreach (var binding in dict.Descendants().Where(e => e.Name.LocalName == "TemplateBinding" && e.Parent != null &&
-                                                              holders.Contains(e.Parent.Name.LocalName) && !e.Parent.Name.LocalName.Contains('.')).ToList())
+        if (e.Name.LocalName.Contains('.') || e.Name.Namespace != presentation || UnoType(e.Name.LocalName) is not { } type) return null;
+        for (Type? t = type; t != null; t = t.BaseType)
+            if (t.GetCustomAttributes(typeof(Mux.Markup.ContentPropertyAttribute), inherit: false).FirstOrDefault() is Mux.Markup.ContentPropertyAttribute { Name: { Length: > 0 } name })
+                return t.GetProperty(name)?.PropertyType is { } kind && (kind == typeof(object) || kind == typeof(Mux.UIElement)) ? name : null;
+        return null;
+    }
+
+    /* A TemplateBinding as the content of a button, a presenter or a border (<ToggleButton><TemplateBinding Property="Header"/></ToggleButton>;
+     * the border of Media Player's transport controls that holds all its pages): Uno's reader takes the markup extension in an attribute, so it
+     * becomes Content="{TemplateBinding Header}". */
+    internal static void ContentTemplateBindings(XElement dict)
+    {
+        foreach (var binding in dict.Descendants().Where(e => e.Name.LocalName == "TemplateBinding" && e.Parent != null).ToList())
         {
             var parent = binding.Parent!;
             var property = binding.Attribute("Property")?.Value;
-            if (property == null || parent.Attribute("Content") != null) continue;
-            parent.SetAttributeValue("Content", "{TemplateBinding " + property + "}");
+            if (property == null || SingleContent(parent) is not { } content || parent.Attribute(content) != null) continue;
+            if (parent.Name.LocalName is "Border" or "Viewbox") parent.SetAttributeValue(shimNamespace + "TemplateChild.Path", property);
+            else parent.SetAttributeValue(content, "{TemplateBinding " + property + "}");
             binding.Remove();
         }
         /* <SettingsCard.Header><TemplateBinding Property="Header"/></SettingsCard.Header> is Header="{TemplateBinding Header}" */

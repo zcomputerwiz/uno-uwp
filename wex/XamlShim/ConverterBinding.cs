@@ -7,7 +7,10 @@
 // Calculator's date page showed both of its lazy sub-layouts). XbfLoader writes such a binding as the attached property
 // ConverterBinding.Bindings ("Property=Path|Key|Mode|Parameter;..."); when Uno's reader sets it, the binding is made with a
 // converter that looks the key up when the binding is evaluated: in the resources of the element and its parents, then
-// the application's.
+// the application's. A parameter "@Key" is a resource, too. A fifth field, TemplatedParent or Self, is the binding's relative source
+// (the condition of a state trigger in the template of Media Player's transport controls, which shows all its pages). Uno's
+// reader gives the templated parent to elements only; for other objects it is the control of the template that is being read
+// (TemplateKeyFrames). Without a key the binding has no converter.
 using Mux = Microsoft.UI.Xaml;
 
 namespace XamlShim.Abi;
@@ -31,33 +34,54 @@ public static class ConverterBinding
             var f = parts[1].Split('|');
             var dp = RootBinding.PropertyOf(o.GetType(), parts[0]);
             if (dp == null) { Ccw.Log($"converter binding {o.GetType().Name}.{parts[0]}: no such property"); continue; }
-            var binding = new Mux.Data.Binding { Path = new Mux.PropertyPath(f[0]), Converter = new LazyConverter(o, f[1]) };
+            var binding = new Mux.Data.Binding { Path = new Mux.PropertyPath(f[0]) };
+            if (f[1].Length > 0) binding.Converter = new LazyConverter(o, f[1], f.Length > 3 && f[3].StartsWith('@') ? f[3][1..] : null);
             if (f.Length > 2 && f[2].Length > 0 && Enum.TryParse<Mux.Data.BindingMode>(f[2], out var mode)) binding.Mode = mode;
-            if (f.Length > 3 && f[3].Length > 0) binding.ConverterParameter = f[3];
+            if (f.Length > 3 && f[3].Length > 0 && f[3][0] != '@') binding.ConverterParameter = f[3];
+            if (f.Length > 4 && Enum.TryParse<Mux.Data.RelativeSourceMode>(f[4], out var relative))
+            {
+                if (relative != Mux.Data.RelativeSourceMode.TemplatedParent || o is Mux.FrameworkElement) binding.RelativeSource = new Mux.Data.RelativeSource(relative);
+                else if (TemplateKeyFrames.Current is { } parent) binding.Source = parent;
+                else { Ccw.Log($"converter binding {o.GetType().Name}.{parts[0]}: no templated parent"); continue; }
+            }
             Mux.Data.BindingOperations.SetBinding(o, dp, binding);
         }
     }
 
-    internal sealed class LazyConverter(Mux.DependencyObject owner, string key) : Mux.Data.IValueConverter
+    internal sealed class LazyConverter(Mux.DependencyObject owner, string key, string? parameterKey = null) : Mux.Data.IValueConverter
     {
         readonly WeakReference<Mux.DependencyObject> owner = new(owner);
+        /* where an object that is no element, or is not in the tree yet, finds the resources of its template */
+        readonly WeakReference<Mux.DependencyObject>? template = TemplateKeyFrames.CurrentRoot is { } root ? new(root) : null;
         Mux.Data.IValueConverter? converter;
 
-        Mux.Data.IValueConverter? Find()
+        object? resource;
+
+        Mux.Data.IValueConverter? Find() => converter ??= Resource(key) as Mux.Data.IValueConverter;
+
+        object? Parameter(object? given) => parameterKey == null ? given : resource ??= Resource(parameterKey);
+
+        object? Resource(string key)
         {
-            if (converter != null) return converter;
             object? found = null;
+            if (template != null && template.TryGetTarget(out var t)) found = InTree(t, key);
             owner.TryGetTarget(out var o);
-            for (var d = o; d != null && found == null; d = Mux.Media.VisualTreeHelper.GetParent(d))
-                if (d is Mux.FrameworkElement fe && fe.Resources.TryGetValue(key, out var v)) found = v;
+            found = InTree(o, key) ?? found;
             if (found == null && Mux.Application.Current?.Resources.TryGetValue(key, out var a) == true) found = a;
-            return converter = found as Mux.Data.IValueConverter;
+            return found;
+        }
+
+        static object? InTree(Mux.DependencyObject? o, string key)
+        {
+            for (var d = o; d != null; d = d is Mux.UIElement ? Mux.Media.VisualTreeHelper.GetParent(d) : null)
+                if (d is Mux.FrameworkElement fe && fe.Resources.TryGetValue(key, out var v)) return v;
+            return null;
         }
 
         public object? Convert(object? value, Type targetType, object? parameter, string language) =>
-            Find() is { } c ? c.Convert(value, targetType, parameter, language) : Mux.DependencyProperty.UnsetValue;
+            Find() is { } c ? c.Convert(value, targetType, Parameter(parameter), language) : Mux.DependencyProperty.UnsetValue;
 
         public object? ConvertBack(object? value, Type targetType, object? parameter, string language) =>
-            Find() is { } c ? c.ConvertBack(value, targetType, parameter, language) : Mux.DependencyProperty.UnsetValue;
+            Find() is { } c ? c.ConvertBack(value, targetType, Parameter(parameter), language) : Mux.DependencyProperty.UnsetValue;
     }
 }

@@ -318,6 +318,12 @@ public static unsafe partial class NativeControls
         foreach (var e in root.DescendantsAndSelf())
         {
             if (ApplicationType(e.Name.Namespace, e.Name.LocalName) is { } type) StandIn(type);
+            /* the owner of an attached property that is written as an element (<ex:UIElementEx.DropConfiguration><ex:DropConfiguration/>...); not for
+             * a collection (the toolkit's Implicit.ShowAnimations), which Uno's reader cannot fill: such a one is left out of the page */
+            var dot = e.Name.LocalName.IndexOf('.');
+            if (dot > 0 && e.Parent != null && e.Parent.Name.LocalName != e.Name.LocalName[..dot] &&
+                ApplicationType(e.Name.Namespace, e.Name.LocalName[..dot]) is { } owner && e.Elements().Count() == 1 &&
+                !IsCollectionMember(owner, e.Name.LocalName[(dot + 1)..])) StandIn(owner);
             /* markup extensions used in attribute values */
             foreach (var a in e.Attributes())
                 foreach (Match m in MarkupUse().Matches(a.Value))

@@ -94,6 +94,12 @@ public static unsafe class XamlConnection
             ConnectLate(host, lateId, o);
     }
 
+    /* an object of the application that is no DependencyObject */
+    internal static void Record(object o, string id)
+    {
+        if (current != null && int.TryParse(id, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number)) current[number] = o;
+    }
+
     /* records the connected objects built while the returned scope is open (nested pages have their own) */
     public static Scope Begin() => new(current);
 

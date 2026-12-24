@@ -10,6 +10,9 @@ namespace XamlShim.Abi;
 
 public class NativeStandInObject : Microsoft.UI.Xaml.Data.IValueConverter
 {
+    /* the connection id of such an object in a page (XbfLoader): it is no DependencyObject, so XamlConnection.Id cannot be set on it */
+    public string WexConnection { get => ""; set => XamlConnection.Record(this, value); }
+
     public object? Convert(object? value, Type targetType, object? parameter, string language) =>
         NativeObjects.Convert(this, value, targetType, parameter, language, back: false);
 
@@ -87,6 +90,38 @@ public static unsafe class NativeObjects
         return new TypeName { Name = HString.Create(full), Kind = t.Assembly.IsDynamic ? 2 : 1 };
     }
 
+    static readonly Guid IID_IStringable = new("96369f54-8eb6-48f0-abce-c1b211e627c3");
+
+    /* for the log: the text of an application's object (IStringable, as .NET has it), or the number of a boxed enumeration
+     * (IReference<Enum>) with its type, or nothing */
+    static string Number(IntPtr boxed)
+    {
+        IntPtr h;
+        if (boxed != IntPtr.Zero && Ccw.QueryInterface(boxed, IID_IStringable, out var stringable) >= 0)
+        {
+            int got = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)stringable)[6])(stringable, &h);
+            Ccw.ComRelease(stringable);
+            if (got < 0) return "";
+            var text = HString.Read(h);
+            HString.Delete(h);
+            return $" \"{(text.Length > 60 ? text[..60] : text)}\"";
+        }
+        if (boxed == IntPtr.Zero || Ccw.QueryInterface(boxed, Ccw.IID_IInspectable, out var inspectable) < 0) return "";
+        int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)inspectable)[4])(inspectable, &h);
+        Ccw.ComRelease(inspectable);
+        if (hr < 0) return "";
+        var name = HString.Read(h);
+        HString.Delete(h);
+        const string prefix = "Windows.Foundation.IReference`1<";
+        if (!name.StartsWith(prefix, StringComparison.Ordinal)) return name.Length > 0 ? " " + name : "";
+        name = name[prefix.Length..^1];
+        if (Ccw.QueryInterface(boxed, PInterface.Iid("pinterface({61c17706-2d65-11e0-9ae8-d48564015472};enum(" + name + ";i4))"), out var reference) < 0) return " " + name;
+        int number;
+        hr = ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)(*(IntPtr**)reference)[6])(reference, &number);
+        Ccw.ComRelease(reference);
+        return hr < 0 ? " " + name : $" {name} {number}";
+    }
+
     public static object? Convert(object self, object? value, Type targetType, object? parameter, string language, bool back)
     {
         var native = NativeControls.NativeOf(self);
@@ -124,12 +159,13 @@ public static unsafe class NativeObjects
                 }
                 else { Ccw.Log($"{self.GetType().Name}.Convert returned {converted.GetType().FullName} for {target.Name}"); converted = Microsoft.UI.Xaml.DependencyProperty.UnsetValue; }
             }
-            if (Ccw.Calls) Ccw.Log($"{self.GetType().Name}.{(back ? "ConvertBack" : "Convert")}({value ?? "null"} {value?.GetType().Name}) -> {converted ?? "null"} {converted?.GetType().Name} for {targetType.Name}");
+            if (Ccw.Calls) Ccw.Log($"{self.GetType().Name}.{(back ? "ConvertBack" : "Convert")}({value ?? "null"} {value?.GetType().Name}{Number(v)}, parameter {parameter?.GetType().Name ?? "null"}{Number(prm)}) -> {converted ?? "null"} {converted?.GetType().Name} for {targetType.Name}");
             return converted;
         }
         catch (Exception e)
         {
-            Ccw.Log($"{self.GetType().FullName}.{(back ? "ConvertBack" : "Convert")}: {e.Message}");
+            Ccw.Log($"{self.GetType().FullName}.{(back ? "ConvertBack" : "Convert")}({value?.GetType().Name ?? "null"} {(v == IntPtr.Zero ? "empty" : "given")}, " +
+                    $"parameter {parameter?.GetType().Name ?? "null"} {(prm == IntPtr.Zero ? "empty" : "given")}) for {targetType.Name}: {e.Message}");
             return null;
         }
         finally
