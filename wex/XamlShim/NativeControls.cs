@@ -902,7 +902,7 @@ public static unsafe partial class NativeControls
     private static partial Regex NullableName();
 
     /* XAML text as a value of a type that is not the application's own, by the name its metadata has for it: a string, a number, a
-     * structure or an enumeration of the framework (Windows.UI.Xaml.Visibility), a brush, a font family or a geometry; of a nullable
+     * structure or an enumeration of the framework (Windows.UI.Xaml.Visibility), a brush, a picture, a font family or a geometry; of a nullable
      * type its value. Null for the
      * application's types, which their own CreateFromString makes. The application's metadata refuses all of these: on Windows the
      * framework converts them. */
@@ -926,7 +926,7 @@ public static unsafe partial class NativeControls
         case "Byte": case "UInt8": return byte.Parse(text, c);
         case "TimeSpan": case "Windows.Foundation.TimeSpan": return TimeSpan.Parse(text, c);
         }
-        if (name is "Windows.UI.Xaml.Media.Brush" or "Windows.UI.Xaml.Media.FontFamily" or "Windows.UI.Xaml.Media.Geometry")
+        if (name is "Windows.UI.Xaml.Media.Brush" or "Windows.UI.Xaml.Media.FontFamily" or "Windows.UI.Xaml.Media.Geometry" or "Windows.UI.Xaml.Media.ImageSource")
             return Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(NativeTypes.UnoType(name)!, text);
         if (NativeTypes.UnoType(name) is not { IsValueType: true } type) return null;
         return type.IsEnum ? Enum.Parse(type, text, ignoreCase: true) : Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(type, text);

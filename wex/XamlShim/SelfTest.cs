@@ -1054,6 +1054,15 @@ static unsafe class SelfTest
         Check(seen == "ms-appx:///Assets/My%20Map.png ms-appx:///Assets/Logo.png ms-appx:///Pages/Near.png {Binding} ms-appx:///x.png Light.xaml", $"relative picture addresses: {seen}");
         var brush = NativeControls.TextValue("Windows.UI.Xaml.Media.Brush", "#00FFFFFF") as Mux.Media.SolidColorBrush;
         Check(brush is { Color: { A: 0, R: 255, G: 255, B: 255 } }, $"a colour's text as an application's Brush: {brush?.Color}");
+        var picture = NativeControls.TextValue("Windows.UI.Xaml.Media.ImageSource", "file:///C:/none/Logo.png") as Mux.Media.Imaging.BitmapImage;
+        Check(picture?.UriSource?.AbsoluteUri == "file:///C:/none/Logo.png", $"an address as an application's ImageSource: {picture?.UriSource}");
+        var bar = System.Xml.Linq.XElement.Parse("<CommandBar xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><CheckBox/><AppBarButton/>" +
+                                                 "<CommandBar.SecondaryCommands><AppBarSeparator/><TextBlock/></CommandBar.SecondaryCommands></CommandBar>");
+        XbfLoader.ContainCommandBarContent(bar);
+        var kinds = string.Join(" ", bar.Descendants().Select(e => e.Name.LocalName));
+        Check(kinds == "AppBarElementContainer CheckBox AppBarButton CommandBar.SecondaryCommands AppBarSeparator AppBarElementContainer TextBlock", $"elements in a command bar: {kinds}");
+        var loaded = Mux.Markup.XamlReader.Load(bar.ToString()) as Mux.Controls.CommandBar;
+        Check(loaded is { PrimaryCommands.Count: 2, SecondaryCommands.Count: 2 }, $"a command bar with a check box: {loaded?.PrimaryCommands.Count} {loaded?.SecondaryCommands.Count}");
     }
 
     /* list elements written out inside a template (the figures of a ring) */

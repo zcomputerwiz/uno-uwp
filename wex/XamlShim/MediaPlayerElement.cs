@@ -3,7 +3,8 @@
 //
 // Windows.UI.Xaml.Controls.MediaPlayerElement over Uno's. The player and the source are the system's objects
 // (Windows.Media.Playback), which Uno's element cannot take: they are kept here and given back as they are. The element
-// shows its transport controls and no picture; the player says itself what it can play.
+// shows its transport controls and no picture; the player says itself what it can play. The same for the MediaPlayerPresenter,
+// the part of the element's template for the picture.
 namespace XamlShim.Abi;
 
 public unsafe partial class UI_Xaml_Controls_MediaPlayerElement
@@ -51,5 +52,22 @@ public unsafe partial class UI_Xaml_Controls_MediaPlayerElement
             if (given != IntPtr.Zero) Ccw.ComRelease(given);
             Ccw.ComRelease(target);
         }
+    }
+}
+
+public unsafe partial class UI_Xaml_Controls_MediaPlayerPresenter
+{
+    object? player;
+
+    int IUI_Xaml_Controls_IMediaPlayerPresenter_Abi.get_MediaPlayer(IntPtr* result)
+    {
+        *result = Boxing.BoxAs(player, new Guid("381a83cb-6fff-499b-8d64-2885dfc1249e"));
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_IMediaPlayerPresenter_Abi.put_MediaPlayer(IntPtr value)
+    {
+        player = Boxing.Unbox(value);
+        return 0;
     }
 }

@@ -103,6 +103,11 @@ public static unsafe partial class XbfLoader
 
             ApplyRootPropertyElements(top, shim.UnoObject);
 
+            /* a dictionary with a Source in the resources of an element inside the page (<AppBarButton.Resources>) */
+            foreach (var e in content)
+                if (e.Descendants().Any(d => d.Name.LocalName == "ResourceDictionary" && d.Attribute("Source") != null))
+                    InlineMerged(e, PackageFiles(), 0, Path.GetFileNameWithoutExtension(relative), removeMissing: false, FolderOf(named));
+
             var element = Prepared(panel == null ? content[0] : new XElement(presentation + "Grid", content.Select(e => new XElement(e))), top);
             using (var setters = SetterTargets.Begin())
             using (RootBinding.Begin(shim.UnoObject))
@@ -227,6 +232,7 @@ public static unsafe partial class XbfLoader
         var element = new XElement(source);
         foreach (var ns in top.Attributes().Where(a => a.IsNamespaceDeclaration)) element.SetAttributeValue(ns.Name, ns.Value);
         ResolveConditionalNamespaces(element);
+        ContainCommandBarContent(element);
         RelativeSourceBindings(element);
         TemplateKeyFrames.Rewrite(element, shimNamespace);
         TemplateBrushes.Rewrite(element, shimNamespace);
@@ -243,6 +249,17 @@ public static unsafe partial class XbfLoader
         SourceBinding.Rewrite(element, shimNamespace);
         SetterTargets.Rewrite(element, shimNamespace);
         return element;
+    }
+
+    /* An element that is no ICommandBarElement (a CheckBox) is put into an AppBarElementContainer when the XAML has it among the
+     * commands of a command bar; Uno's collection refuses it. */
+    internal static void ContainCommandBarContent(XElement root)
+    {
+        foreach (var bar in root.DescendantsAndSelf().Where(e => e.Name.Namespace == presentation && (e.Name.LocalName is "CommandBar" ||
+                     e.Name.LocalName.EndsWith(".PrimaryCommands", StringComparison.Ordinal) || e.Name.LocalName.EndsWith(".SecondaryCommands", StringComparison.Ordinal))).ToList())
+            foreach (var e in bar.Elements().Where(e => e.Name.Namespace == presentation && !e.Name.LocalName.Contains('.')).ToList())
+                if (UnoType(e.Name.LocalName) is { } type && typeof(Mux.FrameworkElement).IsAssignableFrom(type) && !typeof(UnoControls.ICommandBarElement).IsAssignableFrom(type))
+                    e.ReplaceWith(new XElement(presentation + "AppBarElementContainer", new XElement(e)));
     }
 
     internal static void MoveChildren(UnoControls.Panel from, UnoControls.Panel to)
