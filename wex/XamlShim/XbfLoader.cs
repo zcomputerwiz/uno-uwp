@@ -419,6 +419,7 @@ public static unsafe partial class XbfLoader
                                                                  new XbfKit.XbfDecompilationOptions { IncludeConnectionIds = true }));
         if (doc.Root != null)
         {
+            XamlUid.Apply(doc.Root);
             WinUi2.Mark(doc.Root, shimNamespace);
             NullValues(doc.Root);
             MarkupShapes.Rewrite(doc.Root);

@@ -556,6 +556,7 @@ static unsafe class SelfTest
             TemplateBindingAsContent();
             PartsOfTemplate();
             TextToSystemEnum();
+            TextsOfUid();
             ComposedInner();
             CollectionObject();
             UnhandledExceptionEvent();
@@ -1067,6 +1068,31 @@ static unsafe class SelfTest
         Check(kinds == "AppBarElementContainer CheckBox AppBarButton CommandBar.SecondaryCommands AppBarSeparator AppBarElementContainer TextBlock", $"elements in a command bar: {kinds}");
         var loaded = Mux.Markup.XamlReader.Load(bar.ToString()) as Mux.Controls.CommandBar;
         Check(loaded is { PrimaryCommands.Count: 2, SecondaryCommands.Count: 2 }, $"a command bar with a check box: {loaded?.PrimaryCommands.Count} {loaded?.SecondaryCommands.Count}");
+    }
+
+    /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */
+    static void TextsOfUid()
+    {
+        var entries = new Dictionary<string, List<XamlUid.Entry>>(StringComparer.OrdinalIgnoreCase);
+        void Text(string name, string text) => XamlUid.Add(entries, name.Split('/'), text);
+        Text("Resources/Title/Text", "{Home}");
+        Text("Resources/Title/[using:Windows.UI.Xaml.Automation]AutomationProperties/Name", "heading");
+        Text("Resources/Open/Content", "Open files");
+        Text("Errors/Lost/Text", "lost");
+        Text("Resources/Open.Other/Text", "no");
+        var page = System.Xml.Linq.XElement.Parse("<StackPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<TextBlock x:Uid='title' Text='of the page'/><Button x:Uid='Open'><Button.Content>old</Button.Content></Button><TextBlock x:Uid='/Errors/Lost'/><TextBlock x:Uid='Missing' Text='kept'/></StackPanel>");
+        XamlUid.Apply(page, entries);
+        string got;
+        try
+        {
+            var panel = (Mux.Controls.StackPanel)Mux.Markup.XamlReader.Load(page.ToString());
+            var title = (Mux.Controls.TextBlock)panel.Children[0];
+            got = $"{title.Text}, {Mux.Automation.AutomationProperties.GetName(title)}, {((Mux.Controls.Button)panel.Children[1]).Content}, " +
+                  $"{((Mux.Controls.TextBlock)panel.Children[2]).Text}, {((Mux.Controls.TextBlock)panel.Children[3]).Text}";
+        }
+        catch (Exception e) { got = e.Message + " " + page; }
+        Check(got == "{Home}, heading, Open files, lost, kept", $"the texts of x:Uid: {got}");
     }
 
     /* x:Bind's conversion of a text to an enumeration outside XAML (KeyboardAccelerator.Key), and the way back to the application */
