@@ -194,6 +194,26 @@ public static unsafe partial class NativeControls
             if (result != IntPtr.Zero) Ccw.ComRelease(result);
         }
     }
+
+    /* the application's SelectStyleCore (IStyleSelectorOverrides) for a selector stand-in; null when it returns none */
+    public static unsafe Microsoft.UI.Xaml.Style? SelectStyleOf(object self, object? item, object? container)
+    {
+        var native = Native(self);
+        if (native == IntPtr.Zero || Ccw.QueryInterface(native, Iids.UI_Xaml_Controls_IStyleSelectorOverrides, out var overrides) < 0) return null;
+        IntPtr itemPtr = Boxing.BoxObject(item), containerPtr = Boxing.Box(container), result = IntPtr.Zero;
+        try
+        {
+            int hr = UI_Xaml_Controls_IStyleSelectorOverrides_Call.SelectStyleCore(overrides, itemPtr, containerPtr, &result);
+            if (Ccw.Calls || hr < 0) Ccw.Log($"SelectStyleCore of {self.GetType().FullName}: {hr:x8} -> {result:x}");
+            return hr < 0 || result == IntPtr.Zero ? null : Boxing.Unbox(result) as Microsoft.UI.Xaml.Style;
+        }
+        finally
+        {
+            foreach (var p in new[] { result, itemPtr, containerPtr, overrides }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+        }
+    }
+    static readonly MethodInfo selectStyleOf = typeof(NativeControls).GetMethod(nameof(SelectStyleOf))!;
+
     static readonly HashSet<string> initialized = new();
 
     /* the dependency property an application type registered under a name (it or a base), or null; asking the
@@ -638,6 +658,21 @@ public static unsafe partial class NativeControls
                     q.Emit(OpCodes.Ret);
                     builder.DefineMethodOverride(select, unoSelect);
                 }
+            }
+
+            /* and a style selector's from its SelectStyleCore */
+            if (typeof(Microsoft.UI.Xaml.Controls.StyleSelector).IsAssignableFrom(unoBase) &&
+                unoBase.GetMethod("SelectStyleCore", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is { IsVirtual: true, IsFinal: false } unoStyle)
+            {
+                var select = builder.DefineMethod("SelectStyleCore", MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.HideBySig,
+                                                  unoStyle.ReturnType, unoStyle.GetParameters().Select(p => p.ParameterType).ToArray());
+                var q = select.GetILGenerator();
+                q.Emit(OpCodes.Ldarg_0);
+                q.Emit(OpCodes.Ldarg_1);
+                q.Emit(OpCodes.Ldarg_2);
+                q.Emit(OpCodes.Call, selectStyleOf);
+                q.Emit(OpCodes.Ret);
+                builder.DefineMethodOverride(select, unoStyle);
             }
 
             /* a markup extension's value comes from the application's ProvideValue */

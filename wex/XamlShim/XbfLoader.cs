@@ -959,11 +959,13 @@ public static unsafe partial class XbfLoader
         }
     }
 
-    /* the content property of an element of the framework that holds one object (Content, a Border's Child), or null: no such element, or a
-     * collection (a panel's Children) */
+    /* the content property of an element that holds one object (Content, a Border's Child; of the application's own controls what its metadata
+     * says), or null: no such element, or a collection (a panel's Children) */
     static string? SingleContent(XElement e)
     {
-        if (e.Name.LocalName.Contains('.') || e.Name.Namespace != presentation || UnoType(e.Name.LocalName) is not { } type) return null;
+        if (e.Name.LocalName.Contains('.')) return null;
+        var type = e.Name.Namespace == presentation ? UnoType(e.Name.LocalName)
+                 : NativeControls.ApplicationType(e.Name.Namespace, e.Name.LocalName) is { } own ? NativeControls.StandIn(own) : null;
         for (Type? t = type; t != null; t = t.BaseType)
             if (t.GetCustomAttributes(typeof(Mux.Markup.ContentPropertyAttribute), inherit: false).FirstOrDefault() is Mux.Markup.ContentPropertyAttribute { Name: { Length: > 0 } name })
                 return t.GetProperty(name)?.PropertyType is { } kind && (kind == typeof(object) || kind == typeof(Mux.UIElement)) ? name : null;

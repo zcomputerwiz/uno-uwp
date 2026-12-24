@@ -109,6 +109,52 @@ public unsafe partial class UI_Xaml_Controls_DataTemplateSelector
 {
     int IUI_Xaml_Controls_IDataTemplateSelectorOverrides_Abi.SelectTemplateCore(IntPtr item, IntPtr container, IntPtr* result) { *result = IntPtr.Zero; return 0; }
     int IUI_Xaml_Controls_IDataTemplateSelectorOverrides2_Abi.SelectTemplateForItemCore(IntPtr item, IntPtr* result) { *result = IntPtr.Zero; return 0; }
+
+    /* asked by the application itself: its own choice, as on Windows, not that of Uno's class under it */
+    int IUI_Xaml_Controls_IDataTemplateSelector_Abi.SelectTemplate(IntPtr item, IntPtr container, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        if (CcwData?.Outer is { } outer && outer != IntPtr.Zero && Ccw.QueryInterface(outer, Iids.UI_Xaml_Controls_IDataTemplateSelectorOverrides, out var own) >= 0)
+        {
+            int hr = UI_Xaml_Controls_IDataTemplateSelectorOverrides_Call.SelectTemplateCore(own, item, container, result);
+            Ccw.ComRelease(own);
+            return hr;
+        }
+        *result = Boxing.BoxAs(((Mux.Controls.DataTemplateSelector)UnoObject!).SelectTemplate(Boxing.UnboxObject(item), (Mux.DependencyObject)Boxing.Unbox(container)!), Iids.UI_Xaml_IDataTemplate);
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_IDataTemplateSelector2_Abi.SelectTemplateForItem(IntPtr item, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        if (CcwData?.Outer is { } outer && outer != IntPtr.Zero && Ccw.QueryInterface(outer, Iids.UI_Xaml_Controls_IDataTemplateSelectorOverrides2, out var own) >= 0)
+        {
+            int hr = UI_Xaml_Controls_IDataTemplateSelectorOverrides2_Call.SelectTemplateForItemCore(own, item, result);
+            Ccw.ComRelease(own);
+            return hr;
+        }
+        *result = Boxing.BoxAs(((Mux.Controls.DataTemplateSelector)UnoObject!).SelectTemplate(Boxing.UnboxObject(item)), Iids.UI_Xaml_IDataTemplate);
+        return 0;
+    }
+}
+
+/* the same for StyleSelector (the settings cards of Media Player: SettingsExpander asks its ItemContainerStyleSelector) */
+public unsafe partial class UI_Xaml_Controls_StyleSelector
+{
+    int IUI_Xaml_Controls_IStyleSelectorOverrides_Abi.SelectStyleCore(IntPtr item, IntPtr container, IntPtr* result) { *result = IntPtr.Zero; return 0; }
+
+    int IUI_Xaml_Controls_IStyleSelector_Abi.SelectStyle(IntPtr item, IntPtr container, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        if (CcwData?.Outer is { } outer && outer != IntPtr.Zero && Ccw.QueryInterface(outer, Iids.UI_Xaml_Controls_IStyleSelectorOverrides, out var own) >= 0)
+        {
+            int hr = UI_Xaml_Controls_IStyleSelectorOverrides_Call.SelectStyleCore(own, item, container, result);
+            Ccw.ComRelease(own);
+            return hr;
+        }
+        *result = Boxing.BoxAs(((Mux.Controls.StyleSelector)UnoObject!).SelectStyle(Boxing.UnboxObject(item), (Mux.DependencyObject)Boxing.Unbox(container)!), Iids.UI_Xaml_IStyle);
+        return 0;
+    }
 }
 
 /* UIElement.KeyboardAccelerators: IVector<KeyboardAccelerator> over Uno's (the Calculator's graph adds its zoom keys) */
