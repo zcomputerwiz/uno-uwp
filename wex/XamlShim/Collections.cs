@@ -110,8 +110,9 @@ public static unsafe class Boxing
         }
         /* a list of framework objects without a runtime class of its own (VisualState.StateTriggers, VisualStateGroup.States,
          * MenuFlyoutSubItem.Items, whose class is Uno's): IVector of their class over it, before a shim of its base class
-         * (DependencyObject) without a list interface */
-        if (value is System.Collections.IEnumerable and not string and not Mux.UIElement && FrameworkList(value) is { } frameworkList &&
+         * (DependencyObject) without a list interface. Not the stand-in of a list class of the application (a set of animations in a
+         * list of sets): that is the application's object, which it casts to its own class */
+        if (value is System.Collections.IEnumerable and not string and not Mux.UIElement && NativeControls.NativeOf(value) == IntPtr.Zero && FrameworkList(value) is { } frameworkList &&
             (value.GetType().IsGenericType || !Shim.HasOwnClass(value.GetType()))) return Ccw.Get(frameworkList);
         /* framework objects (elements, event arguments, ...) through their shims */
         if (value != null && value is not string && !value.GetType().IsPrimitive && Shim.TryFor(value) is { } shim)

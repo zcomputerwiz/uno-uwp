@@ -565,6 +565,7 @@ static unsafe class SelfTest
             NullableProperties();
             PeerOfOwner();
             BringIntoViewDistance();
+            ListOfApplicationAsObject();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1361,6 +1362,25 @@ static unsafe class SelfTest
         var got = string.Join(" ", new[] { Of(10, 20, (0, 100)), Of(150, 20, (0, 100)), Of(-30, 20, (0, 100)), Of(-10, 200, (0, 100)), Of(150, 20, (0, 100), (500, 100)), Of(0, 10) }
             .Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         Check(got == "0 70 30 0 490 Infinity", $"distance to bring an element into view: {got}");
+    }
+
+    sealed class OwnList : Mux.DependencyObjectCollection;
+
+    /* a list class of the application as an object: the application's own, not a wrapper of the list it holds */
+    static void ListOfApplicationAsObject()
+    {
+        static string ClassOf(IntPtr p) => Ccw.Unwrap(p)?.RuntimeClassName ?? "none";
+        OwnList plain = new(), own = new();
+        var native = Ccw.Get(Shim.For(own));
+        var type = typeof(NativeControls);
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var natives = type.GetField("natives", hidden)!.GetValue(null)!;
+        var reference = Activator.CreateInstance(type.GetNestedType("NativeRef", hidden)!, hidden, null, [native], null)!;
+        natives.GetType().GetMethod("AddOrUpdate")!.Invoke(natives, [own, reference]);
+        IntPtr a = Boxing.Box(plain), b = Boxing.Box(own);
+        Check(ClassOf(a).Contains("IVector", StringComparison.Ordinal) && Ccw.Unwrap(b) == Ccw.Unwrap(native) && !ClassOf(b).Contains("IVector", StringComparison.Ordinal),
+              $"a list class of the application as an object: {ClassOf(b)}, without one {ClassOf(a)}");
+        foreach (var p in new[] { a, b, native }) Ccw.ComRelease(p);
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */
