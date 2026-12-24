@@ -436,6 +436,7 @@ public static unsafe partial class XbfLoader
         {
             XamlUid.Apply(doc.Root);
             WinUi2.Mark(doc.Root, shimNamespace);
+            InheritedMembers.Rewrite(doc.Root, NativeControls.OwnBases);
             NullValues(doc.Root);
             MarkupShapes.Rewrite(doc.Root);
             TextValues(doc.Root);

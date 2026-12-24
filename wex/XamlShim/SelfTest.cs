@@ -561,6 +561,8 @@ static unsafe class SelfTest
             HandlersOfRoutedEvents();
             SemanticZooms();
             OwnTriggerInTemplate();
+            InheritedMembersOfApplication();
+            NullableProperties();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1303,6 +1305,36 @@ static unsafe class SelfTest
         var first = trigger.MinWindowWidth;
         button.FontSize = 33;
         Check(first == 21 && trigger.MinWindowWidth == 33, $"a trigger's binding to the templated parent: {first}, then {trigger.MinWindowWidth}");
+    }
+
+    /* a member written with the name of the application's base class that declares it, generic or not; attached properties stay */
+    static void InheritedMembersOfApplication()
+    {
+        var x = System.Xml.Linq.XElement.Parse("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:a='using:App.Anim' xmlns:b='using:App.Base'>" +
+            "<a:Fade Grid.Row='1' Timeline.Duration='5' Timeline_x0060_1_x003C_System.Double_x003E_.From='0' Own='x'><b:Trigger.Value>v</b:Trigger.Value><b:Other.Value>o</b:Other.Value></a:Fade><TextBlock Grid.Row='2'/></Grid>");
+        InheritedMembers.Rewrite(x, type => type == "App.Anim.Fade" ? ["App.Base.Timeline`1<System.Double>", "App.Base.Timeline", "App.Base.Trigger"] : []);
+        var fade = x.Elements().First();
+        var got = string.Join(" ", fade.Attributes().Select(a => $"{a.Name.LocalName}={a.Value}").Concat(fade.Elements().Select(e => $"{e.Name.LocalName}:{e.Name.NamespaceName}"))) +
+                  " / " + string.Join(" ", x.Elements().Last().Attributes().Select(a => a.Name.LocalName));
+        Check(got == "Grid.Row=1 Duration=5 From=0 Own=x Fade.Value:using:App.Anim Other.Value:using:App.Base / Grid.Row", $"inherited members: {got}");
+    }
+
+    static readonly string[] nullableNames = ["System.Nullable`1[[System.Double, System.Private.CoreLib]], System.Private.CoreLib", "Windows.Foundation.IReference`1<Boolean>",
+                                              "System.Nullable`1[[App.Kind, App]]", "System.Double"];
+    static readonly Mux.DependencyProperty maybeTime = Mux.DependencyProperty.RegisterAttached("MaybeTime",
+        NativeTypes.NullableOf("System.Nullable`1[[System.TimeSpan, System.Private.CoreLib, Version=4.0.0.0]], System.Private.CoreLib")!, typeof(SelfTest), new Mux.PropertyMetadata(null));
+
+    /* an application's TimeSpan? and double? properties: their type, and a <Duration> resource as the value */
+    static void NullableProperties()
+    {
+        var names = string.Join(" ", nullableNames
+            .Select(n => NativeTypes.NullableOf(n) is { } t ? Nullable.GetUnderlyingType(t)!.Name : "none"));
+        var convert = typeof(Mux.FrameworkElement).Assembly.GetType("Uno.UI.DataBinding.BindingPropertyHelper")!
+            .GetMethod("Convert", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic, null, [typeof(Type), typeof(object)], null)!;
+        var time = convert.Invoke(null, [typeof(TimeSpan?), new Mux.Duration(TimeSpan.FromSeconds(3))]);
+        var button = new Mux.Controls.Button();
+        button.SetValue(maybeTime, time);
+        Check(names == "Double Boolean none none" && button.GetValue(maybeTime) is TimeSpan { TotalSeconds: 3 }, $"nullable properties: {names}, {button.GetValue(maybeTime)}");
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

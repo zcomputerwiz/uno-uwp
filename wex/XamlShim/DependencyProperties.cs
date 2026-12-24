@@ -46,6 +46,11 @@ static class NativeTypes
         var name = HString.Read(type.Name);
         if (type.Kind == 0) return primitives.TryGetValue(name, out var p) ? p : typeof(object);
         if (type.Kind == 1 && Known(name) is { } known) return known;
+        if (NullableOf(name) is { } nullable)
+        {
+            names.TryAdd(nullable, name);
+            return nullable;
+        }
         /* an application control: its stand-in for Uno's XAML reader, so that the properties it registers are found
          * on the type the reader creates (style setters, attributes) */
         var comma = name.IndexOf(',');
@@ -55,6 +60,25 @@ static class NativeTypes
             return control;
         }
         return StandIn(name);
+    }
+
+    /* a value that may be missing (double? of an application in .NET: System.Nullable`1[[System.Double, ...]]; IReference<Double> of C++): text and
+     * resources are converted for the property then */
+    internal static Type? NullableOf(string name)
+    {
+        string inner;
+        if (name.StartsWith("System.Nullable`1[[", StringComparison.Ordinal)) inner = name["System.Nullable`1[[".Length..].Split(',', ']')[0].Trim();
+        else if (name.StartsWith("Windows.Foundation.IReference`1<", StringComparison.Ordinal) && name.EndsWith('>')) inner = name["Windows.Foundation.IReference`1<".Length..^1];
+        else return null;
+        return inner switch
+        {
+            "System.Double" or "Double" => typeof(double?),
+            "System.Single" or "Single" => typeof(float?),
+            "System.Int32" or "Int32" => typeof(int?),
+            "System.Boolean" or "Boolean" => typeof(bool?),
+            "System.TimeSpan" or "Windows.Foundation.TimeSpan" => typeof(TimeSpan?),
+            _ => null,
+        };
     }
 
     public static Type? UnoType(string winrtName) => Known(winrtName);

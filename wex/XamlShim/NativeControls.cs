@@ -219,7 +219,7 @@ public static unsafe partial class NativeControls
     /* the application's own base classes of one of its types, nearest first (a trigger that derives from the toolkit's): each has members and
      * dependency properties of its own, and its metadata names only those */
     static readonly ConcurrentDictionary<string, string[]> ownBases = new();
-    static string[] OwnBases(string type)
+    internal static string[] OwnBases(string type)
     {
         if (ownBases.TryGetValue(type, out var known)) return known;
         if (XamlType(type) is var t && t == IntPtr.Zero) return [];
