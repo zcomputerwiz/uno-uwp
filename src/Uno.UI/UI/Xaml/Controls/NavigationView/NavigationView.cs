@@ -4534,10 +4534,18 @@ public partial class NavigationView : ContentControl
 	{
 		m_titleBarMetricsChangedRevoker.Disposable = null;
 		m_titleBarIsVisibleChangedRevoker.Disposable = null;
+		HostTitleBar.Changed -= UpdateTitleBarPadding;
 	}
 
 	private void OnLoaded(object sender, RoutedEventArgs args)
 	{
+		// WineExplorer: the host's title bar, as the CoreApplicationViewTitleBar below. Loaded can come twice in a row.
+		HostTitleBar.Changed -= UpdateTitleBarPadding;
+		HostTitleBar.Changed += UpdateTitleBarPadding;
+		if (HostTitleBar.Height > 0)
+		{
+			UpdateTitleBarPadding();
+		}
 		if (m_updateVisualStateForDisplayModeFromOnLoaded)
 		{
 			m_updateVisualStateForDisplayModeFromOnLoaded = false;
@@ -5092,7 +5100,16 @@ public partial class NavigationView : ContentControl
 		double topPadding = 0;
 
 		var coreTitleBar = m_coreTitleBar;
-		if (coreTitleBar != null) // null in win32
+		if (HostTitleBar.Height > 0)
+		{
+			// WineExplorer: Uno's CoreApplicationViewTitleBar has no metrics; the host's title bar, with the rule for RS5 and later
+			if (IsTitleBarAutoPaddingEnabled && HostTitleBar.IsVisible && !IsFullScreenOrTabletMode() &&
+				XamlRoot?.Content is { } hostRoot && TransformToVisual(hostRoot).TransformPoint(Point.Zero).Y == 0.0f)
+			{
+				topPadding = HostTitleBar.Height;
+			}
+		}
+		else if (coreTitleBar != null) // null in win32
 		{
 			bool needsTopPadding = false;
 

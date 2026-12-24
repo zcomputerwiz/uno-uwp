@@ -245,3 +245,6 @@ every other Uno assembly is the unchanged 7.0.65 package.
     the brush's `Opacity`.
 18. A flyout or menu opens 4 px from its target (`src/Uno.UI/UI/Xaml/Controls/Flyout/FlyoutPopupPanel.cs`; was 5), as
     measured on Windows 10 (19045).
+19. A `NavigationView` at the top of the window keeps clear of the title bar its application draws into
+    (`src/Uno.UI/UI/Xaml/Controls/NavigationView/NavigationView.cs`, `HostTitleBar.cs`): the host gives the height and
+    visibility, which Uno's `CoreApplicationViewTitleBar` does not have.
