@@ -557,6 +557,7 @@ static unsafe class SelfTest
             PartsOfTemplate();
             TextToSystemEnum();
             TextsOfUid();
+            StateNamesHeldBack();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1119,6 +1120,35 @@ static unsafe class SelfTest
         XbfLoader.QualifyAttachedSetters(root);
         var left = string.Join(" ", root.Descendants().Where(e => e.Name.LocalName == "Setter").Select(e => e.Attribute("Property")!.Value));
         Check(left == "PaneDisplayMode", $"the setters of a WinUI 2 class: {left}");
+    }
+
+    /* a visual state names an element that is held back (x:Load="False"): a setter and an animation bring it into the tree */
+    static void StateNamesHeldBack()
+    {
+        var grid = (Mux.Controls.Grid)Mux.Markup.XamlReader.Load("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='A'><VisualState x:Name='S'><VisualState.StateTriggers><StateTrigger IsActive='False'/></VisualState.StateTriggers>" +
+            "<VisualState.Setters><Setter Target='HeldA.Opacity' Value='0.5'/></VisualState.Setters></VisualState></VisualStateGroup><VisualStateGroup x:Name='B'><VisualState x:Name='T'>" +
+            "<VisualState.StateTriggers><StateTrigger IsActive='False'/></VisualState.StateTriggers><Storyboard><ObjectAnimationUsingKeyFrames Storyboard.TargetName='HeldB' Storyboard.TargetProperty='Visibility'>" +
+            "<DiscreteObjectKeyFrame KeyTime='0' Value='Collapsed'/></ObjectAnimationUsingKeyFrames></Storyboard></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups></Grid>");
+        var before = Mux.HeldBackElements.Find;
+        var asked = new List<string>();
+        Mux.HeldBackElements.Find = (owner, name) =>
+        {
+            asked.Add(name);
+            var element = new Mux.Controls.Border { Name = name };
+            ((Mux.Controls.Grid)owner).Children.Add(element);
+            return element;
+        };
+        try
+        {
+            var none = asked.Count;
+            foreach (var group in Mux.VisualStateManager.GetVisualStateGroups(grid)) ((Mux.StateTrigger)group.States[0].StateTriggers[0]).IsActive = true;
+            var a = grid.FindName("HeldA") as Mux.Controls.Border;
+            var b = grid.FindName("HeldB") as Mux.Controls.Border;
+            Check(none == 0 && a?.Opacity == 0.5 && b != null && asked.Distinct().Count() == 2 && grid.Children.Count == 2,
+                  $"a visual state names an element that is held back: asked {string.Join(" ", asked)}, {a?.Opacity}, {b?.Visibility}");
+        }
+        finally { Mux.HeldBackElements.Find = before; }
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

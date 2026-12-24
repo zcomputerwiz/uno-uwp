@@ -5,7 +5,8 @@
 // x:Bind realization) asks for it: then it is created, the application's IComponentConnector.Connect receives it and
 // its connected children, and it enters the tree, so its Loaded comes after the application has set it up. Uno's
 // XamlReader ignores x:Load, so XbfLoader builds the element with the rest and hands it here: it is taken out of its
-// parent and its connections are held back until FindName on the page (or an element of it) names it.
+// parent and its connections are held back until FindName on the page (or an element of it) names it, or a setter or an
+// animation of a visual state does (Uno change 26).
 using System.Xml.Linq;
 using Mux = Microsoft.UI.Xaml;
 using UnoControls = Microsoft.UI.Xaml.Controls;
@@ -56,6 +57,7 @@ static unsafe class DeferredLoad
     /* after the build: each element leaves its parent, keeping the objects of its connections */
     public static void Detach(List<Entry> entries, Mux.UIElement built, object? root, IntPtr component, Dictionary<int, object> connected)
     {
+        Mux.HeldBackElements.Find = Realize;
         foreach (var entry in entries)
         {
             var element = (entry.OwnId is int own && connected.TryGetValue(own, out var byId) ? byId : null) as Mux.FrameworkElement

@@ -11,7 +11,7 @@ using System.Runtime.InteropServices;
 
 namespace XamlShim.Abi;
 
-public sealed unsafe class NativeList : IList, INotifyCollectionChanged
+public sealed unsafe partial class NativeList : IList, INotifyCollectionChanged
 {
     public static readonly Guid IID_IBindableVector = new("393de7de-6fd0-4c0d-bb71-47244a113e93");
     static readonly Guid IID_IBindableObservableVector = new("fe1eb536-7e7f-4f90-ac9a-474984aae512");
