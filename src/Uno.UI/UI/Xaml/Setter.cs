@@ -219,7 +219,7 @@ namespace Microsoft.UI.Xaml
 				// We're in a late-binding scenario from the XamlReader context.
 				// In this case, we don't know the instance in advance, we need
 				// to try to resolve the binding path multiple times.
-				Target.Target = owner.FindName(Target.TargetName);
+				Target.Target = owner.FindName(Target.TargetName) ?? HeldBackElements.Find?.Invoke(owner, Target.TargetName);
 
 				if (Target.Target == null)
 				{

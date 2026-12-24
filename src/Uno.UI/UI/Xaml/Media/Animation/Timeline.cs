@@ -235,7 +235,8 @@ namespace Microsoft.UI.Xaml.Media.Animation
 		{
 			if (GetVisualParent() is FrameworkElement fe)
 			{
-				return fe.FindName(Storyboard.GetTargetName(this)) as DependencyObject;
+				var targetName = Storyboard.GetTargetName(this);
+				return (fe.FindName(targetName) ?? (string.IsNullOrEmpty(targetName) ? null : HeldBackElements.Find?.Invoke(fe, targetName))) as DependencyObject;
 			}
 			else
 			{

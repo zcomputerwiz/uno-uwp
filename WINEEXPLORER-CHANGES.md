@@ -266,3 +266,6 @@ every other Uno assembly is the unchanged 7.0.65 package.
     before, and the state was not applied again because it was the current one.
 25. `Control.GetTemplateChild` finds visual states, their groups and the items of submenus
     (`src/Uno.UI/UI/Xaml/Markup/Reader/TemplateNames.cs`, `XamlObjectBuilder.cs`), as on Windows.
+26. A setter or an animation of a visual state whose target is not in the tree asks the host for an element it holds back
+    (`src/Uno.UI/UI/Xaml/HeldBackElements.cs`, `Setter.cs`, `Media/Animation/Timeline.cs`): on Windows, naming an element with
+    `x:Load="False"` there creates it.
