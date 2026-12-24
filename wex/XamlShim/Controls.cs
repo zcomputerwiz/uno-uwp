@@ -305,8 +305,8 @@ public unsafe partial class UI_Xaml_Controls_ScrollViewer
 /* CalendarDatePicker's dates are Windows.Foundation.DateTime (100 ns ticks since 1601, UTC) here, DateTimeOffset in Uno */
 public unsafe partial class UI_Xaml_Controls_CalendarDatePicker
 {
-    static DateTimeOffset ToDate(long ticks) => new(DateTime.FromFileTimeUtc(ticks), TimeSpan.Zero);
-    static long FromDate(DateTimeOffset date) => date.UtcDateTime.ToFileTimeUtc();
+    static DateTimeOffset ToDate(long ticks) => Boxing.FromDateTime(ticks).ToUniversalTime();
+    static long FromDate(DateTimeOffset date) => Boxing.ToDateTime(date);
 
     Microsoft.UI.Xaml.Controls.CalendarDatePicker Picker => (Microsoft.UI.Xaml.Controls.CalendarDatePicker)UnoObject!;
 

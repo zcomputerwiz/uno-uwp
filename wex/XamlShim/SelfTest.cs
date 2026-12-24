@@ -385,6 +385,10 @@ static unsafe class SelfTest
             AcrylicBrushes();
             AcrylicFallback();
             VectorViews();
+            ListClasses();
+            EarlyDates();
+            ListInTemplate();
+            RelativeAddresses();
             ComposedInner();
             CollectionObject();
             UnhandledExceptionEvent();
@@ -857,6 +861,81 @@ static unsafe class SelfTest
         if (item != IntPtr.Zero) Ccw.ComRelease(item);
         if (view != IntPtr.Zero) Ccw.ComRelease(view);
         Ccw.ComRelease(p);
+    }
+
+    /* a DateTime before 1601, such as the default of an application's own property, there and back */
+    static void EarlyDates()
+    {
+        foreach (var date in new[] { default, new DateTimeOffset(1500, 2, 3, 4, 5, 6, TimeSpan.Zero), DateTimeOffset.MaxValue, new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.FromHours(2)) })
+        {
+            var p = Boxing.Box(date);
+            var back = Boxing.Unbox(p);
+            Ccw.ComRelease(p);
+            Check(back is DateTimeOffset b && b.UtcTicks == date.UtcTicks, $"a DateTime there and back: {date:u} {back:u}");
+        }
+    }
+
+    /* picture addresses relative to their file, and an application's own Brush property set by a colour's text */
+    static void RelativeAddresses()
+    {
+        var root = System.Xml.Linq.XElement.Parse("<a><BitmapImage UriSource='../Assets/My Map.png'/><Image Source='/Assets/Logo.png'/><Image Source='Near.png'/>" +
+                                                  "<Image Source='{Binding}'/><BitmapImage UriSource='ms-appx:///x.png'/><ResourceDictionary Source='Light.xaml'/></a>");
+        XbfLoader.RelativePictures(root, "Pages/");
+        var seen = string.Join(" ", root.Elements().Select(e => e.Attributes().First().Value));
+        Check(seen == "ms-appx:///Assets/My%20Map.png ms-appx:///Assets/Logo.png ms-appx:///Pages/Near.png {Binding} ms-appx:///x.png Light.xaml", $"relative picture addresses: {seen}");
+        var brush = NativeControls.TextValue("Windows.UI.Xaml.Media.Brush", "#00FFFFFF") as Mux.Media.SolidColorBrush;
+        Check(brush is { Color: { A: 0, R: 255, G: 255, B: 255 } }, $"a colour's text as an application's Brush: {brush?.Color}");
+    }
+
+    /* list elements written out inside a template (the figures of a ring) */
+    static void ListInTemplate()
+    {
+        var seen = "";
+        try
+        {
+            var style = (Mux.Style)Mux.Markup.XamlReader.Load("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ContentControl'>" +
+                "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ContentControl'><Path><Path.Data><PathGeometry><PathGeometry.Figures>" +
+                "<PathFigureCollection><PathFigure><PathFigure.Segments><PathSegmentCollection><LineSegment Point='3,4'/><ArcSegment Point='5,6'/></PathSegmentCollection>" +
+                "</PathFigure.Segments></PathFigure></PathFigureCollection></PathGeometry.Figures></PathGeometry></Path.Data></Path></ControlTemplate></Setter.Value></Setter></Style>");
+            var control = new Mux.Controls.ContentControl { Style = style };
+            control.ApplyTemplate();
+            var path = Mux.Media.VisualTreeHelper.GetChildrenCount(control) > 0 ? Mux.Media.VisualTreeHelper.GetChild(control, 0) as Mux.Shapes.Path : null;
+            seen = path?.Data is Mux.Media.PathGeometry { Figures: [{ Segments: { Count: var n } }] } ? $"{n} segments" : "no figure";
+        }
+        catch (Exception e) { seen = e.Message; }
+        Check(seen == "2 segments", $"list elements inside a template: {seen}");
+    }
+
+    /* the list classes of the framework that have no interface but their list's: IVector on the very pointer a getter or an
+     * activation gives (an application calls it without asking), under the class's own name */
+    static void ListClasses()
+    {
+        var paragraph = new Mux.Documents.Paragraph();
+        var grid = new Mux.Controls.Grid();
+        var figure = new Mux.Media.PathGeometry { Figures = new Mux.Media.PathFigureCollection() };
+        foreach (var (list, item, cls, element, iid) in new (object, object, string, string, Guid)[]
+                 { (paragraph.Inlines, new Mux.Documents.Run { Text = "a" }, "Documents.InlineCollection", "Documents.Inline", Iids.UI_Xaml_Documents_IInline),
+                   (grid.ColumnDefinitions, new Mux.Controls.ColumnDefinition(), "Controls.ColumnDefinitionCollection", "Controls.ColumnDefinition", Iids.UI_Xaml_Controls_IColumnDefinition),
+                   (figure.Figures, new Mux.Media.PathFigure(), "Media.PathFigureCollection", "Media.PathFigure", Iids.UI_Xaml_Media_IPathFigure),
+                   (new Mux.Media.Animation.TransitionCollection(), new Mux.Media.Animation.EntranceThemeTransition(), "Media.Animation.TransitionCollection",
+                    "Media.Animation.Transition", Iids.UI_Xaml_Media_Animation_ITransition) })
+        {
+            IntPtr p = Boxing.Box(list), native = Ccw.Get(Shim.For(item), iid), first = IntPtr.Zero, name = IntPtr.Zero;
+            var v = *(IntPtr**)p;
+            uint size = 0;
+            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)v[13])(p, native) | ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)v[7])(p, &size) |
+                     ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)v[6])(p, 0, &first) | ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)v[4])(p, &name);
+            int asked = Ccw.QueryInterface(p, PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};rc(Windows.UI.Xaml.{element};{PInterface.Sig(iid)}))"), out var vector);
+            var given = Ccw.GetDefault(Shim.For(list));
+            var className = HString.Read(name);
+            HString.Delete(name);
+            Check(hr == 0 && size == 1 && first == native && asked == 0 && given == vector && className == "Windows.UI.Xaml." + cls && Shim.UnoOf(p) == list,
+                  $"{cls}: {hr:x}, size {size}, the item back {first == native}, IVector {asked:x}, the default interface {given == vector}, {className}, Uno's list back {Shim.UnoOf(p) == list}");
+            foreach (var r in new[] { first, native, vector, given, p }) if (r != IntPtr.Zero) Ccw.ComRelease(r);
+        }
+        /* the interface Windows' Clock asks Paragraph.Inlines for */
+        var inlines = PInterface.Iid($"pinterface({{913337e9-11a1-4345-a3a2-4e7f956e222d}};rc(Windows.UI.Xaml.Documents.Inline;{PInterface.Sig(Iids.UI_Xaml_Documents_IInline)}))");
+        Check(inlines == new Guid("92ec9252-8ee3-55d6-84b4-30b635077778"), $"IVector<Inline> is {inlines}");
     }
 
     /* a composable class made without an outer object: the inner one is there, the object itself, with its own reference

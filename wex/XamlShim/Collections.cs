@@ -139,7 +139,7 @@ public static unsafe class Boxing
         case float v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateSingle(Statics(), v, &result)); return AsReference(result, "f4");
         case Guid v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateGuid(Statics(), v, &result)); return AsReference(result, "g16");
         case TimeSpan v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateTimeSpan(Statics(), v.Ticks, &result)); return AsReference(result, "struct(Windows.Foundation.TimeSpan;i8)");
-        case DateTimeOffset v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDateTime(Statics(), v.ToFileTime(), &result)); return AsReference(result, "struct(Windows.Foundation.DateTime;i8)");
+        case DateTimeOffset v: Marshal.ThrowExceptionForHR(Foundation_IPropertyValueStatics_Call.CreateDateTime(Statics(), ToDateTime(v), &result)); return AsReference(result, "struct(Windows.Foundation.DateTime;i8)");
         /* a list of objects (RadioButtons.Items, an ObservableCollection<object>): IVector<Object> over it, one per list */
         case IList<object> list:
             return Ccw.Get(objectLists.GetValue(list, l => new VectorShim(new AbiList<object>((IList<object>)l), false, "Windows.Foundation.Collections.IVector`1<Object>")));
@@ -149,6 +149,8 @@ public static unsafe class Boxing
 
     static readonly ConditionalWeakTable<object, VectorShim> frameworkLists = new();
     static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (Type List, string Class, Guid Iid)?> frameworkListTypes = new();
+
+    internal static VectorShim? ListOf(object value) => FrameworkList(value);
 
     /* the vector over a value that is an IList<T> of a Uno framework class with a generated default interface, else null */
     static VectorShim? FrameworkList(object value)
@@ -240,7 +242,7 @@ public static unsafe class Boxing
             case 8: { float v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetSingle(pv, &v)); return v; }
             case 9: { double v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetDouble(pv, &v)); return v; }
             case 10: { char v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetChar16(pv, &v)); return v; }
-            case 14: { long v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetDateTime(pv, &v)); return DateTimeOffset.FromFileTime(v); }
+            case 14: { long v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetDateTime(pv, &v)); return FromDateTime(v); }
             case 15: { long v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetTimeSpan(pv, &v)); return TimeSpan.FromTicks(v); }
             case 16: { Guid v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetGuid(pv, &v)); return v; }
             case 11: { byte v; Marshal.ThrowExceptionForHR(Foundation_IPropertyValue_Call.GetBoolean(pv, &v)); return v != 0; }
@@ -277,6 +279,17 @@ public static unsafe class Boxing
         {
             Ccw.ComRelease(pv);
         }
+    }
+
+    /* Windows.Foundation.DateTime: 100 ns since 1601, UTC, and negative before (an application's default(DateTimeOffset)),
+     * which .NET's file times do not allow. As a local time, except where that would leave .NET's range. */
+    static readonly long year1601 = new DateTime(1601, 1, 1).Ticks;
+    internal static long ToDateTime(DateTimeOffset date) => date.UtcTicks - year1601;
+    internal static DateTimeOffset FromDateTime(long value)
+    {
+        var utc = new DateTimeOffset(value + year1601, TimeSpan.Zero);
+        var local = utc.ToLocalTime();
+        return local.UtcTicks == utc.UtcTicks ? local : utc;
     }
 
     /* IReference<Windows.UI.Xaml.Interop.TypeName> */
@@ -371,6 +384,9 @@ public unsafe class VectorShim : ShimObject
     public override string RuntimeClassName => className;
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
 
+    /* IVector<T> and IIterable<T>: what a list class has that does not report its changes */
+    internal (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[] ListInterfaces => table[..2];
+
     /* the Uno collection, for the collection class's own interfaces */
     public object? Source { get; init; }
 
@@ -383,7 +399,11 @@ public unsafe class VectorShim : ShimObject
 
     object? FromNative(IntPtr p) => elementIid != null ? Shim.UnoOf(p) : Boxing.UnboxObject(p);
 
-    static VectorShim Self(IntPtr block) => Ccw.Target(block) is IVectorOwner owner ? owner.Vector : (VectorShim)Ccw.Target(block);
+    static VectorShim Self(IntPtr block)
+    {
+        var target = (ShimObject)Ccw.Target(block);
+        return target.ListVector ?? (target is IVectorOwner owner ? owner.Vector : (VectorShim)target);
+    }
 
     static int Run(string what, Func<int> body)
     {

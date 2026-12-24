@@ -32,6 +32,7 @@ public static unsafe partial class XbfLoader
         var xbf = ReadXbf(relative);
         if (xbf == null) return unchecked((int)0x80070002);
         var top = Decompile(xbf).Root!;
+        RelativePictures(top, FolderOf(named));
         if (Ccw.Calls) File.WriteAllText(Path.Combine(Path.GetTempPath(), "xamlshim-" + Path.GetFileNameWithoutExtension(relative) + ".xaml"), top.ToString());
 
         /* a dictionary with code of its own (<ResourceDictionary x:Class="App.Templates">): its entries go into the application's object */
@@ -297,6 +298,7 @@ public static unsafe partial class XbfLoader
             XDocument? doc = null;
             try { doc = Decompile(bytes); }
             catch (Exception e) { Ccw.Log($"XBF {name}: {FirstLine(e)}"); }
+            if (doc?.Root != null) RelativePictures(doc.Root, FolderOf(name));
             if (doc != null) yield return (name, doc);
         }
     }
@@ -902,6 +904,20 @@ public static unsafe partial class XbfLoader
         foreach (var ns in unoNamespaces)
             if (NativeTypes.UnoType("Windows.UI.Xaml" + ns["Microsoft.UI.Xaml".Length..] + "." + name) is { } t) return t;
         return null;
+    }
+
+    /* A picture's address without a scheme is relative to the file it stands in (UriSource="../Assets/Map.png"), with a leading
+     * slash to the package, as on Windows. Uno refuses such a UriSource, with the whole dictionary around it. */
+    internal static void RelativePictures(XElement root, string folder)
+    {
+        foreach (var e in root.DescendantsAndSelf())
+            foreach (var a in e.Attributes())
+            {
+                if (a.Name.LocalName is not ("UriSource" or "ImageSource") && !(a.Name.LocalName == "Source" && e.Name.LocalName == "Image")) continue;
+                var value = a.Value.Trim().Replace('\\', '/');
+                if (value.Length == 0 || value[0] == '{' || value.Contains(':')) continue;
+                if (Uri.TryCreate(new Uri("ms-appx:///" + folder), value, out var absolute)) a.Value = absolute.AbsoluteUri;
+            }
     }
 
     /* ms-appx:/// is the application's package, but Uno resolves it in its own folder (the shim's assets and Uno's

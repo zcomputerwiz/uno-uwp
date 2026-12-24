@@ -21,6 +21,8 @@ public abstract class ShimObject
     /* the interfaces of an object that is not a runtime class of the generated table (delegates, view sources) */
     internal virtual (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => null;
     internal CcwState? CcwData;
+    /* the vector of a list class that has no interface but its list's (Boxing.ListOf) */
+    internal VectorShim? ListVector;
 }
 
 /* an activation factory: IActivationFactory plus the factory, statics and composable interfaces of one class */
@@ -129,6 +131,13 @@ internal sealed unsafe class CcwState
             Table = ClassTable.Interfaces(managed.RuntimeClassName) ?? [];
             if (managed.CustomInterfaces is { } custom)
                 Table = [.. custom, .. Table];   /* the hand-written one first, where a class has both */
+            /* a list class of the framework (InlineCollection, ColumnDefinitionCollection): its default interface is IVector<T>,
+             * and an application calls that on the pointer it gets without asking */
+            if (Table.Length == 0 && managed.UnoObject is System.Collections.IEnumerable list and not string)
+            {
+                if ((managed.ListVector = Boxing.ListOf(list)) is { } vector) Table = vector.ListInterfaces;
+                else Ccw.Log($"{managed.RuntimeClassName} has no list interface");
+            }
         }
     }
 
@@ -226,11 +235,23 @@ public static unsafe class Ccw
         return true;
     }
 
+    static long loggedSecond;
+
     public static void Log(string line)
     {
         /* never throws: it is called where an exception would leave an ABI method (Fail, the calls log), and the file
          * may be in use by another XamlShim process or the disk full */
-        try { lock (logLock) File.AppendAllText(logPath, $"{Environment.CurrentManagedThreadId}: {line}{Environment.NewLine}"); }
+        try
+        {
+            lock (logLock)
+            {
+                /* with the calls, a line for each new second: how long an application waited */
+                var second = Environment.TickCount64 / 1000;
+                var time = Calls && second != loggedSecond ? $"0: time {DateTime.Now:HH:mm:ss}{Environment.NewLine}" : "";
+                loggedSecond = second;
+                File.AppendAllText(logPath, $"{time}{Environment.CurrentManagedThreadId}: {line}{Environment.NewLine}");
+            }
+        }
         catch (Exception) { }
     }
     public static void Trace(string line) { if (Tracing) Log(line); }
