@@ -560,6 +560,7 @@ static unsafe class SelfTest
             HandlerRemovedWhileRaising();
             HandlersOfRoutedEvents();
             SemanticZooms();
+            OwnTriggerInTemplate();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1284,6 +1285,24 @@ static unsafe class SelfTest
         var got = $"{q:x8} {a:x8} {b:x8} {c:x8} {d:x8} active {active} in {isIn}, the list {Ccw.Unwrap(view) == Ccw.Unwrap(list)}, its owner {owner != IntPtr.Zero && Ccw.Unwrap(owner) == Ccw.Unwrap(p)}";
         Check(got == "00000000 00000000 00000000 00000000 00000000 active 1 in 1, the list True, its owner True", $"SemanticZoom: {got}");
         foreach (var x in new[] { p, z, view, owner, list }) if (x != IntPtr.Zero) Ccw.ComRelease(x);
+    }
+
+    /* a trigger that is not StateTrigger itself: its value follows the control the template is applied to, also when that changes later */
+    static void OwnTriggerInTemplate()
+    {
+        var x = System.Xml.Linq.XElement.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Setter Property='Template'><Setter.Value>" +
+            "<ControlTemplate TargetType='Button'><Grid><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='G'><VisualState x:Name='On'><VisualState.StateTriggers>" +
+            "<AdaptiveTrigger><AdaptiveTrigger.MinWindowWidth><Binding Path='FontSize'><Binding.RelativeSource><RelativeSource Mode='TemplatedParent'/></Binding.RelativeSource></Binding></AdaptiveTrigger.MinWindowWidth></AdaptiveTrigger>" +
+            "</VisualState.StateTriggers></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups></Grid></ControlTemplate></Setter.Value></Setter></Style>");
+        XbfLoader.RelativeSourceBindings(x);
+        TemplateKeyFrames.Rewrite(x, "using:XamlShim.Abi");
+        var button = new Mux.Controls.Button { FontSize = 21, Style = (Mux.Style)Mux.Markup.XamlReader.Load(x.ToString()) };
+        button.ApplyTemplate();
+        var root = (Mux.FrameworkElement)Mux.Media.VisualTreeHelper.GetChild(button, 0);
+        var trigger = (Mux.AdaptiveTrigger)Mux.VisualStateManager.GetVisualStateGroups(root)[0].States[0].StateTriggers[0];
+        var first = trigger.MinWindowWidth;
+        button.FontSize = 33;
+        Check(first == 21 && trigger.MinWindowWidth == 33, $"a trigger's binding to the templated parent: {first}, then {trigger.MinWindowWidth}");
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

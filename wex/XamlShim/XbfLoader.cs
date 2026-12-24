@@ -933,9 +933,9 @@ public static unsafe partial class XbfLoader
                 relative.Attributes().Any(a => a.Name.Namespace != XNamespace.None || a.Name.LocalName != "Mode") ||
                 relative.Attribute("Mode")?.Value is not ("TemplatedParent" or "Self"))
                 continue;
-            /* with a converter, the way of BindingAttributes, and the relative source with it; for a state trigger always, since it is no
-             * element and Uno's reader gives it no templated parent */
-            if ((binding.Attribute("Converter")?.Value ?? (parent.Name.LocalName == "StateTrigger" ? "" : null)) is { } converter)
+            /* with a converter, the way of BindingAttributes, and the relative source with it; for a state trigger always, the application's own
+             * included (IsNullOrEmptyStateTrigger), since it is no element and Uno's reader gives it no templated parent */
+            if ((binding.Attribute("Converter")?.Value ?? (parent.Name.LocalName == "StateTrigger" || parent.Parent?.Name.LocalName == "VisualState.StateTriggers" ? "" : null)) is { } converter)
             {
                 if (binding.Attributes().All(a => a.Name.Namespace == XNamespace.None && a.Name.LocalName is "Path" or "Mode" or "Converter" or "ConverterParameter") &&
                     binding.Attribute("Path")?.Value is { Length: > 0 } converted &&
