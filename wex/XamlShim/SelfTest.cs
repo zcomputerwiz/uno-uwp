@@ -190,6 +190,41 @@ static unsafe class SelfTest
         Check(d.ThemeDictionaries.Count == 2 && Red("Light") == 1 && Red("Default") == 2, $"theme dictionaries in files of their own: {d.ThemeDictionaries.Count}, {Red("Light")}, {Red("Default")}");
     }
 
+    /* a batch of animations completes on time although their element is in no window, as with the system's compositor; the value is
+     * the last one. The Microsoft Store changes from its skeleton page when such batches are done. */
+    static void BatchWithoutWindow()
+    {
+        var visual = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Border());
+        var compositor = visual.Compositor;
+        var batch = compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+        var completed = false;
+        object? arguments = null;
+        batch.Completed += (_, e) => { completed = true; arguments = e; };
+        var animation = compositor.CreateScalarKeyFrameAnimation();
+        animation.InsertKeyFrame(1, 0.25f);
+        animation.Duration = TimeSpan.FromMilliseconds(150);
+        IntPtr v = Boxing.BoxAs(visual, Iids.UI_Composition_ICompositionObject), a = Boxing.BoxAs(animation, Iids.UI_Composition_ICompositionAnimation);
+        var name = HString.Create("Opacity");
+        int hr = UI_Composition_ICompositionObject_Call.StartAnimation(v, name, a);
+        HString.Delete(name);
+        batch.End();
+        var early = completed;
+        var msg = stackalloc byte[64];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!completed && clock.ElapsedMilliseconds < 5000)
+        {
+            while (PeekMessageW(msg, IntPtr.Zero, 0, 0, 1) != 0) _ = DispatchMessageW(msg);
+            Thread.Sleep(5);
+        }
+        Check(hr == 0 && !early && completed && clock.ElapsedMilliseconds >= 100 && Math.Abs(visual.Opacity - 0.25f) < 0.001f,
+              $"a batch without a window: {hr:x8}, completed {completed}{(early ? " too early" : "")}, opacity {visual.Opacity}");
+        /* the application's handler asks for the arguments' own class, and refuses a CompositionObject */
+        Check(arguments != null && Shim.TryFor(arguments)?.RuntimeClassName == "Windows.UI.Composition.CompositionBatchCompletedEventArgs",
+              $"the batch's arguments: {(arguments == null ? "none" : Shim.TryFor(arguments)?.RuntimeClassName)}");
+        Ccw.ComRelease(a);
+        Ccw.ComRelease(v);
+    }
+
     /* a brush of a template is a template child by its name, as on Windows; a prepared connected animation is found once */
     static unsafe void TemplateBrushName()
     {
@@ -367,6 +402,7 @@ static unsafe class SelfTest
         MergedIntoControlsResources();
         NavigationTitleBar();
         TemplateBrushName();
+        BatchWithoutWindow();
             TextValues();
             WindowCompositor();
             OwnComposition();

@@ -104,7 +104,7 @@ public unsafe partial class UI_Composition_CompositionObject
         {
             if (target.Length == 0) return unchecked((int)0x80070057);
             /* a property Uno cannot animate: the others still run */
-            try { (UnoObject as Muc.CompositionObject)?.StartAnimation(target, animation); }
+            try { Start(target, animation); }
             catch (Exception e) { Ccw.Log($"StartAnimationGroup: {UnoObject?.GetType().Name}.{target}: {e.Message.Split('\n')[0]}"); }
         }
         return 0;
@@ -169,11 +169,19 @@ public unsafe partial class UI_Composition_CompositionEffectBrush
 public unsafe partial class UI_Composition_CompositionObject
 {
     /* an animation of a property Uno cannot animate (an effect's "Blur.BlurAmount") is left out, and the application goes on */
+    /* an animation of a visual without a window has no frames in Uno; it has to end all the same (WaitingAnimations) */
+    void Start(string property, Muc.CompositionAnimation animation)
+    {
+        if (UnoObject is not Muc.CompositionObject o) return;
+        o.StartAnimation(property, animation);
+        Microsoft.UI.Xaml.Media.WaitingAnimations.Add(animation, o);
+    }
+
     int IUI_Composition_ICompositionObject_Abi.StartAnimation(IntPtr propertyName, IntPtr animation)
     {
         var name = HString.Read(propertyName);
         if (Shim.UnoOf(animation) is not Muc.CompositionAnimation a) return unchecked((int)0x80070057);
-        try { (UnoObject as Muc.CompositionObject)?.StartAnimation(name, a); }
+        try { Start(name, a); }
         catch (Exception e) { Ccw.Log($"StartAnimation: {UnoObject?.GetType().Name}.{name}: {e.Message.Split('\n')[0]}"); }
         return 0;
     }

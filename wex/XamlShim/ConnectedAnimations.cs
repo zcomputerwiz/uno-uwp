@@ -108,8 +108,28 @@ public unsafe partial class UI_Xaml_Media_Animation_ConnectedAnimation
         return 0;
     }
 
+    /* how the element would move: kept for the application, nothing moves */
+    object? configuration;
+    int IUI_Xaml_Media_Animation_IConnectedAnimation3_Abi.get_Configuration(IntPtr* result)
+    {
+        *result = configuration == null ? IntPtr.Zero : Boxing.BoxAs(configuration, Iids.UI_Xaml_Media_Animation_IConnectedAnimationConfiguration);
+        return 0;
+    }
+    int IUI_Xaml_Media_Animation_IConnectedAnimation3_Abi.put_Configuration(IntPtr value)
+    {
+        configuration = value == IntPtr.Zero ? null : Boxing.Unbox(value);
+        return 0;
+    }
+
     byte scales = 1;
     int IUI_Xaml_Media_Animation_IConnectedAnimation2_Abi.get_IsScaleAnimationEnabled(byte* result) { *result = scales; return 0; }
     int IUI_Xaml_Media_Animation_IConnectedAnimation2_Abi.put_IsScaleAnimationEnabled(byte value) { scales = value; return 0; }
     int IUI_Xaml_Media_Animation_IConnectedAnimation2_Abi.SetAnimationComponent(int component, IntPtr animation) => 0;
+}
+
+public unsafe partial class UI_Xaml_Media_Animation_GravityConnectedAnimationConfiguration
+{
+    byte shadow = 1;
+    int IUI_Xaml_Media_Animation_IGravityConnectedAnimationConfiguration2_Abi.get_IsShadowEnabled(byte* result) { *result = shadow; return 0; }
+    int IUI_Xaml_Media_Animation_IGravityConnectedAnimationConfiguration2_Abi.put_IsShadowEnabled(byte value) { shadow = value; return 0; }
 }
