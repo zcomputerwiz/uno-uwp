@@ -1704,6 +1704,8 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 				var initializationMember = xamlObjectDefinition.Members.FirstOrDefault(m => m.Member.Name == "_Initialization");
 
 				if (contentProperty == null &&
+					// WineExplorer: a list class takes its items as content, as LoadObject adds them
+					!TypeResolver.IsCollectionOrListType(type) &&
 					xamlObjectDefinition.Type.Name is not ("ResourceDictionary" or "DataTemplate" or "ItemsPanelTemplate" or "ControlTemplate"))
 				{
 					if (xamlObjectDefinition.Members.Any(m => IsNestedChildNode(m)))
