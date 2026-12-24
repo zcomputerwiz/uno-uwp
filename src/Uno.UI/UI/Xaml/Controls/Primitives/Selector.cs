@@ -1073,7 +1073,7 @@ namespace Microsoft.UI.Xaml.Controls.Primitives
 		}
 
 		// Called to detect whether we can scroll to the View or not.
-		private bool CanScrollIntoView()
+		private protected bool CanScrollIntoView()
 		{
 			var isItemsHostInvalid = ItemsPanelRoot is null || IsItemsHostInvalid;
 			var isInLiveTree = !isItemsHostInvalid && IsInLiveTree;
