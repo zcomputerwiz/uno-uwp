@@ -340,15 +340,13 @@ public static unsafe partial class NativeControls
         var xamlType = XamlType(fullName);
         if (xamlType == IntPtr.Zero) { Ccw.Log($"native type {fullName}: not in the application's metadata"); return null; }
         string? baseName = null, content = null;
-        bool isCollection;
+        bool isCollection, hasContent;
         try
         {
             baseName = WindowsBase(xamlType);
             content = ContentMember(xamlType);
             isCollection = content == null && IsCollection(xamlType);
-            /* a control of the application with a Content of its own, over a class that has no content property: its metadata
-             * does not name it, but its pages have its content as plain children (the decompiler writes Content so) */
-            if (content == null && baseName is "Windows.UI.Xaml.Controls.Control" && HasMember(xamlType, "Content")) content = "Content";
+            hasContent = content == null && baseName != null && HasMember(xamlType, "Content");
         }
         finally { Ccw.ComRelease(xamlType); }
         /* not a XAML element (a converter, an object of the resources): a plain object forwarding to the application's */
@@ -356,6 +354,10 @@ public static unsafe partial class NativeControls
                     : baseName == "Microsoft.UI.Xaml.Controls.VirtualizingLayout" ? typeof(VirtualizingLayoutStandIn)
                     : baseName == "Microsoft.UI.Xaml.Controls.NonVirtualizingLayout" ? typeof(NonVirtualizingLayoutStandIn)
                     : NativeTypes.UnoType(baseName) ?? ShimFactory.UnoTypeOf(baseName);
+        /* a control of the application with a Content of its own, over a class that has no content property (Control, the transport
+         * controls of a player): its metadata does not name it, but its pages have its content as plain children (the decompiler
+         * writes Content so) */
+        if (hasContent && unoBase != null && !unoBase.IsDefined(typeof(Microsoft.UI.Xaml.Markup.ContentPropertyAttribute), inherit: true)) content = "Content";
         var baseCtor = unoBase?.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
         if (unoBase == null || unoBase.IsSealed || baseCtor == null || !(baseCtor.IsPublic || baseCtor.IsFamily || baseCtor.IsFamilyOrAssembly))
         {

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 WineExplorer contributors
+//
+// Windows.UI.Xaml.Controls.MediaPlayerElement over Uno's. The player and the source are the system's objects
+// (Windows.Media.Playback), which Uno's element cannot take: they are kept here and given back as they are. The element
+// shows its transport controls and no picture; the player says itself what it can play.
+namespace XamlShim.Abi;
+
+public unsafe partial class UI_Xaml_Controls_MediaPlayerElement
+{
+    static readonly Guid IID_IMediaPlayer = new("381a83cb-6fff-499b-8d64-2885dfc1249e");
+    static readonly Guid IID_IMediaPlayerSource2 = new("82449b9f-7322-4c0b-b03b-3e69a48260c5");
+    static readonly Guid IID_IMediaPlaybackSource = new("ef9dc2bc-9317-4696-b051-2bad643177b5");
+
+    object? player, source;     /* NativeObject, which holds the reference */
+
+    int IUI_Xaml_Controls_IMediaPlayerElement_Abi.get_MediaPlayer(IntPtr* result)
+    {
+        *result = Boxing.BoxAs(player, IID_IMediaPlayer);
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_IMediaPlayerElement_Abi.SetMediaPlayer(IntPtr mediaPlayer)
+    {
+        player = Boxing.Unbox(mediaPlayer);
+        return source == null ? 0 : Pass();
+    }
+
+    int IUI_Xaml_Controls_IMediaPlayerElement_Abi.get_Source(IntPtr* result)
+    {
+        *result = Boxing.BoxAs(source, IID_IMediaPlaybackSource);
+        return 0;
+    }
+
+    int IUI_Xaml_Controls_IMediaPlayerElement_Abi.put_Source(IntPtr value)
+    {
+        source = Boxing.Unbox(value);
+        return Pass();
+    }
+
+    /* IMediaPlayerSource2.put_Source of the player */
+    int Pass()
+    {
+        if (player == null) return 0;
+        var target = Boxing.BoxAs(player, IID_IMediaPlayerSource2);
+        if (target == IntPtr.Zero) return 0;
+        var given = Boxing.BoxAs(source, IID_IMediaPlaybackSource);
+        try { return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)(*(IntPtr**)target)[7])(target, given); }
+        finally
+        {
+            if (given != IntPtr.Zero) Ccw.ComRelease(given);
+            Ccw.ComRelease(target);
+        }
+    }
+}
