@@ -1992,3 +1992,7 @@ Windows.UI.Composition.DropShadow
 Windows.UI.Composition.CompositionAnimationGroup
 --class
 Windows.UI.Composition.ImplicitAnimationCollection
+--class
+Windows.UI.Xaml.Controls.SemanticZoom
+--class
+Windows.UI.Xaml.Controls.SemanticZoomLocation

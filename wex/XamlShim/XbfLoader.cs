@@ -290,10 +290,20 @@ public static unsafe partial class XbfLoader
     /* the root's property elements of one object (<UserControl.RenderTransform><ScaleTransform x:Name=.../>): the object
      * is read on its own and set on the root, inside the load's connection scope so that its connection ID is found
      * (Snipping Tool's crop handles rotate their CornerTransform when loaded). The objects of a list the root has already
-     * (<Grid.ColumnDefinitions>) are added to it. Resources are read separately; attached properties are left out. */
+     * (<Grid.ColumnDefinitions>) are added to it. Resources are read separately; of the attached properties only the application's
+     * lists are taken (<i:Interaction.Behaviors>, AttachedLists). */
     static void ApplyRootPropertyElements(XElement top, object? target)
     {
         if (target == null) return;
+        if (target is Mux.DependencyObject attachedTo && AttachedLists.OfRoot(top, NativeControls.IsCollectionMember) is { } lists)
+        {
+            try
+            {
+                using var binding = RootBinding.Begin(target);
+                AttachedLists.SetValue(attachedTo, (AttachedListSet)Mux.Markup.XamlReader.Load(Prepared(lists, top).ToString()));
+            }
+            catch (Exception e) { Ccw.Log($"attached lists of the root: {FirstLine(e)}{(e.InnerException is { } inner ? ": " + FirstLine(inner) : "")}"); }
+        }
         var prefix = top.Name.LocalName + ".";
         foreach (var p in top.Elements().Where(e => e.Name.LocalName.StartsWith(prefix, StringComparison.Ordinal)))
         {

@@ -559,6 +559,7 @@ static unsafe class SelfTest
             TextsOfUid();
             HandlerRemovedWhileRaising();
             HandlersOfRoutedEvents();
+            SemanticZooms();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1204,6 +1205,14 @@ static unsafe class SelfTest
         }
         catch (Exception e) { got = e.Message + " " + page; }
         Check(got == "1 1 App.Interactivity.Interaction.Behaviors=2 App.Interactivity.Implicit.Shows=1", $"attached lists of the application: {got}");
+
+        /* those of a page's root are read on their own; an element's inside it are not its own */
+        var top = System.Xml.Linq.XElement.Parse("<Page xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:i='using:App.Interactivity'>" +
+            "<Page.Resources/><i:Interaction.Behaviors><SolidColorBrush/></i:Interaction.Behaviors><Grid><i:Interaction.Behaviors><SolidColorBrush/><SolidColorBrush/></i:Interaction.Behaviors></Grid></Page>");
+        var set = AttachedLists.OfRoot(top, (type, member) => type.StartsWith("App.Interactivity.", StringComparison.Ordinal));
+        foreach (var ns in top.Attributes()) set?.SetAttributeValue(ns.Name, ns.Value);        /* as XbfLoader.Prepared does */
+        got = set == null ? "none" : string.Join(" ", ((AttachedListSet)Mux.Markup.XamlReader.Load(set.ToString())).Lists.OfType<AttachedList>().Select(l => $"{l.Owner}.{l.Member}={l.Items.Count}"));
+        Check(got == "App.Interactivity.Interaction.Behaviors=1" && top.Elements().Count() == 3, $"attached lists of a page's root: {got}");
     }
 
     /* a handler that another handler of the same event removes is not called any more: its delegate may be gone */
@@ -1251,6 +1260,30 @@ static unsafe class SelfTest
         Tap();
         Check(first == 0 && second == 0 && once == "a" && calls.Count == 1, $"AddHandler: {first:x8} {second:x8}, called {once}, then {string.Join(" ", calls)}");
         foreach (var p in new[] { routed, a, b }) Ccw.ComRelease(p);
+    }
+
+    /* SemanticZoom: its views are the lists themselves, the list knows its owner, the application sees the view that is active */
+    static unsafe void SemanticZooms()
+    {
+        var zoom = (Mux.Controls.SemanticZoom)Mux.Markup.XamlReader.Load("<SemanticZoom xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<SemanticZoom.ZoomedInView><ListView x:Name='In'/></SemanticZoom.ZoomedInView><SemanticZoom.ZoomedOutView><GridView x:Name='Out'/></SemanticZoom.ZoomedOutView></SemanticZoom>");
+        var p = Ccw.Get(Shim.For(zoom));
+        IntPtr z = IntPtr.Zero, view = IntPtr.Zero, owner = IntPtr.Zero, list = Ccw.Get(Shim.For(zoom.ZoomedInView));
+        byte active = 0, isIn = 0;
+        int q = Ccw.QueryInterface(p, Iids.UI_Xaml_Controls_ISemanticZoom, out z), a = -1, b = -1, c = -1, d = -1;
+        if (q >= 0)
+        {
+            a = UI_Xaml_Controls_ISemanticZoom_Call.get_IsZoomedInViewActive(z, &active);
+            b = UI_Xaml_Controls_ISemanticZoom_Call.get_ZoomedInView(z, &view);
+            if (view != IntPtr.Zero)
+            {
+                c = UI_Xaml_Controls_ISemanticZoomInformation_Call.get_IsZoomedInView(view, &isIn);
+                d = UI_Xaml_Controls_ISemanticZoomInformation_Call.get_SemanticZoomOwner(view, &owner);
+            }
+        }
+        var got = $"{q:x8} {a:x8} {b:x8} {c:x8} {d:x8} active {active} in {isIn}, the list {Ccw.Unwrap(view) == Ccw.Unwrap(list)}, its owner {owner != IntPtr.Zero && Ccw.Unwrap(owner) == Ccw.Unwrap(p)}";
+        Check(got == "00000000 00000000 00000000 00000000 00000000 active 1 in 1, the list True, its owner True", $"SemanticZoom: {got}");
+        foreach (var x in new[] { p, z, view, owner, list }) if (x != IntPtr.Zero) Ccw.ComRelease(x);
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

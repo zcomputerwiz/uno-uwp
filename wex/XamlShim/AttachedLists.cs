@@ -50,18 +50,31 @@ public static class AttachedLists
     {
         foreach (var property in root.Descendants().Where(e => e.Name.LocalName.Contains('.')).ToList())
         {
-            var dot = property.Name.LocalName.IndexOf('.');
-            var owner = property.Name.LocalName[..dot];
-            var member = property.Name.LocalName[(dot + 1)..];
-            if (property.Parent is not { } element || element.Name.LocalName == owner || member.Contains('.') || !property.HasElements) continue;
-            if (NativeControls.ApplicationType(property.Name.Namespace, owner) is not { } type || !isList(type, member)) continue;
-
+            if (property.Parent is not { } element || Of(property, isList) is not { } list) continue;
             var name = shimNamespace + "AttachedLists.Value";
             var set = element.Element(name)?.Element(shimNamespace + nameof(AttachedListSet));
             if (set == null) element.AddFirst(new XElement(name, set = new XElement(shimNamespace + nameof(AttachedListSet))));
-            var items = property.Elements().ToList();
             property.Remove();
-            set.Add(new XElement(shimNamespace + nameof(AttachedList), new XAttribute(nameof(AttachedList.Owner), type), new XAttribute(nameof(AttachedList.Member), member), items));
+            set.Add(list);
         }
+    }
+
+    /* the AttachedList of a property element <Owner.Member> that is attached to its parent; null if it is none */
+    static XElement? Of(XElement property, Func<string, string, bool> isList)
+    {
+        var name = property.Name.LocalName;
+        var dot = name.IndexOf('.');
+        if (dot < 0 || !property.HasElements) return null;
+        var (owner, member) = (name[..dot], name[(dot + 1)..]);
+        if (property.Parent?.Name.LocalName == owner || member.Contains('.')) return null;
+        if (NativeControls.ApplicationType(property.Name.Namespace, owner) is not { } type || !isList(type, member)) return null;
+        return new XElement(shimNamespace + nameof(AttachedList), new XAttribute(nameof(AttachedList.Owner), type), new XAttribute(nameof(AttachedList.Member), member), property.Elements());
+    }
+
+    /* those of a page's root, which exists already and is not read with its content; null if it has none */
+    internal static XElement? OfRoot(XElement root, Func<string, string, bool> isList)
+    {
+        var lists = root.Elements().Select(e => Of(e, isList)).OfType<XElement>().ToList();
+        return lists.Count == 0 ? null : new XElement(shimNamespace + nameof(AttachedListSet), new XAttribute(XNamespace.Xmlns + "wexlists", shimNamespace.NamespaceName), lists);
     }
 }

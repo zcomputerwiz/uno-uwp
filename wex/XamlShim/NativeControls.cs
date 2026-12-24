@@ -800,7 +800,7 @@ public static unsafe partial class NativeControls
 
     /* does a member of an application type hold a collection? The metadata of the application answers for its own types; of the
      * framework's it has the name only. */
-    static bool IsCollectionMember(string type, string member)
+    internal static bool IsCollectionMember(string type, string member)
     {
         IntPtr m = XamlMember(type, member), memberType = IntPtr.Zero, h;
         if (m == IntPtr.Zero) return false;
