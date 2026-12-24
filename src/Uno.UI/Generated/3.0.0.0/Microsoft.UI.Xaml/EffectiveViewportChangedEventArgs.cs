@@ -7,7 +7,7 @@ namespace Microsoft.UI.Xaml;
 #endif
 public partial class EffectiveViewportChangedEventArgs
 {
-#if __SKIA__
+#if false
 	[global::Uno.NotImplemented("__SKIA__")]
 	public double BringIntoViewDistanceX
 	{
@@ -17,7 +17,7 @@ public partial class EffectiveViewportChangedEventArgs
 		}
 	}
 #endif
-#if __SKIA__
+#if false
 	[global::Uno.NotImplemented("__SKIA__")]
 	public double BringIntoViewDistanceY
 	{
@@ -28,7 +28,7 @@ public partial class EffectiveViewportChangedEventArgs
 	}
 #endif
 	// Skipping already declared property EffectiveViewport
-#if __SKIA__
+#if false
 	[global::Uno.NotImplemented("__SKIA__")]
 	public global::Windows.Foundation.Rect MaxViewport
 	{

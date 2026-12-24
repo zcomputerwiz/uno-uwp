@@ -274,3 +274,6 @@ every other Uno assembly is the unchanged 7.0.65 package.
     an attached `ZoomMode`. It was an empty stub.
 28. A `Duration` that has a time span is converted for a property of type `TimeSpan` (`src/Uno.UI/DataBinding/BindingPropertyHelper.cs`): the
     toolkit's animations take a `<Duration>` resource so.
+29. `EffectiveViewportChangedEventArgs` has `BringIntoViewDistanceX`, `BringIntoViewDistanceY` and `MaxViewport`
+    (`src/Uno.UI/UI/Xaml/EffectiveViewportChangedEventArgs.cs`), computed when they are read, after microsoft-ui-xaml's
+    `UIElementLayout.cpp`. They threw, which ended the handler of a picture that loads when it comes near.

@@ -342,7 +342,7 @@ namespace Microsoft.UI.Xaml
 			{
 				// Note: The event only notify about the parentViewport (expressed in local coordinate space!),
 				//		 the "local effective viewport" is used only by our children.
-				this.GetContext().EventManager.EnqueueForEffectiveViewportChanged(this, new EffectiveViewportChangedEventArgs(parentViewport.Effective));
+				this.GetContext().EventManager.EnqueueForEffectiveViewportChanged(this, new EffectiveViewportChangedEventArgs(parentViewport.Effective, this));
 			}
 
 			// the ScrollOffsets check is only relevant on skia. It will only be true when viewportUpdated is also true on other platforms.
