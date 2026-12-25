@@ -51,7 +51,12 @@ public unsafe partial class UI_Xaml_Controls_MediaPlayerElement
     /* IMediaPlayerSource2.put_Source of the player */
     int Pass()
     {
-        if (player == null) return 0;
+        if (player == null)
+        {
+            /* Windows makes a player of its own here; not done yet (BXAML-125) */
+            if (source != null) Ccw.Log("MediaPlayerElement.Source without SetMediaPlayer: kept, nothing plays");
+            return 0;
+        }
         var target = Boxing.BoxAs(player, IID_IMediaPlayerSource2);
         if (target == IntPtr.Zero) return 0;
         var given = Boxing.BoxAs(source, IID_IMediaPlaybackSource);
@@ -77,6 +82,7 @@ public unsafe partial class UI_Xaml_Controls_MediaPlayerPresenter
     int IUI_Xaml_Controls_IMediaPlayerPresenter_Abi.put_MediaPlayer(IntPtr value)
     {
         player = Boxing.Unbox(value);
+        if (player != null) Ccw.Log("MediaPlayerPresenter.MediaPlayer: kept, no picture");   /* BXAML-125 */
         return 0;
     }
 }

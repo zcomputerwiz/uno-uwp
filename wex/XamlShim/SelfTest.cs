@@ -388,6 +388,101 @@ static unsafe class SelfTest
         Ccw.ComRelease(v);
     }
 
+    /* one animation on several elements, some of them in no window when it starts, and one that is paused meanwhile: when an element comes into
+     * the window, nothing is thrown (Uno's compositor takes an animation only once), the other waiting animations are looked at, too, and all end */
+    static void SharedWaitingAnimations()
+    {
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var targetOf = typeof(Microsoft.UI.Composition.Visual).GetProperty("CompositionTarget", hidden)!;
+        /* the self-test has no window: an object that takes every call stands in for the frames of one */
+        var window = System.Reflection.DispatchProxy.Create(targetOf.PropertyType, typeof(NoFrames));
+        var run = typeof(Mux.Media.WaitingAnimations).GetMethod("Run", hidden, new[] { targetOf.PropertyType })!;
+        var count = typeof(Microsoft.UI.Composition.CompositionAnimation).GetProperty("StartedObjectCount", hidden)!;
+        var frame = typeof(Microsoft.UI.Composition.CompositionAnimation).GetMethod("RaiseAnimationFrame", hidden)!;
+        static Microsoft.UI.Composition.Visual Of(Mux.UIElement e) => Mux.Hosting.ElementCompositionPreview.GetElementVisual(e);
+        var compositor = Of(new Mux.Controls.Border()).Compositor;
+        void Enter(params Mux.UIElement[] elements) { foreach (var e in elements) targetOf.SetValue(Of(e), window); }
+        Microsoft.UI.Composition.ScalarKeyFrameAnimation New()
+        {
+            var made = compositor.CreateScalarKeyFrameAnimation();
+            made.InsertKeyFrame(1, 0.25f);
+            made.Duration = TimeSpan.FromMilliseconds(120);
+            return made;
+        }
+        void Start(Mux.UIElement e, Microsoft.UI.Composition.CompositionAnimation a)
+        {
+            Of(e).StartAnimation("Opacity", a);
+            Mux.Media.WaitingAnimations.Add(a, Of(e));
+        }
+        /* what a frame of the window does, twice; the text of what it throws */
+        string Frame()
+        {
+            try { for (int i = 0; i < 2; i++) run.Invoke(null, [window]); return "ok"; }
+            catch (System.Reflection.TargetInvocationException e) { return e.InnerException!.GetType().Name; }
+        }
+        /* frames for up to a second, as a window has them (its time begins with the first one): it ends on every element, and not at once */
+        bool Ends(Microsoft.UI.Composition.CompositionAnimation a, params Mux.UIElement[] on)
+        {
+            for (int i = 0; i < 100 && (int)count.GetValue(a)! > 0; i++) { frame.Invoke(a, null); Thread.Sleep(10); }
+            return (int)count.GetValue(a)! == 0 && on.All(e => Math.Abs(Of(e).Opacity - 0.25f) < 0.001f);
+        }
+        void Case(string what, Func<(string, bool)> test)
+        {
+            try { var (thrown, ended) = test(); Check(thrown == "ok" && ended, $"{what}: {thrown}, {(ended ? "ended" : "NOT ended")}"); }
+            catch (Exception e) { Check(false, $"{what}: {e.GetType().Name} {e.Message.Split('\n')[0]}"); }
+        }
+        Case("an animation waits on one element, then starts on one in the window", () =>
+        {
+            Mux.Controls.Border first = new(), second = new(), other = new();
+            var a = New(); var b = New();
+            Enter(second);
+            Start(first, a); Start(second, a); Start(other, b);
+            Enter(first, other);
+            var thrown = Frame();
+            return (thrown, Ends(a, first, second) & Ends(b, other));
+        });
+        Case("an animation runs on an element in the window, then waits on another", () =>
+        {
+            Mux.Controls.Border first = new(), second = new(), other = new();
+            var a = New(); var b = New();
+            Enter(second);
+            Start(second, a); Start(first, a); Start(other, b);
+            Enter(first, other);
+            var thrown = Frame();
+            return (thrown, Ends(a, first, second) & Ends(b, other));
+        });
+        Case("an animation waits on two elements, and the first one comes into the window", () =>
+        {
+            Mux.Controls.Border first = new(), second = new();
+            var a = New();
+            Start(first, a); Start(second, a);
+            Enter(first);
+            var thrown = Frame();
+            var running = typeof(Microsoft.UI.Composition.Compositor).GetField("_runningAnimations", hidden)!.GetValue(compositor) as System.Collections.IDictionary;
+            var frames = running!.Contains(a);
+            return (thrown == "ok" && !frames ? "no frames" : thrown, Ends(a, first, second));
+        });
+        Case("an animation that is paused while it waits, and goes on in the window", () =>
+        {
+            Mux.Controls.Border first = new();
+            var a = New();
+            Start(first, a);
+            var controller = Of(first).TryGetAnimationController("Opacity")!;
+            controller.Pause();
+            Enter(first);
+            var thrown = Frame();
+            controller.Resume();
+            if (thrown == "ok") thrown = Frame();
+            return (thrown, Ends(a, first));
+        });
+    }
+
+    public class NoFrames : System.Reflection.DispatchProxy
+    {
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args) =>
+            method?.ReturnType is { IsValueType: true } type && type != typeof(void) ? Activator.CreateInstance(type) : null;
+    }
+
     /* a brush of a template is a template child by its name, as on Windows; a prepared connected animation is found once */
     static unsafe void TemplateBrushName()
     {
@@ -601,6 +696,7 @@ static unsafe class SelfTest
         NavigationTitleBar();
         TemplateBrushName();
         BatchWithoutWindow();
+        SharedWaitingAnimations();
             TextValues();
             DefaultInterfaces();
             ApplicationTypes();
