@@ -4,9 +4,11 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
+using Uno.Foundation.Logging;
 using Uno.UI.Composition;
 
 namespace Microsoft.UI.Xaml.Media;
@@ -18,9 +20,9 @@ namespace Microsoft.UI.Xaml.Media;
 /// </summary>
 internal static class WaitingAnimations
 {
-	private sealed class Entry(CompositionObject host)
+	private sealed class Entry
 	{
-		public readonly CompositionObject Host = host;
+		public readonly List<CompositionObject> Hosts = new(); // one animation can be started on several
 		public DispatcherQueueTimer? Timer; // nothing else keeps it
 	}
 
@@ -39,7 +41,16 @@ internal static class WaitingAnimations
 			return;
 		}
 
-		_waiting.AddOrUpdate(animation, new Entry(host));
+		if (!_waiting.TryGetValue(animation, out var entry))
+		{
+			_waiting.Add(animation, entry = new Entry());
+		}
+
+		if (!entry.Hosts.Contains(host))
+		{
+			entry.Hosts.Add(host);
+		}
+
 		_mayHaveWaiting = true;
 		Evaluate(animation); // its time starts with the first evaluation
 	}
@@ -71,6 +82,8 @@ internal static class WaitingAnimations
 			return;
 		}
 
+		entry.Timer?.Stop();
+
 		// An endless or paused one has no end to wait for.
 		if (animation is KeyFrameAnimation { IsPaused: false } keyFrameAnimation && keyFrameAnimation.Remaining is var remaining &&
 			remaining < TimeSpan.FromDays(1) && DispatcherQueue.GetForCurrentThread() is { } queue)
@@ -94,18 +107,41 @@ internal static class WaitingAnimations
 		_mayHaveWaiting = false;
 		foreach (var (animation, entry) in _waiting)
 		{
-			if (animation.StartedObjectCount > 0 && TargetOf(entry.Host) != target)
+			try
 			{
-				_mayHaveWaiting = true;
-				continue;
+				Run(animation, entry, target);
 			}
+			catch (Exception e)
+			{
+				// One that fails must not take the frame and the others with it.
+				_waiting.Remove(animation);
+				if (typeof(WaitingAnimations).Log().IsEnabled(LogLevel.Error))
+				{
+					typeof(WaitingAnimations).Log().Error("An animation that waited for its window does not run.", e);
+				}
+			}
+		}
+	}
 
-			entry.Timer?.Stop();
-			_waiting.Remove(animation);
-			if (animation.StartedObjectCount > 0)
-			{
-				entry.Host.Compositor.RegisterAnimation(animation, entry.Host);
-			}
+	private static void Run(CompositionAnimation animation, Entry entry, ICompositionTarget target)
+	{
+		var host = entry.Hosts.Find(waiting => TargetOf(waiting) == target);
+		if (animation.StartedObjectCount > 0 && host is null)
+		{
+			_mayHaveWaiting = true;
+			return;
+		}
+
+		entry.Timer?.Stop();
+		_waiting.Remove(animation);
+
+		// AnimationController.Resume registers a paused one.
+		if (animation.StartedObjectCount > 0 && host is not null && animation is not KeyFrameAnimation { IsPaused: true })
+		{
+			// The compositor takes an animation once, and throws for the second time: this one may run already, started on another
+			// visual that is in a window. Its frames evaluate it for all its visuals. For one it does not know, unregistering does nothing.
+			host.Compositor.UnregisterAnimation(animation, host);
+			host.Compositor.RegisterAnimation(animation, host);
 		}
 	}
 }

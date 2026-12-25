@@ -255,6 +255,7 @@ every other Uno assembly is the unchanged 7.0.65 package.
     `CompositionScopedBatch.Completed` comes, and it runs once the visual is in a window
     (`src/Uno.UI/UI/Xaml/Media/WaitingAnimations.cs`, `CompositionTarget.Rendering.cs`). Uno's compositor
     (`Uno.UI.Composition`, not changed) counts it in the batch and never runs it.
+    One animation started on several visuals is kept once with all of them, and does not run twice.
 22. A list element with its items inside a template (`<PathFigureCollection><PathFigure/></PathFigureCollection>`) passes
     the check of a template read at run time (`src/Uno.UI/UI/Xaml/Markup/Reader/XamlObjectBuilder.cs`). The reader
     itself accepted it, but the check failed the whole template.
