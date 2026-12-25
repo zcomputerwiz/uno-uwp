@@ -24,7 +24,6 @@ static unsafe class DeferredLoad
         public int? OwnId;
         public Mux.FrameworkElement? Element;
         public Mux.DependencyObject? Parent;
-        public int Index;
         public object? Root;
         public IntPtr Component, Bindings;
         public readonly Dictionary<int, object> Objects = new();
@@ -72,8 +71,7 @@ static unsafe class DeferredLoad
             switch (parent)
             {
             case UnoControls.Panel panel:
-                entry.Index = panel.Children.IndexOf(element);
-                panel.Children.RemoveAt(entry.Index);
+                TakeOut(panel, element);
                 break;
             case UnoControls.Border border:
                 border.Child = null;
@@ -127,13 +125,32 @@ static unsafe class DeferredLoad
         var element = entry.Element!;
         switch (entry.Parent)
         {
-        case UnoControls.Panel panel: panel.Children.Insert(Math.Min(entry.Index, panel.Children.Count), element); break;
+        case UnoControls.Panel panel: PutBack(panel, element); break;
         case UnoControls.Border border: border.Child = element; break;
         case UnoControls.ContentControl control: control.Content = element; break;
         case UnoControls.UserControl user: user.Content = element; break;
         }
         Connect(entry);
         return element;
+    }
+
+    /* the children that a panel's page gave it, in their order: which one lies over the other, whatever is loaded first */
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UnoControls.Panel, List<Mux.UIElement>> order = new();
+
+    internal static void TakeOut(UnoControls.Panel panel, Mux.UIElement element)
+    {
+        if (!order.TryGetValue(panel, out _)) order.Add(panel, panel.Children.ToList());
+        panel.Children.Remove(element);
+    }
+
+    /* after the nearest one before it that is there */
+    internal static void PutBack(UnoControls.Panel panel, Mux.UIElement element)
+    {
+        int at = 0;
+        if (order.TryGetValue(panel, out var children))
+            for (int i = children.IndexOf(element) - 1; i >= 0; i--)
+                if (panel.Children.IndexOf(children[i]) is >= 0 and var before) { at = before + 1; break; }
+        panel.Children.Insert(at, element);
     }
 
     static bool IsInside(Mux.DependencyObject? o, object owner)

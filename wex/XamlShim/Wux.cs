@@ -579,6 +579,20 @@ public unsafe partial class UI_Xaml_Window
             Mux.Media.SolidColorBrush b => $"#{b.Color.A:X2}{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" + (b.Opacity < 1 ? $"@{b.Opacity:0.##}" : ""),
             _ => v.GetType().Name is var n && v.ToString() is { } t && t != v.GetType().FullName ? (t.Length > 20 ? t[..20] : t) : v.GetType().Name,
         };
+        /* what decides whether a click hits it: no background at all, the place in the stack, switched off */
+        static string HitFacts(Mux.FrameworkElement fe)
+        {
+            var z = Microsoft.UI.Xaml.Controls.Canvas.GetZIndex(fe);
+            object? background = fe switch
+            {
+                Microsoft.UI.Xaml.Controls.Control c => c.Background,
+                Microsoft.UI.Xaml.Controls.Panel p => p.Background,
+                Microsoft.UI.Xaml.Controls.Border b => b.Background,
+                Microsoft.UI.Xaml.Controls.ContentPresenter cp => cp.Background,
+                _ => fe,
+            };
+            return (background == null ? " bg none" : background is Mux.Media.Brush ? $" bg {Short(background)}" : "") + (z != 0 ? $" z {z}" : "") + (fe.IsHitTestVisible ? "" : " no hit test");
+        }
         /* the tree once the application's first view is up (its content is navigated to after OnLaunched) */
         var timer = new Mux.DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         var lateDone = false;
@@ -592,6 +606,7 @@ public unsafe partial class UI_Xaml_Window
                             $" {fe.ActualWidth:0}x{fe.ActualHeight:0}" +
                             (fe.ActualHeight - Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetAvailableSize(fe).Height > 2 ? $" STALE avail {Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetAvailableSize(fe)} desired {fe.DesiredSize}" : "") + (fe.Visibility != Mux.Visibility.Visible ? " collapsed" : "") +
                             (fe.Opacity < 1 ? $" opacity {fe.Opacity:0.##}" : "") + (fe.IsLoaded ? "" : " not loaded") +
+                            HitFacts(fe) +
                             (fe is Microsoft.UI.Xaml.Controls.Expander ex ? $" header {ex.Header?.GetType().FullName ?? "null"} template {(ex.Template != null ? "set" : "none")}" : "") +
                             (fe is Microsoft.UI.Xaml.Controls.Control ctl && !ctl.IsEnabled ? " disabled" : "") +
                             (fe is Microsoft.UI.Xaml.Controls.TextBlock tb ? $" text '{tb.Text}' size {tb.FontSize} font {tb.FontFamily?.Source} fg {Short(tb.Foreground)} weight {tb.FontWeight.Weight} stretch {tb.FontStretch} bounds {tb.TextLineBounds} lh {tb.LineHeight} lss {tb.LineStackingStrategy} maxl {tb.MaxLines} desired {tb.DesiredSize.Width:0.#}x{tb.DesiredSize.Height:0.#} opacity {tb.Opacity} metrics {FontMetrics(tb)} free {FreeMeasure(tb)} slot {Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(tb)} avail {Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetAvailableSize(tb)} margin {tb.Margin} pad {tb.Padding} va {tb.VerticalAlignment} h {tb.Height} maxh {tb.MaxHeight} wrap {tb.TextWrapping} trim {tb.TextTrimming}" +

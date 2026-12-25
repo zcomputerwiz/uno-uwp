@@ -569,6 +569,7 @@ static unsafe class SelfTest
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
+            OrderOfHeldBack();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1160,6 +1161,25 @@ static unsafe class SelfTest
                   $"a visual state names an element that is held back: asked {string.Join(" ", asked)}, {a?.Opacity}, {b?.Visibility}");
         }
         finally { Mux.HeldBackElements.Find = before; }
+    }
+
+    /* two elements next to each other that are held back (Media Player's home page: the list, and the notice over it): each comes
+     * back to its own place, whichever is asked for first, also when the application has put something in meanwhile */
+    static void OrderOfHeldBack()
+    {
+        foreach (var first in new[] { "b", "c" })
+        {
+            var grid = new Mux.Controls.Grid();
+            var all = "abcd".Select(n => new Mux.Controls.Border { Name = n.ToString() }).ToArray();
+            foreach (var e in all) grid.Children.Add(e);
+            DeferredLoad.TakeOut(grid, all[1]);
+            DeferredLoad.TakeOut(grid, all[2]);
+            grid.Children.Insert(0, new Mux.Controls.Border { Name = "x" });
+            DeferredLoad.PutBack(grid, all[first == "b" ? 1 : 2]);
+            DeferredLoad.PutBack(grid, all[first == "b" ? 2 : 1]);
+            var names = string.Concat(grid.Children.Cast<Mux.FrameworkElement>().Select(e => e.Name));
+            Check(names == "xabcd", $"held back neighbours, {first} first: {names}");
+        }
     }
 
     /* a page's setter of an element that is taken out after the build: the state brings it back in, and sets that one */
