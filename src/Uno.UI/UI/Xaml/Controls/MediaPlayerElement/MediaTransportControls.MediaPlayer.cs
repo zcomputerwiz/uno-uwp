@@ -1,6 +1,7 @@
 ﻿#nullable enable
 
 using System;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Timers;
 using Uno.Disposables;
@@ -179,7 +180,7 @@ namespace Microsoft.UI.Xaml.Controls
 				if (_mediaPlayer is not null
 					and { PlaybackSession.PlaybackState: not MediaPlaybackState.Playing and not MediaPlaybackState.Paused })
 				{
-					m_tpTimeRemainingElement.Maybe<TextBlock>(p => p.Text = FormatTime(duration));
+					SetTime(m_tpTimeRemainingElement, duration);
 				}
 			});
 		}
@@ -189,7 +190,7 @@ namespace Microsoft.UI.Xaml.Controls
 			_ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
 			{
 				var elapsed = args as TimeSpan? ?? TimeSpan.Zero;
-				m_tpTimeElapsedElement.Maybe<TextBlock>(p => p.Text = FormatTime(elapsed));
+				SetTime(m_tpTimeElapsedElement, elapsed);
 				if (
 					m_tpMediaPositionSlider is not null)
 				{
@@ -199,8 +200,9 @@ namespace Microsoft.UI.Xaml.Controls
 				}
 				if (_mediaPlayer is not null)
 				{
-					var remaining = _mediaPlayer.PlaybackSession.NaturalDuration - elapsed;
-					m_tpTimeRemainingElement.Maybe<TextBlock>(p => p.Text = FormatTime(remaining));
+					// Whole seconds of both first (as WinUI), so that both times change at once.
+					var remaining = Math.Floor(_mediaPlayer.PlaybackSession.NaturalDuration.TotalSeconds) - Math.Floor(elapsed.TotalSeconds);
+					SetTime(m_tpTimeRemainingElement, TimeSpan.FromSeconds(remaining));
 					_ = UpdateTimePosition(elapsed);
 				}
 			});
@@ -309,10 +311,7 @@ namespace Microsoft.UI.Xaml.Controls
 
 		private void ResetProgressSlider()
 		{
-			if (m_tpTimeElapsedElement is TextBlock timeElapsedElement)
-			{
-				timeElapsedElement.Text = FormatTime(TimeSpan.Zero);
-			}
+			SetTime(m_tpTimeElapsedElement, TimeSpan.Zero);
 			if (m_tpMediaPositionSlider is not null)
 			{
 				m_positionUpdateUIOnly = true;
@@ -321,17 +320,34 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 			if (_mediaPlayer is not null)
 			{
-				if (m_tpTimeRemainingElement is TextBlock timeRemainingElement)
-				{
-					timeRemainingElement.Text = FormatTime(_mediaPlayer.PlaybackSession.NaturalDuration);
-				}
+				SetTime(m_tpTimeRemainingElement, _mediaPlayer.PlaybackSession.NaturalDuration);
 				_mediaPlayer.PlaybackSession.Position = TimeSpan.Zero;
 				_mediaPlayer.PlaybackSession.PositionFromPlayer = TimeSpan.Zero;
 			}
 		}
 
-		private string FormatTime(TimeSpan time)
-			=> $"{time.TotalHours:0}:{time.Minutes:00}:{time.Seconds:00}";
+		// MediaTransportControls::UpdatePositionUI: the part of the template may be a TextBlock or a ContentControl (a button).
+		private static void SetTime(FrameworkElement? element, TimeSpan time)
+		{
+			switch (element)
+			{
+				case ContentControl contentControl:
+					contentControl.Content = FormatTime(time);
+					break;
+				case TextBlock textBlock:
+					textBlock.Text = FormatTime(time);
+					break;
+			}
+		}
+
+		// MediaTransportControls::ConvertSecondsToHString: 24 hours in the user's format without AM and PM, modulo one day, never negative.
+		private static string FormatTime(TimeSpan time)
+		{
+			var seconds = time > TimeSpan.Zero ? (long)(time.Ticks / TimeSpan.TicksPerSecond) % 86400 : 0;
+			var format = CultureInfo.CurrentCulture.DateTimeFormat;
+			var hours = (seconds / 3600).ToString(format.LongTimePattern.Contains("HH") || format.LongTimePattern.Contains("hh") ? "00" : "0", CultureInfo.InvariantCulture);
+			return $"{hours}{format.TimeSeparator}{seconds / 60 % 60:00}{format.TimeSeparator}{seconds % 60:00}";
+		}
 
 		private void PlayPause(object sender, RoutedEventArgs e)
 		{
