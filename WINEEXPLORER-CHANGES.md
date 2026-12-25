@@ -283,3 +283,7 @@ every other Uno assembly is the unchanged 7.0.65 package.
 32. `MediaTransportControls` go to the state `Error` and set `ErrorTextBlock` when a medium cannot be opened
     (`MediaTransportControls.cs`, `MediaTransportControls.MediaPlayer.cs`, the English texts in `WinUIResources/en-us`), after
     microsoft-ui-xaml's `MediaTransportControlsMPE_Partial.cpp`. They stayed in `Loading`.
+33. Setters and animations of visual states find the items of menus and submenus in a template (`Markup/Reader/TemplateNames.cs`,
+    `Setter.cs`, `Media/Animation/Timeline.cs`), and objects without a `Name` property: a template is one name scope. `FindName`
+    does not look into submenus, so such a setter did nothing.
+34. The focus frame is hidden until an element has the focus by the keyboard (`Controls/FocusVisual/SystemFocusVisual.cs`).

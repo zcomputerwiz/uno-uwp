@@ -20,6 +20,10 @@ internal partial class SystemFocusVisual : Control
 	public SystemFocusVisual()
 	{
 		DefaultStyleKey = typeof(SystemFocusVisual);
+
+		// WineExplorer: nothing has the focus yet, and setting FocusedElement to null again changes nothing: without this, an
+		// empty frame stays at the top left until an element gets the focus by the keyboard
+		Visibility = Visibility.Collapsed;
 #if !__SKIA__
 		Loaded += OnLoaded;
 		Unloaded += OnUnloaded;

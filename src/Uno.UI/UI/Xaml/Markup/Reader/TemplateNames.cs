@@ -24,6 +24,27 @@ internal static class TemplateNames
 		: _names.TryGetValue(root, out var names) && names.TryGetValue(name, out var found) ? found
 		: FindState(root as FrameworkElement, name);
 
+	/// <summary>
+	/// The object of a name for a setter or an animation of a visual state: the owner is the control of the template, or the root of the
+	/// template's content.
+	/// </summary>
+	internal static DependencyObject? FindTarget(object? owner, string? name)
+	{
+		if (owner is null || string.IsNullOrEmpty(name))
+		{
+			return null;
+		}
+
+		if (_names.TryGetValue(owner, out var names) && names.TryGetValue(name, out var found))
+		{
+			return found;
+		}
+
+		return (owner as Controls.Control)?.GetTemplateRoot() is { } root && _names.TryGetValue(root, out names) && names.TryGetValue(name, out found)
+			? found
+			: null;
+	}
+
 	private static DependencyObject? FindState(FrameworkElement? root, string name)
 	{
 		if (root is null)
