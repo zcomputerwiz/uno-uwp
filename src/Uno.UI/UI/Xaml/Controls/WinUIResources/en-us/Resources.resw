@@ -540,6 +540,33 @@
   <data name="UIA_MEDIA_ERROR" xml:space="preserve">
     <value>Error</value>
   </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_ABORTED_VIDEO" xml:space="preserve">
+    <value>Error: Video playback was aborted</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_NETWORK_VIDEO" xml:space="preserve">
+    <value>Network Error: Unable to retrieve video</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_DECODE_VIDEO" xml:space="preserve">
+    <value>Error: Video could not be decoded</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_SRC_NOT_SUPPORTED_VIDEO" xml:space="preserve">
+    <value>Error: Unsupported video type or invalid file path</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_DEFAULT" xml:space="preserve">
+    <value>Error: An unknown error occurred</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_ABORTED_AUDIO" xml:space="preserve">
+    <value>Error: Audio playback was aborted</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_NETWORK_AUDIO" xml:space="preserve">
+    <value>Network Error: Unable to retrieve audio</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_DECODE_AUDIO" xml:space="preserve">
+    <value>Error: Audio could not be decoded</value>
+  </data>
+  <data name="AG_E_MEDIA_CONTROLS_LONG_ERR_SRC_NOT_SUPPORTED_AUDIO" xml:space="preserve">
+    <value>Error: Unsupported audio type or invalid file path</value>
+  </data>
   <data name="UIA_DATEPICKER_DAY" xml:space="preserve">
     <value>Day </value>
   </data>

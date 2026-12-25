@@ -151,6 +151,7 @@ namespace Microsoft.UI.Xaml.Controls
 			InitializeTemplateChild(TemplateParts.FullWindowButton, UIAKeys.UIA_MEDIA_FULLSCREEN, out m_tpFullWindowButton);
 			InitializeTemplateChild(TemplateParts.ZoomButton, UIAKeys.UIA_MEDIA_ASPECTRATIO, out m_tpZoomButton);
 			InitializeTemplateChild(TemplateParts.ErrorTextBlock, UIAKeys.UIA_MEDIA_ERROR, out m_tpErrorTextBlock);
+			UpdateErrorUI();
 			InitializeTemplateChild(TemplateParts.MediaControlsCommandBar, null, out m_tpCommandBar);
 			InitializeTemplateChild(TemplateParts.VolumeFlyout, null, out m_tpVolumeFlyout);
 
@@ -650,9 +651,7 @@ namespace Microsoft.UI.Xaml.Controls
 #endif
 					!m_controlPanelIsVisible &&
 					ShowAndHideAutomatically /* ignore if when auto hide/show is disabled */
-#if !HAS_UNO
-					&& !m_hasError
-#endif
+					&& _mediaError is null
 					)
 				{
 					ShowControlPanel();
@@ -1125,6 +1124,12 @@ namespace Microsoft.UI.Xaml.Controls
 		}
 		private void UpdateMediaStates(bool useTransitions = true)
 		{
+			if (_mediaError is not null)
+			{
+				VisualStateManager.GoToState(this, VisualState.MediaStates.Error, useTransitions);
+				return;
+			}
+
 			if (_mpe?.MediaPlayer?.PlaybackSession is { } session)
 			{
 				var state = session.PlaybackState switch
@@ -1276,9 +1281,7 @@ namespace Microsoft.UI.Xaml.Controls
 			var result =
 				m_controlPanelIsVisible &&
 				!IsAudioOnly &&
-#if !HAS_UNO
-				!m_hasError &&
-#endif
+				_mediaError is null &&
 #if HAS_UNO // m_shouldDismissControlPanel is set when the playback state changes from buffering to playing and on VLC-backed implementations of MPE, seeking causes a sequence of buffer-play-buffer-play states which keep showing and hiding the controls. cf. https://github.com/unoplatform/uno/issues/20346
 				!m_controlPanelHasPointerOver &&
 #else

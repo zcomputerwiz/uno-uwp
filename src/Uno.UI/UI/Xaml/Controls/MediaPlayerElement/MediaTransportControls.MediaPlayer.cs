@@ -4,12 +4,14 @@ using System;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Timers;
+using DirectUI;
 using Uno.Disposables;
 using Uno.Extensions;
 using Uno.Foundation.Logging;
 using Windows.Media.Playback;
 using Windows.UI.Core;
 using Windows.UI.Input;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 
@@ -21,6 +23,7 @@ namespace Microsoft.UI.Xaml.Controls
 	{
 		private _MediaPlayer? _mediaPlayer;
 		private SerialDisposable _mediaPlayerSubscriptions = new();
+		private MediaPlayerError? _mediaError; // m_errcodeFromMPE and m_hasError
 
 		internal void SetMediaPlayer(_MediaPlayer mediaPlayer)
 		{
@@ -49,8 +52,8 @@ namespace Microsoft.UI.Xaml.Controls
 			var disposables = new CompositeDisposable();
 			_mediaPlayerSubscriptions.Disposable = disposables;
 
-			//Bind(_mediaPlayer, x => x.MediaOpened += OnMediaOpened, x => x.MediaOpened -= OnMediaOpened);
-			//Bind(_mediaPlayer, x => x.MediaFailed += OnMediaFailed, x => x.MediaFailed -= OnMediaFailed);
+			Bind(_mediaPlayer, x => x.MediaOpened += OnMediaOpened, x => x.MediaOpened -= OnMediaOpened);
+			Bind(_mediaPlayer, x => x.MediaFailed += OnMediaFailed, x => x.MediaFailed -= OnMediaFailed);
 			Bind(_mediaPlayer, x => x.VolumeChanged += OnPlayerVolumeChanged, x => x.VolumeChanged -= OnPlayerVolumeChanged);
 			//IFC_RETURN(spMediaPlayerExt->add_SourceChanged(
 			//IFC_RETURN(spMediaPlayerExt->add_IsMutedChanged(
@@ -90,6 +93,46 @@ namespace Microsoft.UI.Xaml.Controls
 					disposables.Add(() => removeHandler(target));
 				}
 			}
+		}
+
+		private void OnMediaOpened(_MediaPlayer sender, object args)
+			=> _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => SetMediaError(null));
+
+		private void OnMediaFailed(_MediaPlayer sender, MediaPlayerFailedEventArgs args)
+			=> _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => SetMediaError(args.Error));
+
+		// MediaTransportControls::HandleMediaFailed and HandleItemMediaFailed; null: a medium was opened, or a list has another item now.
+		internal void SetMediaError(MediaPlayerError? error)
+		{
+			if (_mediaError == error)
+			{
+				return;
+			}
+
+			_mediaError = error;
+			UpdateErrorUI();
+			UpdateVisualState();
+		}
+
+		// MediaTransportControls::UpdateErrorUIFromMPE and GetErrorResourceID
+		private void UpdateErrorUI()
+		{
+			if (_mediaError is not { } error || m_tpErrorTextBlock is null)
+			{
+				return;
+			}
+
+			var medium = IsAudioOnly ? "_AUDIO" : "_VIDEO";
+			var text = DXamlCore.Current.GetLocalizedResourceString("AG_E_MEDIA_CONTROLS_LONG_ERR_" + error switch
+			{
+				MediaPlayerError.Aborted => "ABORTED" + medium,
+				MediaPlayerError.NetworkError => "NETWORK" + medium,
+				MediaPlayerError.DecodingError => "DECODE" + medium,
+				MediaPlayerError.SourceNotSupported => "SRC_NOT_SUPPORTED" + medium,
+				_ => "DEFAULT",
+			});
+			m_tpErrorTextBlock.Text = text;
+			AutomationProperties.SetName(m_tpErrorTextBlock, text);
 		}
 
 		private void OnPlaybackStateChanged(MediaPlaybackSession sender, object args)

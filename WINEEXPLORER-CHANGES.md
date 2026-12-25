@@ -277,3 +277,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
 29. `EffectiveViewportChangedEventArgs` has `BringIntoViewDistanceX`, `BringIntoViewDistanceY` and `MaxViewport`
     (`src/Uno.UI/UI/Xaml/EffectiveViewportChangedEventArgs.cs`), computed when they are read, after microsoft-ui-xaml's
     `UIElementLayout.cpp`. They threw, which ended the handler of a picture that loads when it comes near.
+30. `MediaTransportControls` stay while a medium without a picture plays (`MediaTransportControls.cs`, WinUI's `m_isAudioOnly`).
+31. `MediaTransportControls` show their times in a `ContentControl`, too, in the format of WinUI's `ConvertSecondsToHString`
+    (`MediaTransportControls.MediaPlayer.cs`).
+32. `MediaTransportControls` go to the state `Error` and set `ErrorTextBlock` when a medium cannot be opened
+    (`MediaTransportControls.cs`, `MediaTransportControls.MediaPlayer.cs`, the English texts in `WinUIResources/en-us`), after
+    microsoft-ui-xaml's `MediaTransportControlsMPE_Partial.cpp`. They stayed in `Loading`.
