@@ -27,6 +27,18 @@ static class NativeTypes
     static readonly ConcurrentDictionary<string, Type> standIns = new();
     static readonly ConcurrentDictionary<Type, string> names = new();
 
+    /* Windows' types that .NET has under names of its own (either kind of name: host probe dp1). A property of such a type took no value from a
+     * binding while it was one of the application's unknown types (the length of Media Player's progress slider). */
+    static readonly Dictionary<string, Type> projected = new()
+    {
+        ["Windows.Foundation.TimeSpan"] = typeof(TimeSpan), ["Windows.Foundation.DateTime"] = typeof(DateTimeOffset),
+    };
+    public static string? ProjectedName(Type t) => projected.FirstOrDefault(p => p.Value == t).Key;
+
+    /* what a property of a value type holds when nothing or null was given: zero, for a date Windows' zero, 1601 */
+    public static object? Zero(Type t) => t == typeof(DateTimeOffset) ? DateTimeOffset.FromFileTime(0).ToUniversalTime()
+                                        : t.IsValueType && t != typeof(void) ? Activator.CreateInstance(t) : null;
+
     static readonly Dictionary<string, Type> primitives = new()
     {
         ["Boolean"] = typeof(bool), ["Char16"] = typeof(char), ["UInt8"] = typeof(byte), ["Int16"] = typeof(short),
@@ -44,6 +56,7 @@ static class NativeTypes
     public static Type For(TypeName type)
     {
         var name = HString.Read(type.Name);
+        if (projected.TryGetValue(name, out var system)) return system;
         if (type.Kind == 0) return primitives.TryGetValue(name, out var p) ? p : typeof(object);
         if (type.Kind == 1 && Known(name) is { } known) return known;
         if (NullableOf(name) is { } nullable)
@@ -108,7 +121,9 @@ static class NativeTypes
         var clean = new string(n.Select(c => char.IsLetterOrDigit(c) || c == '.' || c == '_' ? c : '_').ToArray());
         lock (module)
         {
-            var t = module.DefineType("Native." + clean, TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class).CreateType();
+            var builder = module.DefineType("Native." + clean, TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class);
+            builder.SetCustomAttribute(new(typeof(System.ComponentModel.TypeConverterAttribute).GetConstructor([typeof(Type)])!, [typeof(NativeValueConverter)]));
+            var t = builder.CreateType();
             names[t] = n;
             return t;
         }
@@ -116,6 +131,16 @@ static class NativeTypes
 
     /* the native name of a stand-in, or null */
     public static string? NativeName(Type t) => names.TryGetValue(t, out var n) ? n : null;
+}
+
+/* A binding whose target property has a type of the application (Media Player's DurationTextBlock.ViewModel, an interface) asks for a converter to that
+ * type, since no .NET object is one: the native object is the value, as it is. Both kinds of stand-in name it: NativeTypes' and those of the types in the
+ * application's metadata (NativeStandInObject). */
+sealed class NativeValueConverter : System.ComponentModel.TypeConverter
+{
+    public override bool CanConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, Type sourceType) => sourceType == typeof(NativeObject);
+    public override object? ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value) =>
+        value is NativeObject ? value : base.ConvertFrom(context, culture, value);
 }
 
 /* a native object that is not a shim: kept alive while Uno holds the value */
@@ -220,6 +245,7 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
             if (status < 0) { Ccw.Log($"binding {binder.Name}: GetValue {status:x8}"); return false; }
             result = Boxing.UnboxObject(got);
             if (got != IntPtr.Zero) Ccw.ComRelease(got);
+            Read(binder.Name, result);
             return true;
         }
         var property = Property(binder.Name);
@@ -229,7 +255,14 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
         if (hr < 0) { Ccw.Log($"binding {binder.Name}: GetValue {hr:x8}"); return false; }
         result = Boxing.UnboxObject(value);
         if (value != IntPtr.Zero) Ccw.ComRelease(value);
+        Read(binder.Name, result);
         return true;
+    }
+
+    /* what a binding got, for the trace: numbers and times as they are, of anything else the kind only */
+    void Read(string name, object? value)
+    {
+        if (Ccw.Tracing) Ccw.Log($"native object {Pointer:x} {name} read: {(value is null ? "null" : value is TimeSpan or bool or int or double ? $"{value}" : value.GetType().Name)}");
     }
 
     public override bool TrySetMember(System.Dynamic.SetMemberBinder binder, object? value)
@@ -269,6 +302,7 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
                     if (UI_Xaml_Data_IPropertyChangedEventArgs_Call.get_PropertyName(e, &h) >= 0) { name = HString.Read(h); HString.Delete(h); }
                     Ccw.ComRelease(e);
                 }
+                if (Ccw.Tracing) Ccw.Log($"native object {Pointer:x} says {name} changed, handlers {changed?.GetInvocationList().Length ?? 0}");
                 changed?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
             }), iid);
             long token;
@@ -403,7 +437,7 @@ public unsafe partial class UI_Xaml_PropertyMetadata
             else
             {
                 var value = NativeDefault != IntPtr.Zero ? Values.ToUno(NativeDefault, type)
-                          : type.IsValueType && type != typeof(void) ? Activator.CreateInstance(type) : null;
+                          : NativeTypes.Zero(type);
                 m = changed != null ? new Mux.PropertyMetadata(value, changed) : new Mux.PropertyMetadata(value);
             }
             UnoObject ??= m;

@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 
 namespace XamlShim.Abi;
 
+[System.ComponentModel.TypeConverter(typeof(NativeValueConverter))]
 public class NativeStandInObject : Microsoft.UI.Xaml.Data.IValueConverter
 {
     /* the connection id of such an object in a page (XbfLoader): it is no DependencyObject, so XamlConnection.Id cannot be set on it */
@@ -84,6 +85,7 @@ public static unsafe class NativeObjects
         if (t == null) return new TypeName { Name = HString.Create("Object"), Kind = 0 };
         if (primitives.TryGetValue(t, out var p)) return new TypeName { Name = HString.Create(p), Kind = 0 };
         if (NativeTypes.NativeName(t) is { } native) return new TypeName { Name = HString.Create(native), Kind = 2 };
+        if (NativeTypes.ProjectedName(t) is { } windows) return new TypeName { Name = HString.Create(windows), Kind = 1 };
         var full = t.FullName ?? t.Name;
         if (full.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal) && t.Assembly == typeof(Microsoft.UI.Xaml.UIElement).Assembly)
             return new TypeName { Name = HString.Create("Windows.UI.Xaml." + full["Microsoft.UI.Xaml.".Length..]), Kind = 1 };

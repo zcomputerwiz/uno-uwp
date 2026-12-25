@@ -570,6 +570,8 @@ static unsafe class SelfTest
             StateNamesHeldBack();
             SetterOfHeldBack();
             OrderOfHeldBack();
+            ValueOfOwnType();
+            TimesOfOwnProperties();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1161,6 +1163,45 @@ static unsafe class SelfTest
                   $"a visual state names an element that is held back: asked {string.Join(" ", asked)}, {a?.Opacity}, {b?.Visibility}");
         }
         finally { Mux.HeldBackElements.Find = before; }
+    }
+
+    /* a binding to a property whose type is the application's: Uno asks for a converter to it, which gives the native object itself */
+    static void ValueOfOwnType()
+    {
+        var pointer = Ccw.Get(UnsetValueObject.Instance);   /* any COM object */
+        var native = NativeObject.For(pointer);
+        Ccw.ComRelease(pointer);
+        foreach (var type in new[] { NativeTypes.StandIn("Own.Application.IViewModel"), typeof(OwnTypeInMetadata) })
+        {
+            var property = Microsoft.UI.Xaml.DependencyProperty.RegisterAttached("ValueOf" + type.Name, type, typeof(OwnTypeInMetadata), new Microsoft.UI.Xaml.PropertyMetadata(null));
+            var element = new Microsoft.UI.Xaml.Controls.Border { Tag = native };
+            Microsoft.UI.Xaml.Data.BindingOperations.SetBinding(element, property, new Microsoft.UI.Xaml.Data.Binding { Source = element, Path = new Microsoft.UI.Xaml.PropertyPath("Tag") });
+            var value = element.GetValue(property);
+            Check(ReferenceEquals(value, native), $"a native object bound to a property of the application's type {type.Name}: {value?.GetType().Name ?? "null"}");
+        }
+    }
+    sealed class OwnTypeInMetadata : NativeStandInObject;
+
+    /* own properties of a time and of a date, as measured on Windows (host probe dp1): zero at first, a bound value as it is */
+    static void TimesOfOwnProperties()
+    {
+        foreach (var (name, zero, value) in new (string, object, object)[] {
+                     ("Windows.Foundation.TimeSpan", TimeSpan.Zero, TimeSpan.FromSeconds(60)),
+                     ("Windows.Foundation.DateTime", DateTimeOffset.FromFileTime(0), DateTimeOffset.FromFileTime(7)) })
+        {
+            var h = HString.Create(name);
+            var type = NativeTypes.For(new TypeName { Name = h, Kind = 1 });
+            HString.Delete(h);
+            var property = Microsoft.UI.Xaml.DependencyProperty.RegisterAttached("Own" + type.Name, type, typeof(OwnTypeInMetadata), new Microsoft.UI.Xaml.PropertyMetadata(NativeTypes.Zero(type)));
+            var element = new Microsoft.UI.Xaml.Controls.Border { Tag = value };
+            var first = element.GetValue(property);
+            Microsoft.UI.Xaml.Data.BindingOperations.SetBinding(element, property, new Microsoft.UI.Xaml.Data.Binding { Source = element, Path = new Microsoft.UI.Xaml.PropertyPath("Tag") });
+            var bound = element.GetValue(property);
+            var back = NativeObjects.ToTypeName(type);
+            var text = HString.Read(back.Name);
+            HString.Delete(back.Name);
+            Check(Equals(first, zero) && Equals(bound, value) && text == name && back.Kind == 1, $"a property of type {name}: at first {first ?? "null"}, bound {bound ?? "null"}, its name {text}");
+        }
     }
 
     /* two elements next to each other that are held back (Media Player's home page: the list, and the notice over it): each comes

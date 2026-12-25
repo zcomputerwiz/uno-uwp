@@ -45,6 +45,16 @@ public static class ConverterBinding
                 else { Ccw.Log($"converter binding {o.GetType().Name}.{parts[0]}: no templated parent"); continue; }
             }
             Mux.Data.BindingOperations.SetBinding(o, dp, binding);
+            if (Ccw.Tracing && o is Mux.FrameworkElement traced)
+            {
+                var (name, path) = (parts[0], f[0]);
+                traced.Loaded += (_, _) =>
+                {
+                    var e = traced.GetBindingExpression(dp);
+                    Ccw.Log($"converter binding {o.GetType().Name} {traced.Name}.{name} = {path}: templated parent {traced.GetTemplatedParent()?.GetType().Name ?? "none"}, " +
+                            $"item {e?.DataItem?.GetType().Name ?? (e == null ? "no expression" : "null")}, value {traced.GetValue(dp)?.GetType().Name ?? "null"}, local {traced.ReadLocalValue(dp)?.GetType().Name}");
+                };
+            }
         }
     }
 
