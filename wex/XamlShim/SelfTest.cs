@@ -540,6 +540,7 @@ static unsafe class SelfTest
             TypedMathematicsColor();
             AcceleratorHook();
             StreamPictures();
+            TimesInResources();
             TemplateSetterTargets();
             TemplateThemeResources();
             FocusOperations();
@@ -2168,6 +2169,33 @@ static unsafe class SelfTest
        handler's IID and ICoreAcceleratorKeys' add slot); without it TabFirst sends nothing to the CoreWindow */
     [System.Runtime.InteropServices.DllImport("shlwapi.dll")] static extern unsafe IntPtr SHCreateMemStream(byte* data, uint size);
     [System.Runtime.InteropServices.DllImport("shcore.dll")] static extern unsafe int CreateRandomAccessStreamOverStream(IntPtr stream, int options, Guid* iid, IntPtr* result);
+
+    /* a time written in XAML is a number of seconds for the application, one that it put in itself is what it was */
+    static unsafe void TimesInResources()
+    {
+        var d = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load("<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+            "<Duration x:Key='a'>0:0:0.3</Duration><Duration x:Key='b'>Automatic</Duration><Duration x:Key='c'>Forever</Duration><Thickness x:Key='e'>1</Thickness></ResourceDictionary>");
+        const string any = "cinterface(IInspectable)";
+        IntPtr p = Ccw.Get(Shim.For(d), PInterface.Iid($"pinterface({{3c2925fe-8519-45c1-aa79-197b6718c1c1}};{any};{any})"));
+        object? Get(string key)
+        {
+            IntPtr k = Boxing.BoxObject(key), v = IntPtr.Zero;
+            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)(*(IntPtr**)p)[6])(p, k, &v);
+            var o = hr < 0 ? null : Boxing.UnboxObject(v);
+            if (v != IntPtr.Zero) Ccw.ComRelease(v);
+            Ccw.ComRelease(k);
+            return o;
+        }
+        IntPtr name = Boxing.BoxObject("own"), time = Boxing.BoxObject(new Mux.Duration(TimeSpan.FromSeconds(2)));
+        byte replaced;
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, byte*, int>)(*(IntPtr**)p)[10])(p, name, time, &replaced);
+        object? a = Get("a"), b = Get("b"), c = Get("c"), e = Get("e"), own = Get("own");
+        Check(a is 0.3 && b is "Automatic" && c is "Forever" && e is Mux.Thickness && own is Mux.Duration { TimeSpan.TotalSeconds: 2 } && d["a"] is Mux.Duration,
+              $"times in resources, as the application gets them: {a}, {b}, {c}, {e}, {own}; Uno keeps {d["a"]?.GetType().Name}");
+        Ccw.ComRelease(name);
+        Ccw.ComRelease(time);
+        Ccw.ComRelease(p);
+    }
 
     /* a picture in a native IRandomAccessStream: BitmapImage.SetSource and SetSourceAsync, as the application calls them */
     static unsafe void StreamPictures()

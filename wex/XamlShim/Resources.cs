@@ -4,6 +4,10 @@
 // ResourceDictionary across the ABI: its generated interfaces plus IMap<Object, Object> (Lookup, Size, HasKey, Insert,
 // Remove, Clear) over the Uno dictionary. Lookup and HasKey search merged and theme dictionaries too, as Uno's
 // dictionary does (and Windows' Lookup); Size counts the dictionary's own entries.
+//
+// A time written in XAML comes out as Windows keeps it (probe res1, Windows 11): <Duration>0:0:0.3</Duration> and a KeyTime
+// are a Double, the seconds, and Automatic and Forever a String. Only one that code put in is a Duration again. Media Player
+// casts such a resource to a number when it makes its now-playing picture, and made none.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Mux = Microsoft.UI.Xaml;
@@ -31,6 +35,23 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
         var themes = ((Mux.ResourceDictionary)UnoObject!).ThemeDictionaries;
         *result = Ccw.Get(Shim.For(themes), table[0].Item1);
         return 0;
+    }
+
+    /* the boxed times that the application put in itself, by the box the dictionary keeps */
+    static readonly ConditionalWeakTable<object, object> fromCode = new();
+
+    /* a value of the dictionary as Windows gives it to the application */
+    internal static object? AsKept(object? value)
+    {
+        if (value == null || fromCode.TryGetValue(value, out _)) return value;
+        return value switch
+        {
+            Mux.Duration { HasTimeSpan: true } d => d.TimeSpan.TotalSeconds,
+            Mux.Duration d => d == Mux.Duration.Forever ? "Forever" : "Automatic",
+            Mux.Media.Animation.KeyTime k => k.TimeSpan.TotalSeconds,
+            Mux.Media.Animation.RepeatBehavior r when r == Mux.Media.Animation.RepeatBehavior.Forever => "Forever",
+            _ => value,
+        };
     }
 
     static Mux.ResourceDictionary Dict(IntPtr block) => (Mux.ResourceDictionary)((ShimObject)Ccw.Target(block)).UnoObject!;
@@ -76,6 +97,7 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
             Ccw.Log($"ResourceDictionary.Lookup {k}: not found");
             return unchecked((int)0x8000000B);   /* E_BOUNDS */
         }
+        v = AsKept(v);
         *value = Boxing.BoxObject(v);
         if (Ccw.Calls) Ccw.Log($"ResourceDictionary.Lookup {k}: {v?.GetType().FullName}");
         return 0;
@@ -98,7 +120,9 @@ public sealed unsafe partial class UI_Xaml_ResourceDictionary
         var d = Dict(b);
         var k = Boxing.Unbox(key) ?? throw new ArgumentNullException(nameof(key));
         *replaced = (byte)(d.ContainsKey(k) ? 1 : 0);
-        d[k] = Boxing.UnboxObject(value);
+        var v = Boxing.UnboxObject(value);
+        if (v is Mux.Duration or Mux.Media.Animation.KeyTime or Mux.Media.Animation.RepeatBehavior) fromCode.AddOrUpdate(v, v);
+        d[k] = v;
         return 0;
     });
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -143,7 +167,7 @@ sealed unsafe class DictionaryEntryShim(object key, object? value) : ShimObject
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int GetKey(IntPtr b, IntPtr* result) => Get("IKeyValuePair.get_Key", ((DictionaryEntryShim)Ccw.Target(b)).key, result);
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int GetValue(IntPtr b, IntPtr* result) => Get("IKeyValuePair.get_Value", ((DictionaryEntryShim)Ccw.Target(b)).value, result);
+    static int GetValue(IntPtr b, IntPtr* result) => Get("IKeyValuePair.get_Value", UI_Xaml_ResourceDictionary.AsKept(((DictionaryEntryShim)Ccw.Target(b)).value), result);
 
     static int Get(string what, object? o, IntPtr* result)
     {
