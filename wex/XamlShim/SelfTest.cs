@@ -1291,6 +1291,11 @@ static unsafe class SelfTest
     static unsafe void LinkToPlayer()
     {
         Check(NativePlayer.HasMembers, "Uno's session and transport controls have the members the link to a player uses");
+        NativePlayer.Register();
+        var presenter = new Microsoft.UI.Xaml.Controls.MediaPlayerPresenter { Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill };
+        Check(NativePicture.HasMembers && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(presenter) == 1 &&
+              Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(presenter, 0) is Microsoft.UI.Xaml.Controls.Image { Source: null, Stretch: Microsoft.UI.Xaml.Media.Stretch.UniformToFill },
+              "the presenter of a video has an image for its pictures, scaled as it says");
         var h = HString.Create("Windows.Media.Playback.MediaPlayer");
         IntPtr p;
         int hr = RoActivateInstance(h, &p);

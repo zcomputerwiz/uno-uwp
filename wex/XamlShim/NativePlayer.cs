@@ -14,6 +14,7 @@
 // list goes on (WinUI's MediaTransportControls, HandleMediaFailed and HandleItemMediaFailed). The list is watched from the player's own event, whose
 // next one may be the failure already.
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Uno.Foundation.Extensibility;
 using Uno.Media.Playback;
 using Windows.Foundation;
@@ -29,6 +30,7 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     static readonly Guid IID_IMediaPlayer3 = new("ee0660da-031b-4feb-bd9b-92e0a0a8d299");
     static readonly Guid IID_IMediaPlayerSource2 = new("82449b9f-7322-4c0b-b03b-3e69a48260c5");
     static readonly Guid IID_IMediaPlaybackList = new("7f77ee9c-dc42-4e26-a98d-7850df8ec925");
+    static readonly Guid IID_IWexMediaPlayerFrames = new("5b1f3d0e-8a6c-4e0b-9d4f-576578467261");   /* Wine's wine/wex_media_frames.h: not on Windows */
     static readonly Guid SessionHandler = Handler("MediaPlaybackSession", "c32b683d-0407-41ba-8946-8b345a5a5435");
     static readonly Guid PlayerHandler = Handler("MediaPlayer", "381a83cb-6fff-499b-8d64-2885dfc1249e");
     static readonly Guid FailedHandler = Handler("MediaPlayer", "381a83cb-6fff-499b-8d64-2885dfc1249e", "MediaPlayerFailedEventArgs", "2744e9b9-a7e3-4f16-bac4-7914ebc08301");
@@ -46,7 +48,7 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
               SessionAddStateChanged = 6, SessionAddRateChanged = 8, SessionAddSeekCompleted = 10, SessionAddBufferingChanged = 16, SessionAddDurationChanged = 20,
               SessionAddPositionChanged = 22, SessionAddVideoSizeChanged = 24, SessionGetDuration = 27, SessionGetPosition = 28, SessionPutPosition = 29, SessionGetState = 30,
               SessionGetCanSeek = 31, SessionGetCanPause = 32, SessionGetIsProtected = 33, SessionGetRate = 34, SessionPutRate = 35, SessionGetBuffering = 36,
-              SessionGetVideoWidth = 39, ListMoveNext = 19, ListMovePrevious = 20;
+              SessionGetVideoHeight = 38, SessionGetVideoWidth = 39, FramesCopy = 3, ListMoveNext = 19, ListMovePrevious = 20;
 
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     static readonly MethodInfo? putState = typeof(MediaPlaybackSession).GetProperty("PlaybackState", Any)?.GetSetMethod(true);
@@ -61,7 +63,11 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     [ThreadStatic] static NativePlayer? next;
     static bool registered;
 
-    IntPtr player, player3, session;              /* AddRef'd; zero after Dispose */
+    static readonly ConditionalWeakTable<MediaPlayer, NativePlayer> links = new();
+    /* the link behind a player of Uno's, or null */
+    internal static NativePlayer? Of(MediaPlayer? uno) => uno != null && links.TryGetValue(uno, out var link) ? link : null;
+
+    IntPtr player, player3, session, frames;      /* AddRef'd; zero after Dispose */
     readonly MuxControls.MediaPlayerElement element;
     readonly List<(IntPtr Object, int Remove, long Token)> events = new();
     internal MediaPlayer Uno = null!;
@@ -69,6 +75,9 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     bool controlsLoaded, active, syncing;
     int asked;
     TimeSpan? duration, position;
+    (uint, uint) videoSize;
+    /* another size of the video, or none any more; on the element's thread */
+    internal event Action? VideoChanged;
     double? volume;
     bool? muted;
     /* a seek that Uno's controls asked for: its target is the position until the player says it is done */
@@ -89,7 +98,18 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
         this.player = player;
         if (Ccw.QueryInterface(player, IID_IMediaPlayer3, out player3) < 0) player3 = IntPtr.Zero;
         IntPtr s = IntPtr.Zero;
+        if (Ccw.QueryInterface(player, IID_IWexMediaPlayerFrames, out frames) < 0) frames = IntPtr.Zero;
         if (player3 != IntPtr.Zero && ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Slot(player3, Player3GetSession))(player3, &s) >= 0) session = s;
+    }
+
+    /* Uno makes the two parts of its MediaPlayerElement that a platform provides by these; to register twice does nothing */
+    internal static void Register()
+    {
+        if (registered) return;
+        /* a player of Uno's that is not made here (its element makes one if it has none) stays without */
+        ApiExtensibility.Register(typeof(IMediaPlayerExtension), _ => next!);
+        ApiExtensibility.Register(typeof(MuxControls.IMediaPlayerPresenterExtension), o => new NativePicture((MuxControls.MediaPlayerPresenter)o));
+        registered = true;
     }
 
     /* the element's player is the system's one from now on (null: none); the link before it ends. A failure leaves the element without one. */
@@ -99,17 +119,13 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
         if (native == null) return null;
         var p = Boxing.BoxAs(native, IID_IMediaPlayer);
         if (p == IntPtr.Zero) return null;
-        if (!registered)
-        {
-            /* a player of Uno's that is not made here (its element makes one if it has none) stays without; to register twice does nothing */
-            ApiExtensibility.Register(typeof(IMediaPlayerExtension), _ => next!);
-            registered = true;
-        }
+        Register();
         var link = new NativePlayer(element, p);
         if (link.session == IntPtr.Zero) { Ccw.Log("media player without a session: not linked"); link.Dispose(); return null; }
         next = link;
         try { link.Uno = new MediaPlayer(); }
         finally { next = null; }
+        links.Add(link.Uno, link);
         element.SetMediaPlayer(link.Uno);
         element.Loaded += link.OnLoaded;
         element.Unloaded += link.OnUnloaded;
@@ -156,6 +172,7 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
         putState?.Invoke(Uno.PlaybackSession, [MediaPlaybackState.None]);
         putPosition?.Invoke(Uno.PlaybackSession, [TimeSpan.Zero]);
         Dispose();
+        VideoChanged?.Invoke();
     }
 
     static void Remove(List<(IntPtr Object, int Remove, long Token)> events)
@@ -234,6 +251,8 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
         syncing = true;
         try
         {
+            var size = (VideoWidth, VideoHeight);
+            if (size != videoSize) { videoSize = size; VideoChanged?.Invoke(); Events?.RaiseNaturalVideoDimensionChanged(); }
             var length = NaturalDuration;
             if (length != duration) { duration = length; putDuration?.Invoke(Uno.PlaybackSession, [length]); }
             putState?.Invoke(Uno.PlaybackSession, [(MediaPlaybackState)Get<int>(session, SessionGetState)]);
@@ -295,7 +314,13 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     public double BufferingProgress => Get<double>(session, SessionGetBuffering);
     public bool CanPause => Get<byte>(session, SessionGetCanPause) != 0;
     public bool CanSeek => Get<byte>(session, SessionGetCanSeek) != 0;
-    public bool? IsVideo => Get<uint>(session, SessionGetVideoWidth) != 0;
+    public bool? IsVideo => VideoWidth != 0;
+    internal uint VideoWidth => Get<uint>(session, SessionGetVideoWidth);
+    internal uint VideoHeight => Get<uint>(session, SessionGetVideoHeight);
+    internal bool IsPlaying => Get<int>(session, SessionGetState) == 3;
+    /* the picture that came after *time, 32 bits a pixel; 1 (S_FALSE): none */
+    internal int CopyFrame(byte* bits, int stride, int width, int height, long* time) => frames == IntPtr.Zero ? 1 :
+        ((delegate* unmanaged[Stdcall]<IntPtr, byte*, uint, uint, uint, long*, int>)Slot(frames, FramesCopy))(frames, bits, (uint)stride, (uint)width, (uint)height, time);
     public TimeSpan Position
     {
         get => Environment.TickCount64 < Volatile.Read(ref seekUntil) ? seekTarget : TimeSpan.FromTicks(Get<long>(session, SessionGetPosition));
@@ -366,13 +391,13 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
         WatchList();
         lock (listLock)   /* an event of the player may just look for its list */
         {
-            foreach (var p in new[] { session, player3, player }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
-            session = player3 = player = IntPtr.Zero;
+            foreach (var p in new[] { session, player3, player, frames }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+            session = player3 = player = frames = IntPtr.Zero;
         }
         GC.SuppressFinalize(this);
     }
     ~NativePlayer()
     {
-        foreach (var p in new[] { session, player3, player, list }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+        foreach (var p in new[] { session, player3, player, frames, list }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
     }
 }
