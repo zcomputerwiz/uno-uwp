@@ -539,6 +539,7 @@ static unsafe class SelfTest
             TypedMathematics();
             TypedMathematicsColor();
             AcceleratorHook();
+            StreamPictures();
             TemplateSetterTargets();
             TemplateThemeResources();
             FocusOperations();
@@ -2165,6 +2166,40 @@ static unsafe class SelfTest
     /* typed mathematics has the automatic colour, the box's Foreground, not Uno's black */
     /* BXAML-46 (review P4): the handler that marks a Tab XAML took handled registers on a CoreWindow's dispatcher (the
        handler's IID and ICoreAcceleratorKeys' add slot); without it TabFirst sends nothing to the CoreWindow */
+    [System.Runtime.InteropServices.DllImport("shlwapi.dll")] static extern unsafe IntPtr SHCreateMemStream(byte* data, uint size);
+    [System.Runtime.InteropServices.DllImport("shcore.dll")] static extern unsafe int CreateRandomAccessStreamOverStream(IntPtr stream, int options, Guid* iid, IntPtr* result);
+
+    /* a picture in a native IRandomAccessStream: BitmapImage.SetSource and SetSourceAsync, as the application calls them */
+    static unsafe void StreamPictures()
+    {
+        /* a BMP of 3 x 2 pixels with 24 bits */
+        var bmp = new byte[54 + 2 * 12];
+        bmp[0] = (byte)'B'; bmp[1] = (byte)'M'; bmp[2] = (byte)bmp.Length; bmp[10] = 54; bmp[14] = 40; bmp[18] = 3; bmp[22] = 2; bmp[26] = 1; bmp[28] = 24; bmp[34] = 24;
+        for (int i = 54; i < bmp.Length; i++) bmp[i] = 0x80;
+        foreach (var asynchronous in new[] { false, true })
+        {
+            var image = new Mux.Media.Imaging.BitmapImage();
+            IntPtr native = Ccw.Get(Shim.For(image), Iids.UI_Xaml_Media_Imaging_IBitmapSource), stream, source = IntPtr.Zero, action = IntPtr.Zero;
+            fixed (byte* data = bmp) stream = SHCreateMemStream(data, (uint)bmp.Length);
+            var iid = new Guid("905a0fe1-bc53-11df-8c49-001e4fc686da");
+            int hr = CreateRandomAccessStreamOverStream(stream, 0, &iid, &source), status = -1;
+            if (hr >= 0) hr = asynchronous ? UI_Xaml_Media_Imaging_IBitmapSource_Call.SetSourceAsync(native, source, &action) : UI_Xaml_Media_Imaging_IBitmapSource_Call.SetSource(native, source);
+            if (action != IntPtr.Zero && Ccw.QueryInterface(action, new Guid("00000036-0000-0000-c000-000000000046"), out var info) >= 0)
+            {
+                ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)(*(IntPtr**)info)[7])(info, &status);
+                Ccw.ComRelease(info);
+            }
+            Check(hr == 0 && image.PixelWidth == 3 && image.PixelHeight == 2 && status == (asynchronous ? 1 : -1),
+                  $"a picture from a native stream, {(asynchronous ? "SetSourceAsync" : "SetSource")}: {hr:x8}, {image.PixelWidth}x{image.PixelHeight}, action {status}");
+            if (action != IntPtr.Zero) Ccw.ComRelease(action);
+            if (source != IntPtr.Zero) Ccw.ComRelease(source);
+            Ccw.ComRelease(stream);
+            hr = UI_Xaml_Media_Imaging_IBitmapSource_Call.SetSource(native, IntPtr.Zero);
+            Check(hr < 0, $"no stream at all is an error: {hr:x8}");
+            Ccw.ComRelease(native);
+        }
+    }
+
     static void AcceleratorHook()
     {
         if (Islands.CoreWindow != IntPtr.Zero)
