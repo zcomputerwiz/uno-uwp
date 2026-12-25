@@ -542,6 +542,7 @@ static unsafe class SelfTest
             StreamPictures();
             TimesInResources();
             TemplateSetterTargets();
+            TemplateSetterInSubmenu();
             TemplateThemeResources();
             FocusOperations();
             AccentColors();
@@ -2359,6 +2360,46 @@ static unsafe class SelfTest
         Mux.VisualStateManager.GoToState(control, "Off", false);
         Check(X() == 0 && Y() == 0 && border.Background.Opacity == 1 && knob.Opacity == 1,
               $"and back: {X()} {Y()} {border.Background.Opacity} {knob.Opacity}");
+    }
+
+    /* a visual state setter in a template whose target is an item of a submenu (the speeds of Media Player), and the focus frame, which
+     * is hidden before anything has the focus */
+    static void TemplateSetterInSubmenu()
+    {
+        const string xaml = """
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ContentControl">
+                <Grid x:Name="Root">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="States">
+                            <VisualState x:Name="Slow"><VisualState.Setters><Setter Target="SlowItem.IsChecked" Value="True"/></VisualState.Setters></VisualState>
+                            <VisualState x:Name="Fast"><VisualState.Setters><Setter Target="FastItem.IsChecked" Value="True"/></VisualState.Setters></VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <Button x:Name="More"><Button.Flyout><MenuFlyout><MenuFlyoutSubItem Text="Speed">
+                        <ToggleMenuFlyoutItem x:Name="SlowItem" Text="Slow"/><ToggleMenuFlyoutItem x:Name="FastItem" Text="Fast"/>
+                    </MenuFlyoutSubItem></MenuFlyout></Button.Flyout></Button>
+                </Grid>
+            </ControlTemplate>
+            """;
+        Mux.Controls.ContentControl Make()
+        {
+            var made = new Mux.Controls.ContentControl { Template = (Mux.Controls.ControlTemplate)Mux.Markup.XamlReader.Load(xaml) };
+            made.ApplyTemplate();
+            return made;
+        }
+        static string Marks(Mux.Controls.ContentControl c)
+        {
+            var root = (Mux.Controls.Grid)Mux.Media.VisualTreeHelper.GetChild(c, 0);
+            var sub = (Mux.Controls.MenuFlyoutSubItem)((Mux.Controls.MenuFlyout)((Mux.Controls.Button)root.Children[0]).Flyout).Items[0];
+            return string.Join(" ", sub.Items.Select(i => ((Mux.Controls.ToggleMenuFlyoutItem)i).IsChecked));
+        }
+        var first = Make();
+        var second = Make();
+        Mux.VisualStateManager.GoToState(first, "Slow", false);
+        Check(Marks(first) == "True False" && Marks(second) == "False False", $"a state marks an item of a submenu, of its own control only: {Marks(first)}, {Marks(second)}");
+        Mux.VisualStateManager.GoToState(first, "Fast", false);
+        Check(Marks(first) == "False True", $"and the next state another one: {Marks(first)}");
+        Check(new Uno.UI.Xaml.Controls.SystemFocusVisual().Visibility == Mux.Visibility.Collapsed, "the focus frame is hidden before anything has the focus");
     }
 
     /* theme dictionaries inside a template, and brushes there whose colour is bound to the templated parent (the rows of
