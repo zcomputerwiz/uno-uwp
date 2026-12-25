@@ -1295,9 +1295,9 @@ public static unsafe partial class XbfLoader
      * <StaticResource x:Key ResourceKey/> (another resource under a second key) and enumeration values written as
      * element text (<ApplicationTheme x:Key>Dark</ApplicationTheme>) */
     /* Value gets the dictionary the entry goes into and the root */
-    sealed record Deferred(string? Theme, string Key, Func<Mux.ResourceDictionary, Mux.ResourceDictionary, object?> Value);
+    internal sealed record Deferred(string? Theme, string Key, Func<Mux.ResourceDictionary, Mux.ResourceDictionary, object?> Value);
 
-    static List<Deferred> TakeDeferred(XElement dict)
+    internal static List<Deferred> TakeDeferred(XElement dict)
     {
         var deferred = new List<Deferred>();
         void Scan(XElement d, string? theme)
@@ -1390,16 +1390,18 @@ public static unsafe partial class XbfLoader
                 e.ReplaceWith(copy);
                 continue;
             }
+            if (e.Ancestors().FirstOrDefault(a => a.Parent?.Name.LocalName == "ResourceDictionary.ThemeDictionaries")?.Attribute(X + "Key")?.Value is { } theme)
+                e.SetAttributeValue("Theme", theme);
             e.Name = shimNamespace + nameof(ResourceAlias);
             InDictionary(e);
         }
     }
 
-    /* runs the lookup with Uno's ambient requested theme set to the theme dictionary's ("Default" is dark): its resource lookups
+    /* runs the lookup with Uno's ambient requested theme set to the theme dictionary's ("Default" and "Dark" are dark): its resource lookups
      * read the active theme from there, not from an argument */
     internal static object? InTheme(string? theme, Func<object?> lookup)
     {
-        var scope = theme switch { "Default" => "Dark", "Light" => "Light", _ => null };
+        var scope = theme switch { "Default" or "Dark" => "Dark", "Light" => "Light", _ => null };
         IDisposable? opened = null;
         if (scope != null)
             try
@@ -1423,11 +1425,13 @@ public static unsafe partial class XbfLoader
         Mux.Application.Current?.Resources is { } resources ? FindInTheme(resources, key, theme) : null;
 
     /* the resource in the theme dictionary named theme ("Default" is the dark one), in the dictionary, its merged
-     * dictionaries and their theme dictionaries */
+     * dictionaries and their theme dictionaries. One dictionary calls the dark theme "Dark" (Media Player), another "Default" (WinUI's):
+     * one without the name that is looked for is asked for the other */
     static object? FindInTheme(Mux.ResourceDictionary d, string key, string theme, int depth = 0)
     {
         if (depth > 8) return null;
-        if (d.ThemeDictionaries.TryGetValue(theme, out var t) && t is Mux.ResourceDictionary td)
+        var other = theme switch { "Dark" => "Default", "Default" => "Dark", _ => null };
+        if ((d.ThemeDictionaries.TryGetValue(theme, out var t) || (other != null && d.ThemeDictionaries.TryGetValue(other, out t))) && t is Mux.ResourceDictionary td)
         {
             if (td.TryGetValue(key, out var v)) return v;
             if (FindInTheme(td, key, theme, depth + 1) is { } nested) return nested;
@@ -1535,7 +1539,7 @@ public static unsafe partial class XbfLoader
     [System.Text.RegularExpressions.GeneratedRegex(@"^\{\s*(?:StaticResource|ThemeResource)\s+(?:ResourceKey\s*=\s*)?([^}\s]+)\s*\}$")]
     private static partial System.Text.RegularExpressions.Regex ResourceMarkup();
 
-    static void ApplyDeferred(Mux.ResourceDictionary root, List<Deferred> deferred)
+    internal static void ApplyDeferred(Mux.ResourceDictionary root, List<Deferred> deferred)
     {
         foreach (var d in deferred)
         {

@@ -543,6 +543,7 @@ static unsafe class SelfTest
             TimesInResources();
             TemplateSetterTargets();
             TemplateSetterInSubmenu();
+            AliasesPerTheme();
             TemplateThemeResources();
             FocusOperations();
             AccentColors();
@@ -2360,6 +2361,38 @@ static unsafe class SelfTest
         Mux.VisualStateManager.GoToState(control, "Off", false);
         Check(X() == 0 && Y() == 0 && border.Background.Opacity == 1 && knob.Opacity == 1,
               $"and back: {X()} {Y()} {border.Background.Opacity} {knob.Opacity}");
+    }
+
+    /* an alias in a theme dictionary names the resource of the same theme, also when one dictionary calls the dark theme "Dark" and the
+     * other "Default" (the bars of Media Player over a video); in a dictionary of its own and in the resources of a page */
+    static void AliasesPerTheme()
+    {
+        const string ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
+        static string Themes(string dark, string inDark, string inLight) =>
+            $"<ResourceDictionary.ThemeDictionaries><ResourceDictionary x:Key='{dark}'>{inDark}</ResourceDictionary><ResourceDictionary x:Key='Light'>{inLight}</ResourceDictionary></ResourceDictionary.ThemeDictionaries>";
+        static string Brush(int n) => $"<SolidColorBrush x:Key='WexThemed' Color='#FF0{n}0{n}0{n}'/>";
+        const string alias = "<StaticResource x:Key='WexThemedAlias' ResourceKey='WexThemed'/>";
+        static byte? Red(Mux.ResourceDictionary d, string theme) =>
+            d.ThemeDictionaries.TryGetValue(theme, out var t) && ((Mux.ResourceDictionary)t).TryGetValue("WexThemedAlias", out var b) ? (b as Mux.Media.SolidColorBrush)?.Color.R : null;
+        foreach (var (outer, inner) in new[] { ("Dark", "Default"), ("Default", "Dark"), ("Default", "Default") })
+        {
+            var e = System.Xml.Linq.XElement.Parse($"<ResourceDictionary {ns}><ResourceDictionary.MergedDictionaries><ResourceDictionary>{Themes(inner, Brush(2), Brush(1))}</ResourceDictionary>" +
+                $"</ResourceDictionary.MergedDictionaries>{Themes(outer, alias, alias)}</ResourceDictionary>");
+            var deferred = XbfLoader.TakeDeferred(e);
+            var d = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load(e.ToString());
+            XbfLoader.ApplyDeferred(d, deferred);
+            Check(Red(d, outer) == 2 && Red(d, "Light") == 1, $"an alias under {outer} of a resource under {inner}: {Red(d, outer)}, light {Red(d, "Light")}");
+        }
+        var added = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load($"<ResourceDictionary {ns}>{Themes("Default", Brush(2), Brush(1))}</ResourceDictionary>");
+        Mux.Application.Current.Resources.MergedDictionaries.Add(added);
+        try
+        {
+            var page = System.Xml.Linq.XElement.Parse($"<Grid {ns}><Grid.Resources><ResourceDictionary>{Themes("Dark", alias, alias)}</ResourceDictionary></Grid.Resources></Grid>");
+            XbfLoader.AliasResources(page);
+            var d = ((Mux.Controls.Grid)Mux.Markup.XamlReader.Load(page.ToString())).Resources;
+            Check(Red(d, "Dark") == 2 && Red(d, "Light") == 1, $"an alias under Dark in the resources of a page: {Red(d, "Dark")}, light {Red(d, "Light")}");
+        }
+        finally { Mux.Application.Current.Resources.MergedDictionaries.Remove(added); }
     }
 
     /* a visual state setter in a template whose target is an item of a submenu (the speeds of Media Player), and the focus frame, which
