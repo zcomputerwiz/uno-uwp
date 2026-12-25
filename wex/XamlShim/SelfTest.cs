@@ -572,6 +572,7 @@ static unsafe class SelfTest
             OrderOfHeldBack();
             ValueOfOwnType();
             TimesOfOwnProperties();
+            LinkToPlayer();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1181,6 +1182,51 @@ static unsafe class SelfTest
         }
     }
     sealed class OwnTypeInMetadata : NativeStandInObject;
+
+    /* the system's player behind Uno's element, both ways: no source and muted, nothing is to be heard */
+    static unsafe void LinkToPlayer()
+    {
+        Check(NativePlayer.HasMembers, "Uno's session and transport controls have the members the link to a player uses");
+        var h = HString.Create("Windows.Media.Playback.MediaPlayer");
+        IntPtr p;
+        int hr = RoActivateInstance(h, &p);
+        HString.Delete(h);
+        if (hr < 0) { Check(true, $"no media player on this system ({hr:x8}): the link is not tested"); return; }
+        var native = Boxing.UnboxObject(p)!;
+        var iid = new Guid("381a83cb-6fff-499b-8d64-2885dfc1249e");
+        System.Runtime.InteropServices.Marshal.ThrowExceptionForHR(Ccw.QueryInterface(p, iid, out var player));
+        Ccw.ComRelease(p);
+        var v = *(IntPtr**)player;
+        var putMuted = (delegate* unmanaged[Stdcall]<IntPtr, byte, int>)v[19];
+        var getVolume = (delegate* unmanaged[Stdcall]<IntPtr, double*, int>)v[22];
+        var putVolume = (delegate* unmanaged[Stdcall]<IntPtr, double, int>)v[23];
+        putMuted(player, 1);
+        putVolume(player, 0.25);
+        var element = new Microsoft.UI.Xaml.Controls.MediaPlayerElement();
+        var link = NativePlayer.Connect(element, native, null);
+        double volume = 0;
+        getVolume(player, &volume);
+        Check(link != null && volume == 0.25, $"a player given to an element that is not loaded keeps its volume: {volume}");
+        if (link != null)
+        {
+            link.Uno.Volume = 0.75;
+            getVolume(player, &volume);
+            Check(volume == 0.25, $"before the element is loaded Uno commands nothing: {volume}");
+            link.Start();
+            link.Refresh();
+            Check(link.Uno.Volume == 0.25 && link.Uno.IsMuted && link.Uno.PlaybackSession.PlaybackState == Windows.Media.Playback.MediaPlaybackState.None,
+                  $"Uno's player follows: volume {link.Uno.Volume}, muted {link.Uno.IsMuted}, {link.Uno.PlaybackSession.PlaybackState}");
+            link.Uno.Volume = 0.5;
+            getVolume(player, &volume);
+            Check(volume == 0.5, $"Uno's controls command the player: volume {volume}");
+            NativePlayer.Connect(element, null, link);
+            link.Uno.Volume = 1;
+            getVolume(player, &volume);
+            Check(volume == 0.5, $"a player that was taken away is left alone: volume {volume}");
+        }
+        Ccw.ComRelease(player);
+    }
+    [System.Runtime.InteropServices.DllImport("combase.dll")] static extern unsafe int RoActivateInstance(IntPtr classId, IntPtr* instance);
 
     /* own properties of a time and of a date, as measured on Windows (host probe dp1): zero at first, a bound value as it is */
     static void TimesOfOwnProperties()

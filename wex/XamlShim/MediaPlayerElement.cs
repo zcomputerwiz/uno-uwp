@@ -3,7 +3,7 @@
 //
 // Windows.UI.Xaml.Controls.MediaPlayerElement over Uno's. The player and the source are the system's objects
 // (Windows.Media.Playback), which Uno's element cannot take: they are kept here and given back as they are. The element
-// shows its transport controls and no picture; the player says itself what it can play. The same for the MediaPlayerPresenter,
+// shows its transport controls, which follow the player (NativePlayer), and no picture. The same for the MediaPlayerPresenter,
 // the part of the element's template for the picture.
 namespace XamlShim.Abi;
 
@@ -14,6 +14,7 @@ public unsafe partial class UI_Xaml_Controls_MediaPlayerElement
     static readonly Guid IID_IMediaPlaybackSource = new("ef9dc2bc-9317-4696-b051-2bad643177b5");
 
     object? player, source;     /* NativeObject, which holds the reference */
+    NativePlayer? link;
 
     int IUI_Xaml_Controls_IMediaPlayerElement_Abi.get_MediaPlayer(IntPtr* result)
     {
@@ -23,7 +24,12 @@ public unsafe partial class UI_Xaml_Controls_MediaPlayerElement
 
     int IUI_Xaml_Controls_IMediaPlayerElement_Abi.SetMediaPlayer(IntPtr mediaPlayer)
     {
-        player = Boxing.Unbox(mediaPlayer);
+        var given = Boxing.Unbox(mediaPlayer);
+        if (!Equals(given, player))
+        {
+            player = given;
+            if (UnoObject is Microsoft.UI.Xaml.Controls.MediaPlayerElement element) link = NativePlayer.Connect(element, given, link);
+        }
         return source == null ? 0 : Pass();
     }
 
