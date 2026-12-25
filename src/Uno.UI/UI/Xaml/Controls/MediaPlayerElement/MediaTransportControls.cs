@@ -1264,6 +1264,9 @@ namespace Microsoft.UI.Xaml.Controls
 			}
 		}
 
+		// WinUI's m_isAudioOnly: there is no picture that the controls could be in the way of, so they stay.
+		private bool IsAudioOnly => _mediaPlayer is { IsVideo: false };
+
 		/// <summary>
 		/// Helper to check if conditions are met to hide control panel.
 		/// </summary>
@@ -1272,8 +1275,8 @@ namespace Microsoft.UI.Xaml.Controls
 			var isAutoShowHide = ShowAndHideAutomatically;
 			var result =
 				m_controlPanelIsVisible &&
+				!IsAudioOnly &&
 #if !HAS_UNO
-				!m_isAudioOnly &&
 				!m_hasError &&
 #endif
 #if HAS_UNO // m_shouldDismissControlPanel is set when the playback state changes from buffering to playing and on VLC-backed implementations of MPE, seeking causes a sequence of buffer-play-buffer-play states which keep showing and hiding the controls. cf. https://github.com/unoplatform/uno/issues/20346
