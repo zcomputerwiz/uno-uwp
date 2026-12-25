@@ -48,6 +48,19 @@ public static unsafe partial class NativeControls
         lock (module) return module.DefineType(name, TypeAttributes.Public | TypeAttributes.Class, typeof(Microsoft.UI.Xaml.Controls.Page)).CreateType();
     }
 
+    /* a control type with the overrides of NativeOverrides, without an application behind it, for the self-test */
+    internal static Type TestControl(string name, Type unoBase)
+    {
+        lock (module)
+        {
+            var builder = module.DefineType(name, TypeAttributes.Public | TypeAttributes.Class, unoBase);
+            NativeOverrides.Define(builder, unoBase);
+            return builder.CreateType();
+        }
+    }
+
+    internal static void TestNative(object self, ShimObject application) => natives.AddOrUpdate(self, new NativeRef(Ccw.Get(application)));
+
     static readonly ConditionalWeakTable<object, object> inApply = new();
     static readonly MethodInfo inControlBase = typeof(NativeControls).GetMethod(nameof(InControlBase))!;
     static readonly MethodInfo callControlOverride = typeof(NativeControls).GetMethod(nameof(CallControlOverride))!;
@@ -655,6 +668,9 @@ public static unsafe partial class NativeControls
                     builder.DefineMethodOverride(method, unoMethod);
                 }
 
+            /* and those that tell it about a change (OnContentChanged, OnValueChanged) */
+            NativeOverrides.Define(builder, unoBase);
+
             /* a page's OnNavigatedTo, OnNavigatedFrom and OnNavigatingFrom are the application's (Uno's do nothing) */
             if (typeof(Microsoft.UI.Xaml.Controls.Page).IsAssignableFrom(unoBase)) PageNavigation.DefineOverrides(builder, unoBase);
 
@@ -749,7 +765,7 @@ public static unsafe partial class NativeControls
     static readonly MethodInfo setAttached = typeof(NativeControls).GetMethod(nameof(SetAttached))!;
     static readonly MethodInfo getAttached = typeof(NativeControls).GetMethod(nameof(GetAttached))!;
 
-    static IntPtr Native(object self) => natives.TryGetValue(self, out var n) ? n.Pointer : IntPtr.Zero;
+    internal static IntPtr Native(object self) => natives.TryGetValue(self, out var n) ? n.Pointer : IntPtr.Zero;
 
     /* the application's object behind a stand-in (not AddRef'd), or zero */
     public static IntPtr NativeOf(object self) => Native(self);

@@ -39,8 +39,15 @@ public static unsafe partial class XbfLoader
         if (top.Name.LocalName == "ResourceDictionary" && target is ShimObject { UnoObject: Mux.ResourceDictionary into })
         {
             var what = Path.GetFileNameWithoutExtension(relative);
+            var connects = MarkDictionary(top, relative);       /* before the files it merges come in, whose ids are not this class's */
             InlineMerged(top, PackageFiles(), 0, what, removeMissing: false, FolderOf(named));
-            var loaded = BuildDictionary(top, top.Elements().Select(e => new XElement(e)).ToList(), what);
+            if (connects) XamlConnection.Register(relative, component);
+            Mux.ResourceDictionary loaded;
+            var own = XamlConnection.Begin();
+            try { loaded = BuildDictionary(top, top.Elements().Select(e => new XElement(e)).ToList(), what); }
+            finally { own.Dispose(); }
+            /* what is built already; the elements of the templates connect when they are built */
+            foreach (var (id, o) in own.Objects) if (o is Mux.DependencyObject d) XamlConnection.ConnectLate(relative, id, d);
             foreach (var kv in loaded) into[kv.Key] = kv.Value;
             foreach (var kv in loaded.ThemeDictionaries) into.ThemeDictionaries[kv.Key] = kv.Value;
             foreach (var m in loaded.MergedDictionaries.ToList()) { loaded.MergedDictionaries.Remove(m); into.MergedDictionaries.Add(m); }
@@ -738,6 +745,25 @@ public static unsafe partial class XbfLoader
                 else dictionary.Add(part);
             e.ReplaceWith(dictionary);
         }
+    }
+
+    /* the connection ids of a dictionary with a class of its own (x:Bind in its templates: the text of Media Player's time displays), written
+     * on its elements as a page's are; BuildDictionary takes x:ConnectionId away. True when there are any. */
+    internal static bool MarkDictionary(XElement top, string file)
+    {
+        var any = false;
+        foreach (var e in top.Descendants().Where(e => e.Attribute(X + "ConnectionId") != null).ToList())
+        {
+            if (e.Name.LocalName.EndsWith("Template", StringComparison.Ordinal)) continue;    /* the bindings of a template are asked for by its elements */
+            if (NativeControls.ApplicationType(e.Name.Namespace, e.Name.LocalName) is { } own && typeof(NativeStandInObject).IsAssignableFrom(NativeControls.StandIn(own))) continue;
+            if (e.Ancestors().FirstOrDefault(a => a.Name.LocalName.EndsWith("Template", StringComparison.Ordinal) && !a.Name.LocalName.Contains('.')) is { Name.LocalName: "ControlTemplate" } template &&
+                template.Attribute(X + "ConnectionId") is { } templateId)
+                e.SetAttributeValue(shimNamespace + "XamlConnection.Template", templateId.Value);
+            e.SetAttributeValue(shimNamespace + "XamlConnection.Host", file);
+            e.SetAttributeValue(shimNamespace + "XamlConnection.Id", e.Attribute(X + "ConnectionId")!.Value);
+            any = true;
+        }
+        return any;
     }
 
     /* a resource dictionary from the entries of a compiled XAML file's root (its X.Resources) */

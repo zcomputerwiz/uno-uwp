@@ -90,15 +90,23 @@ public sealed class FamilyListFonts : IFontProvider
     }
 
     public IFont? CreateFont(byte[] data, string? familyNameHint, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize) =>
-        inner.CreateFont(data, familyNameHint, weight, stretch, style, fontSize);
+        IconAliasFont.For(inner.CreateFont(data, familyNameHint, weight, stretch, style, fontSize));
 
-    public IFontFile LoadFontFile(Stream stream) => inner.LoadFontFile(stream);
+    public IFontFile LoadFontFile(Stream stream) => new FontFile(inner.LoadFontFile(stream));
+
+    /* the fonts of a file (Uno's way for the fonts of a package) with the symbols of IconAliasFont, too */
+    sealed class FontFile(IFontFile file) : IFontFile
+    {
+        public IFont? CreateFont(string? familyNameHint, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize) =>
+            IconAliasFont.For(file.CreateFont(familyNameHint, weight, stretch, style, fontSize));
+        public void Dispose() => file.Dispose();
+    }
 
     public IFont? MatchFamily(string familyName, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize) =>
-        inner.MatchFamily(familyName, weight, stretch, style, fontSize);
+        IconAliasFont.For(inner.MatchFamily(familyName, weight, stretch, style, fontSize));
 
-    public ValueTask<IFont?> MatchFamilyAsync(string familyName, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize) =>
-        inner.MatchFamilyAsync(familyName, weight, stretch, style, fontSize);
+    public async ValueTask<IFont?> MatchFamilyAsync(string familyName, FontWeight weight, FontStretch stretch, FontStyle style, float fontSize) =>
+        IconAliasFont.For(await inner.MatchFamilyAsync(familyName, weight, stretch, style, fontSize));
 
     public IFont GetDefaultFont(FontWeight weight, FontStretch stretch, FontStyle style, float fontSize) =>
         inner.GetDefaultFont(weight, stretch, style, fontSize);

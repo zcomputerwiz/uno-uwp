@@ -106,7 +106,7 @@ public static unsafe class XamlConnection
 
     /* an element of a template, built after the load: the binding connector of its id (x:Bind of the template), and the
      * application's Connect, as for the page's own elements */
-    static void ConnectLate(string host, int id, Mux.DependencyObject element)
+    internal static void ConnectLate(string host, int id, Mux.DependencyObject element)
     {
         IntPtr component;
         lock (hosts) { if (!hosts.TryGetValue(host, out component)) return; }

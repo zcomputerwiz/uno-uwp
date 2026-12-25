@@ -573,6 +573,9 @@ static unsafe class SelfTest
             ValueOfOwnType();
             TimesOfOwnProperties();
             LinkToPlayer();
+            IconUnderTwoNumbers();
+            OverridesOfChanges();
+            BindingsOfADictionary();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1182,6 +1185,105 @@ static unsafe class SelfTest
         }
     }
     sealed class OwnTypeInMetadata : NativeStandInObject;
+
+    /* a dictionary with a class of its own whose control template has compiled bindings: the elements reach the application's connector and the bindings
+     * of the control the template is applied to */
+    static void BindingsOfADictionary()
+    {
+        var top = System.Xml.Linq.XElement.Parse("""
+            <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Own.Templates">
+              <ControlTemplate x:Key="T" x:ConnectionId="2" TargetType="ContentControl"><TextBlock x:Name="Words" x:ConnectionId="3"/></ControlTemplate>
+              <ControlTemplate x:Key="Plain" TargetType="ContentControl"><TextBlock/></ControlTemplate>
+            </ResourceDictionary>
+            """);
+        var application = new ConnectorOfTest();
+        var marked = XbfLoader.MarkDictionary(top, "Own\\Templates.xbf");
+        XamlConnection.Register("Own\\Templates.xbf", Ccw.Get(application));
+        var dictionary = XbfLoader.BuildDictionary(top, top.Elements().Select(e => new System.Xml.Linq.XElement(e)).ToList(), "test");
+        var control = new Microsoft.UI.Xaml.Controls.ContentControl { Template = (Microsoft.UI.Xaml.Controls.ControlTemplate)dictionary["T"] };
+        control.ApplyTemplate();
+        Check(marked && string.Join(" ", application.Heard) == "component 3 TextBlock bindings for 2 ContentControl bindings 3 TextBlock",
+              $"compiled bindings in the template of a dictionary: {string.Join(" ", application.Heard)}");
+    }
+    sealed unsafe class ConnectorOfTest(List<string>? heard = null, string who = "component") : ShimObject, IUI_Xaml_Markup_IComponentConnector_Abi, IUI_Xaml_Markup_IComponentConnector2_Abi
+    {
+        public readonly List<string> Heard = heard ?? [];
+        internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [
+            (UI_Xaml_Markup_IComponentConnector_Vtbl.Iid, UI_Xaml_Markup_IComponentConnector_Vtbl.Vtbl, UI_Xaml_Markup_IComponentConnector_Vtbl.Implements),
+            (UI_Xaml_Markup_IComponentConnector2_Vtbl.Iid, UI_Xaml_Markup_IComponentConnector2_Vtbl.Vtbl, UI_Xaml_Markup_IComponentConnector2_Vtbl.Implements),
+        ];
+        int IUI_Xaml_Markup_IComponentConnector_Abi.Connect(int id, IntPtr target) { Heard.Add($"{who} {id} {Boxing.UnboxObject(target)?.GetType().Name}"); return 0; }
+        int IUI_Xaml_Markup_IComponentConnector2_Abi.GetBindingConnector(int id, IntPtr target, IntPtr* result)
+        {
+            Heard.Add($"bindings for {id} {Boxing.UnboxObject(target)?.GetType().Name}");
+            *result = Ccw.Get(new ConnectorOfTest(Heard, "bindings"), Iids.UI_Xaml_Markup_IComponentConnector);
+            return 0;
+        }
+    }
+
+    /* an application's own slider and content control: its overrides hear of each change, also of one they make themselves, and their call to the
+     * base runs Uno's method once */
+    static void OverridesOfChanges()
+    {
+        NativeOverrides.TakeOwnBlocks = true;
+        try
+        {
+            var heard = new List<string>();
+            var slider = (Microsoft.UI.Xaml.Controls.Slider)Activator.CreateInstance(NativeControls.TestControl("Own.TestSlider", typeof(Microsoft.UI.Xaml.Controls.Slider)))!;
+            NativeControls.TestNative(slider, new OverridesOfTest(slider, heard));
+            var raised = new List<string>();
+            slider.ValueChanged += (_, e) => raised.Add($"{e.OldValue}>{e.NewValue}");
+            slider.Value = 20;
+            Check(string.Join(" ", heard) == "value 0>20 value 20>25" && raised.Contains("0>20") && raised.Contains("20>25") && raised.Count == 2 && slider.Value == 25,
+                  $"an own slider that corrects its value: heard {string.Join(" ", heard)}, events {string.Join(" ", raised)}, value {slider.Value}");
+            heard.Clear();
+            var content = (Microsoft.UI.Xaml.Controls.ContentControl)Activator.CreateInstance(NativeControls.TestControl("Own.TestContent", typeof(Microsoft.UI.Xaml.Controls.ContentControl)))!;
+            NativeControls.TestNative(content, new OverridesOfTest(content, heard));
+            content.Content = "0:00:05";
+            content.Content = 1.5;
+            content.Content = null;
+            Check(string.Join(" ", heard) == "content null>0:00:05 content 0:00:05>1.5 content 1.5>null", $"an own content control hears of its content: {string.Join(" ", heard)}");
+        }
+        finally { NativeOverrides.TakeOwnBlocks = false; }
+    }
+    sealed unsafe class OverridesOfTest(object control, List<string> heard) : ShimObject, IUI_Xaml_Controls_IContentControlOverrides_Abi, IUI_Xaml_Controls_Primitives_IRangeBaseOverrides_Abi
+    {
+        internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [
+            (UI_Xaml_Controls_IContentControlOverrides_Vtbl.Iid, UI_Xaml_Controls_IContentControlOverrides_Vtbl.Vtbl, UI_Xaml_Controls_IContentControlOverrides_Vtbl.Implements),
+            (UI_Xaml_Controls_Primitives_IRangeBaseOverrides_Vtbl.Iid, UI_Xaml_Controls_Primitives_IRangeBaseOverrides_Vtbl.Vtbl, UI_Xaml_Controls_Primitives_IRangeBaseOverrides_Vtbl.Implements),
+        ];
+        int IUI_Xaml_Controls_Primitives_IRangeBaseOverrides_Abi.OnValueChanged(double from, double to)
+        {
+            heard.Add($"value {from}>{to}");
+            Base("OnValueChanged", from, to);
+            if (to == 20) ((Microsoft.UI.Xaml.Controls.Slider)control).Value = 25;
+            return 0;
+        }
+        int IUI_Xaml_Controls_IContentControlOverrides_Abi.OnContentChanged(IntPtr from, IntPtr to)
+        {
+            object? a = Boxing.UnboxObject(from), b = Boxing.UnboxObject(to);
+            heard.Add($"content {a ?? "null"}>{b ?? "null"}");
+            Base("OnContentChanged", a, b);
+            return 0;
+        }
+        void Base(string name, params object?[] arguments) =>
+            control.GetType().GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.Invoke(control, arguments);
+    }
+
+    /* the pause symbol that Windows' icon font has twice and Uno's once: both numbers are the same glyph; others stay missing */
+    static void IconUnderTwoNumbers()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "Uno.Fonts.Fluent", "Fonts", "uno-fluentui-assets.ttf");
+        using var stream = File.OpenRead(file);
+        using var loaded = FamilyListFonts.Create().LoadFontFile(stream);     /* as Uno loads the font of a package */
+        var font = loaded.CreateFont(null, Microsoft.UI.Text.FontWeights.Normal, Windows.UI.Text.FontStretch.Normal, Windows.UI.Text.FontStyle.Normal, 20);
+        var asked = font?.Shape("\uE62E", Uno.UI.Composition.Drawing.TextDirection.LeftToRight).Glyphs;
+        var same = font?.Shape("\uF8AE", Uno.UI.Composition.Drawing.TextDirection.LeftToRight).Glyphs;
+        Check(font != null && asked is [> 0] && same is [> 0] && asked[0] == same[0] && font.ContainsGlyph(0xE62E) && font.GetGlyphIndex(0xE62E) == same[0] && !font.ContainsGlyph(0xE000),
+              $"the pause symbol under both of its numbers: glyphs {asked?[0]}, {same?[0]}");
+    }
 
     /* the system's player behind Uno's element, both ways: no source and muted, nothing is to be heard */
     static unsafe void LinkToPlayer()

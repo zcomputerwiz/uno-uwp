@@ -616,7 +616,7 @@ public unsafe partial class UI_Xaml_Window
                             /* the values of the properties the application registered for this element's type */
                             string.Concat(DependencyProperties.Registered.Where(r => r.Key.Owner.IsInstanceOfType(fe))
                                 .Select(r => $" {r.Key.Name}={Short(fe.GetValue(r.Value))}")) +
-                            (fe is Microsoft.UI.Xaml.Controls.ContentControl cc0 ? $" content {cc0.Content?.GetType().Name ?? "null"}" :
+                            (fe is Microsoft.UI.Xaml.Controls.ContentControl cc0 ? $" content {(cc0.Content is string words ? $"'{words}'" : cc0.Content?.GetType().Name ?? "null")}" :
                              fe is Microsoft.UI.Xaml.Controls.ContentPresenter cp0 ? $" content {cp0.Content?.GetType().Name ?? "null"} cppad {cp0.Padding} bt {cp0.BorderThickness} margin {cp0.Margin} cr {cp0.CornerRadius} desired {cp0.DesiredSize} avail {Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetAvailableSize(cp0)} cpva {cp0.VerticalContentAlignment} bounds {cp0.TextLineBounds}" : "") +
                             /* a button's style chain: setters per level and which of the font/padding/template it sets */
                             (fe is Microsoft.UI.Xaml.Controls.Button btn

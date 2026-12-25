@@ -9,7 +9,7 @@ of the cached build. Imported by XamlShim.csproj.
   <PropertyGroup>
     <WexUnoUiVersion>7.0.65</WexUnoUiVersion>
     <WexUnoUiBase>30034eefe42ecf5f3e3fff7d49a05340aaa0152e</WexUnoUiBase>
-    <WexUnoUiCommit>b564251b6a12a914f3b3fad0855cd250fa4ca9c3</WexUnoUiCommit>
-    <WexUnoUiSha256>44f8155561770a57fa232e46c35b864f0dceccd9ceb4144c1936bd263977df91</WexUnoUiSha256>
+    <WexUnoUiCommit>4b91d78ac2a43a71cc441ba8715166744a33f7bf</WexUnoUiCommit>
+    <WexUnoUiSha256>c5001bdb45a08d32ecae8eb70b944821d090908c9a5049acb829ddde7973e412</WexUnoUiSha256>
   </PropertyGroup>
 </Project>
