@@ -9,6 +9,10 @@
 // loaded (its OnLoaded, before the event), which Windows does not do, and stops it when it gets one: both come while the link does not work.
 // The player's events come on threads of its own, Uno's handlers want the element's: an event only asks for one Refresh there, which reads the
 // player's state. The position goes to Uno's session as "from the player"; as "position changed" it would be written back, a seek each time.
+//
+// A medium that cannot be opened: the player says so, for an item of a list only the list does. The controls show it until something is opened or the
+// list goes on (WinUI's MediaTransportControls, HandleMediaFailed and HandleItemMediaFailed). The list is watched from the player's own event, whose
+// next one may be the failure already.
 using System.Reflection;
 using Uno.Foundation.Extensibility;
 using Uno.Media.Playback;
@@ -27,10 +31,16 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     static readonly Guid IID_IMediaPlaybackList = new("7f77ee9c-dc42-4e26-a98d-7850df8ec925");
     static readonly Guid SessionHandler = Handler("MediaPlaybackSession", "c32b683d-0407-41ba-8946-8b345a5a5435");
     static readonly Guid PlayerHandler = Handler("MediaPlayer", "381a83cb-6fff-499b-8d64-2885dfc1249e");
-    static Guid Handler(string sender, string iid) => PInterface.Iid("pinterface({9de1c534-6ae1-11e0-84e1-18a905bcc53f};rc(Windows.Media.Playback." + sender + ";{" + iid +
-                                                                     "});cinterface(IInspectable))");
+    static readonly Guid FailedHandler = Handler("MediaPlayer", "381a83cb-6fff-499b-8d64-2885dfc1249e", "MediaPlayerFailedEventArgs", "2744e9b9-a7e3-4f16-bac4-7914ebc08301");
+    static readonly Guid ItemFailedHandler = Handler("MediaPlaybackList", "7f77ee9c-dc42-4e26-a98d-7850df8ec925", "MediaPlaybackItemFailedEventArgs", "7703134a-e9a7-47c3-862c-c656d30683d4");
+    static readonly Guid ItemChangedHandler = Handler("MediaPlaybackList", "7f77ee9c-dc42-4e26-a98d-7850df8ec925", "CurrentMediaPlaybackItemChangedEventArgs", "1743a892-5c43-4a15-967a-572d2d0f26c6");
+    static Guid Handler(string sender, string iid, string? args = null, string argsIid = "") => PInterface.Iid(
+        "pinterface({9de1c534-6ae1-11e0-84e1-18a905bcc53f};rc(Windows.Media.Playback." + sender + ";{" + iid + "});" +
+        (args == null ? "cinterface(IInspectable))" : "rc(Windows.Media.Playback." + args + ";{" + argsIid + "}))"));
 
     /* the slots of the interfaces (Windows' metadata) */
+    const int PlayerAddOpened = 25, PlayerAddFailed = 29, Player3AddSourceChanged = 8, ListAddItemFailed = 6, ListAddItemChanged = 8, FailedGetError = 6, ItemFailedGetError = 7,
+              ItemErrorGetCode = 6;
     const int PlayerGetLooping = 15, PlayerPutLooping = 16, PlayerGetMuted = 18, PlayerPutMuted = 19, PlayerGetVolume = 22, PlayerPutVolume = 23, PlayerAddVolumeChanged = 37,
               PlayerPlay = 45, PlayerPause = 46, Player3AddMutedChanged = 6, Player3GetSession = 24, Player3StepForward = 25, Player3StepBackward = 26,
               SessionAddStateChanged = 6, SessionAddRateChanged = 8, SessionAddSeekCompleted = 10, SessionAddBufferingChanged = 16, SessionAddDurationChanged = 20,
@@ -44,8 +54,9 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     static readonly MethodInfo? putDuration = typeof(MediaPlaybackSession).GetProperty("NaturalDuration", Any)?.GetSetMethod(true);
     static readonly MethodInfo? setPlayer = typeof(MuxControls.MediaTransportControls).GetMethod("SetMediaPlayer", Any);
     static readonly MethodInfo? updateMuted = typeof(MuxControls.MediaTransportControls).GetMethod("UpdateVolumeMuteStates", Any);
+    static readonly MethodInfo? setError = typeof(MuxControls.MediaTransportControls).GetMethod("SetMediaError", Any);
     /* what this file needs of Uno's own members, for the self-test */
-    internal static bool HasMembers => putState != null && putPosition != null && putDuration != null && setPlayer != null && updateMuted != null;
+    internal static bool HasMembers => putState != null && putPosition != null && putDuration != null && setPlayer != null && updateMuted != null && setError != null;
 
     [ThreadStatic] static NativePlayer? next;
     static bool registered;
@@ -63,6 +74,14 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     /* a seek that Uno's controls asked for: its target is the position until the player says it is done */
     TimeSpan seekTarget;
     long seekUntil;
+    /* the last failure, a MediaPlayerError, and the one the controls show */
+    const int NoError = -1;
+    internal volatile int Error = NoError;
+    int shownError = NoError;
+    /* the source, when it is a list */
+    readonly object listLock = new();
+    readonly List<(IntPtr Object, int Remove, long Token)> listEvents = new();
+    IntPtr list;
 
     NativePlayer(MuxControls.MediaPlayerElement element, IntPtr player)
     {
@@ -108,19 +127,24 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
         duration = position = null;
         volume = null;
         muted = null;
+        Error = NoError;
         foreach (var slot in new[] { SessionAddStateChanged, SessionAddRateChanged, SessionAddBufferingChanged, SessionAddDurationChanged, SessionAddPositionChanged, SessionAddVideoSizeChanged })
-            Add(session, slot, SessionHandler, false);
-        Add(session, SessionAddSeekCompleted, SessionHandler, true);
-        Add(player, PlayerAddVolumeChanged, PlayerHandler, false);
-        Add(player3, Player3AddMutedChanged, PlayerHandler, false);
+            Add(events, session, slot, SessionHandler);
+        Add(events, session, SessionAddSeekCompleted, SessionHandler, (self, _) => Volatile.Write(ref self.seekUntil, 0));
+        Add(events, player, PlayerAddVolumeChanged, PlayerHandler);
+        Add(events, player3, Player3AddMutedChanged, PlayerHandler);
+        Add(events, player, PlayerAddOpened, PlayerHandler, (self, _) => self.Error = NoError);
+        Add(events, player, PlayerAddFailed, FailedHandler, (self, args) => self.Error = Known(Get<int>(args, FailedGetError)));
+        Add(events, player3, Player3AddSourceChanged, PlayerHandler, (self, _) => self.WatchList());
+        WatchList();
         Ask();   /* not at once: the controls are loaded after their element */
     }
 
     void Stop(bool forGood)
     {
         active = false;
-        foreach (var (o, remove, token) in events) ((delegate* unmanaged[Stdcall]<IntPtr, long, int>)Slot(o, remove))(o, token);
-        events.Clear();
+        Remove(events);
+        WatchList();
         if (forGood) { element.Loaded -= OnLoaded; element.Unloaded -= OnUnloaded; }
     }
 
@@ -134,14 +158,49 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
         Dispose();
     }
 
-    /* the player holds the handler and the handler holds this only weakly: an element that is given up while it is loaded can go */
-    void Add(IntPtr o, int slot, Guid iid, bool seekDone)
+    static void Remove(List<(IntPtr Object, int Remove, long Token)> events)
     {
+        foreach (var (o, remove, token) in events) ((delegate* unmanaged[Stdcall]<IntPtr, long, int>)Slot(o, remove))(o, token);
+        events.Clear();
+    }
+
+    /* the events of the list that the player has now, on any thread; none any more when the link does not work */
+    void WatchList()
+    {
+        lock (listLock)
+        {
+            var now = active ? CurrentList() : IntPtr.Zero;
+            if (now == list)
+            {
+                if (now != IntPtr.Zero) Ccw.ComRelease(now);
+                return;
+            }
+            Remove(listEvents);
+            if (list != IntPtr.Zero) Ccw.ComRelease(list);
+            list = now;
+            if (list == IntPtr.Zero) return;
+            Add(listEvents, list, ListAddItemFailed, ItemFailedHandler, (self, args) =>
+            {
+                var error = Get<IntPtr>(args, ItemFailedGetError);
+                self.Error = Known(Get<int>(error, ItemErrorGetCode));
+                if (error != IntPtr.Zero) Ccw.ComRelease(error);
+            });
+            Add(listEvents, list, ListAddItemChanged, ItemChangedHandler, (self, _) => self.Error = NoError);
+        }
+    }
+
+    /* both enumerations have the same numbers; an item has one more (encryption) */
+    static int Known(int error) => error is >= 0 and <= (int)MediaPlayerError.SourceNotSupported ? error : (int)MediaPlayerError.Unknown;
+
+    /* the player holds the handler and the handler holds this only weakly: an element that is given up while it is loaded can go */
+    void Add(List<(IntPtr Object, int Remove, long Token)> events, IntPtr o, int slot, Guid iid, Action<NativePlayer, IntPtr>? first = null)
+    {
+        if (o == IntPtr.Zero) return;
         var weak = new WeakReference<NativePlayer>(this);
-        var handler = Ccw.Get(new NativeDelegate(iid, (_, _) =>
+        var handler = Ccw.Get(new NativeDelegate(iid, (_, args) =>
         {
             if (!weak.TryGetTarget(out var self)) return;
-            if (seekDone) Volatile.Write(ref self.seekUntil, 0);
+            first?.Invoke(self, args);
             self.Ask();
         }), iid);
         long token;
@@ -170,6 +229,7 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
             duration = position = null;
             volume = null;
             muted = null;
+            shownError = NoError;
         }
         syncing = true;
         try
@@ -177,6 +237,8 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
             var length = NaturalDuration;
             if (length != duration) { duration = length; putDuration?.Invoke(Uno.PlaybackSession, [length]); }
             putState?.Invoke(Uno.PlaybackSession, [(MediaPlaybackState)Get<int>(session, SessionGetState)]);
+            var error = Error;
+            if (now != null && error != shownError) { shownError = error; setError?.Invoke(now, [error == NoError ? null : (MediaPlayerError?)error]); }
             var at = Position;
             if (at != position) { position = at; putPosition?.Invoke(Uno.PlaybackSession, [at]); }
             var loud = Get<double>(player, PlayerGetVolume);
@@ -258,22 +320,28 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     public void NextTrack() => Move(ListMoveNext);
     public void PreviousTrack() => Move(ListMovePrevious);
 
-    /* the source is a list: its next or previous item */
-    void Move(int slot)
+    /* the source when it is a list, AddRef'd, or zero */
+    IntPtr CurrentList()
     {
-        if (!active || Ccw.QueryInterface(player, IID_IMediaPlayerSource2, out var source2) < 0) return;
+        if (player == IntPtr.Zero || Ccw.QueryInterface(player, IID_IMediaPlayerSource2, out var source2) < 0) return IntPtr.Zero;
         var source = Get<IntPtr>(source2, 6);
         Ccw.ComRelease(source2);
-        if (source == IntPtr.Zero) return;
-        if (Ccw.QueryInterface(source, IID_IMediaPlaybackList, out var list) >= 0)
-        {
-            IntPtr item = IntPtr.Zero;
-            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Slot(list, slot))(list, &item);
-            if (hr < 0) Ccw.Log($"media list move {slot}: {hr:x8}");
-            if (item != IntPtr.Zero) Ccw.ComRelease(item);
-            Ccw.ComRelease(list);
-        }
+        if (source == IntPtr.Zero) return IntPtr.Zero;
+        if (Ccw.QueryInterface(source, IID_IMediaPlaybackList, out var found) < 0) found = IntPtr.Zero;
         Ccw.ComRelease(source);
+        return found;
+    }
+
+    /* the next or previous item of the list */
+    void Move(int slot)
+    {
+        var from = active ? CurrentList() : IntPtr.Zero;
+        if (from == IntPtr.Zero) return;
+        IntPtr item = IntPtr.Zero;
+        int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Slot(from, slot))(from, &item);
+        if (hr < 0) Ccw.Log($"media list move {slot}: {hr:x8}");
+        if (item != IntPtr.Zero) Ccw.ComRelease(item);
+        Ccw.ComRelease(from);
     }
 
     /* the application's own business: it has the system's player, not Uno's */
@@ -295,12 +363,16 @@ sealed unsafe class NativePlayer : IMediaPlayerExtension
     public void Dispose()
     {
         active = false;
-        foreach (var p in new[] { session, player3, player }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
-        session = player3 = player = IntPtr.Zero;
+        WatchList();
+        lock (listLock)   /* an event of the player may just look for its list */
+        {
+            foreach (var p in new[] { session, player3, player }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+            session = player3 = player = IntPtr.Zero;
+        }
         GC.SuppressFinalize(this);
     }
     ~NativePlayer()
     {
-        foreach (var p in new[] { session, player3, player }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+        foreach (var p in new[] { session, player3, player, list }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
     }
 }

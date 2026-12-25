@@ -1323,6 +1323,26 @@ static unsafe class SelfTest
             link.Uno.Volume = 0.5;
             getVolume(player, &volume);
             Check(volume == 0.5, $"Uno's controls command the player: volume {volume}");
+            /* a failure has a state and a text of its own (WinUI's MediaTransportControls), which end with it */
+            var controls = new Microsoft.UI.Xaml.Controls.MediaTransportControls
+            {
+                Template = (Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+                    "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='MediaTransportControls'>" +
+                    "<Grid x:Name='RootGrid'><VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='MediaStates'><VisualState x:Name='Normal'/><VisualState x:Name='Loading'/>" +
+                    "<VisualState x:Name='Error'/><VisualState x:Name='Disabled'/></VisualStateGroup></VisualStateManager.VisualStateGroups><TextBlock x:Name='ErrorTextBlock'/></Grid></ControlTemplate>"),
+            };
+            element.AreTransportControlsEnabled = true;
+            element.TransportControls = controls;
+            controls.ApplyTemplate();
+            var root = (Microsoft.UI.Xaml.FrameworkElement)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(controls, 0);
+            string State() => Microsoft.UI.Xaml.VisualStateManager.GetVisualStateGroups(root)[0].CurrentState?.Name ?? "none";
+            var text = (Microsoft.UI.Xaml.Controls.TextBlock)root.FindName("ErrorTextBlock");
+            link.Error = (int)Windows.Media.Playback.MediaPlayerError.SourceNotSupported;
+            link.Refresh();
+            Check(State() == "Error" && text.Text == "Error: Unsupported audio type or invalid file path", $"a medium that cannot be opened: {State()}, {text.Text}");
+            link.Error = -1;
+            link.Refresh();
+            Check(State() != "Error", $"and after it: {State()}");
             NativePlayer.Connect(element, null, link);
             link.Uno.Volume = 1;
             getVolume(player, &volume);
