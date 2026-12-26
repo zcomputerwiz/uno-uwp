@@ -281,7 +281,12 @@ public static unsafe partial class NativeControls
     }
 
     /* the application's object behind each stand-in */
-    sealed class NativeRef(IntPtr pointer) { public readonly IntPtr Pointer = pointer; }
+    sealed class NativeRef(IntPtr pointer, bool separate)
+    {
+        public NativeRef(IntPtr pointer) : this(pointer, false) { }
+        public readonly IntPtr Pointer = pointer;
+        public readonly bool Separate = separate;   /* its base object is another one than the stand-in */
+    }
     static readonly ConditionalWeakTable<object, NativeRef> natives = new();
 
     /* the members the package's XAML uses on each application type, from all its compiled XAML */
@@ -771,9 +776,11 @@ public static unsafe partial class NativeControls
     public static IntPtr NativeOf(object self) => Native(self);
 
     /* the application's object where it is not over its stand-in, so that the application must get it and not a wrapper of the
-     * stand-in: a plain object, and a layout whose base class comes from the package's own WinUI 2 library. Not AddRef'd. */
+     * stand-in: a plain object, a layout whose base class comes from the package's own WinUI 2 library, and an object whose class made
+     * another framework object before its own base object. Not AddRef'd. An element stays what is in the tree. */
     internal static IntPtr SeparateNative(object? value) =>
-        value is NativeStandInObject || value is VirtualizingLayoutStandIn or NonVirtualizingLayoutStandIn && Shim.UnoOf(Native(value)) != value ? Native(value) : IntPtr.Zero;
+        value is NativeStandInObject ? Native(value) :
+        value is Microsoft.UI.Xaml.DependencyObject and not Microsoft.UI.Xaml.UIElement && natives.TryGetValue(value, out var n) && n.Separate ? n.Pointer : IntPtr.Zero;
 
     /* diagnostics: what an application's IXamlType says about itself */
     static string Describe(IntPtr xamlType)
@@ -1150,11 +1157,27 @@ public static unsafe partial class NativeControls
         var xamlType = XamlType(fullName);
         if (xamlType == IntPtr.Zero) return;
         IntPtr instance;
-        var previous = pending;
-        pending = self;
         int hr;
-        try { hr = UI_Xaml_Markup_IXamlType_Call.ActivateInstance(xamlType, &instance); }
-        finally { pending = previous; Ccw.ComRelease(xamlType); }
+        /* An application's class may make objects of the same base class before its own base object: a field with an initializer. Then
+         * its base object is not the first one made while the stand-in waits but, in every object of the class, the one at the same
+         * place. The first time that is seen the object is made once more. Not an element, which may be in use already, nor a
+         * layout, whose base class is the package's. */
+        var fixable = self is Microsoft.UI.Xaml.DependencyObject and not (Microsoft.UI.Xaml.UIElement or VirtualizingLayoutStandIn or NonVirtualizingLayoutStandIn);
+        for (var again = false; ; again = true)
+        {
+            var (previous, previousMade, previousSkip) = (pending, made, skip);
+            var mine = made = [];
+            pending = self;
+            skip = fixable ? places.GetValueOrDefault(fullName) : 0;
+            try { hr = UI_Xaml_Markup_IXamlType_Call.ActivateInstance(xamlType, &instance); }
+            finally { (pending, made, skip) = (previous, previousMade, previousSkip); }
+            if (hr < 0 || again || !fixable || Shim.UnoOf(instance) is not { } own || own == self || mine.IndexOf(own) is var place && place < 0) break;
+            Ccw.Log($"native {fullName}: its base object is number {place} that it makes");
+            places[fullName] = place;
+            if (Ccw.Wrapped(self) is { } wrong) Ccw.Detach(wrong);
+            Ccw.ComRelease(instance);
+        }
+        Ccw.ComRelease(xamlType);
         if (hr < 0)
         {
             Ccw.Log($"ActivateInstance {fullName}: {hr:x8}");
@@ -1164,10 +1187,19 @@ public static unsafe partial class NativeControls
             return;
         }
         lock (Shim.Kept) Shim.Kept.Add(instance);
-        natives.AddOrUpdate(self, new NativeRef(instance));
+        natives.AddOrUpdate(self, new NativeRef(instance, self is not NativeStandInObject && Shim.UnoOf(instance) != self));
         if (self is not NativeStandInObject && Shim.UnoOf(instance) != self)
             Ccw.Log($"native {fullName}: the application's control is not over its stand-in");
     }
+
+    /* the objects that were made of the waiting stand-in's base class (the stand-in among them), how many go before it, and the
+     * classes where that is not none */
+    static List<object>? made;
+    static int skip;
+    static readonly Dictionary<string, int> places = new();
+
+    /* a framework object that was made because no stand-in took its place */
+    public static void Made(object uno) => made?.Add(uno);
 
     /* the stand-in waiting for its base class's factory, when it is one of that class */
     public static object? TakePending(Type unoType)
@@ -1177,7 +1209,9 @@ public static unsafe partial class NativeControls
         var standInBase = pending?.GetType().BaseType;
         if (standInBase == typeof(VirtualizingLayoutStandIn) || standInBase == typeof(NonVirtualizingLayoutStandIn)) standInBase = standInBase.BaseType;
         if (pending == null || standInBase != unoType) return null;
+        if (skip > 0) { skip--; return null; }
         var p = pending;
+        made?.Add(p);
         pending = null;
         return p;
     }

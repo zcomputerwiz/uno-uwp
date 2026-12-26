@@ -665,6 +665,7 @@ static unsafe class SelfTest
             PeerOfOwner();
             BringIntoViewDistance();
             ListOfApplicationAsObject();
+            BaseObjectAfterFields();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1715,6 +1716,34 @@ static unsafe class SelfTest
         Check(ClassOf(a).Contains("IVector", StringComparison.Ordinal) && Ccw.Unwrap(b) == Ccw.Unwrap(native) && !ClassOf(b).Contains("IVector", StringComparison.Ordinal),
               $"a list class of the application as an object: {ClassOf(b)}, without one {ClassOf(a)}");
         foreach (var p in new[] { a, b, native }) Ccw.ComRelease(p);
+    }
+
+    /* an application's class that makes an object of its base class before its own base object (a field): the stand-in waits for the
+     * second one; and an object that is not over its stand-in is given to the application itself */
+    static void BaseObjectAfterFields()
+    {
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var type = typeof(NativeControls);
+        System.Reflection.FieldInfo pending = type.GetField("pending", hidden)!, skip = type.GetField("skip", hidden)!, made = type.GetField("made", hidden)!;
+        const string name = "Windows.UI.Xaml.DependencyObjectCollection";
+        OwnList own = new();
+        List<object> list = [];
+        object? a, b, c;
+        try
+        {
+            pending.SetValue(null, own); skip.SetValue(null, 1); made.SetValue(null, list);
+            (a, b, c) = (ShimFactory.CreateUno(name), ShimFactory.CreateUno(name), ShimFactory.CreateUno(name));
+        }
+        finally { pending.SetValue(null, null); skip.SetValue(null, 0); made.SetValue(null, null); }
+        Check(a != own && b == own && c != own && c != null && list.Count == 3 && list[0] == a && list[1] == own && list[2] == c, $"the base object after a field's: {list.Count} made, the stand-in is number {list.IndexOf(own)}");
+
+        var natives = type.GetField("natives", hidden)!.GetValue(null)!;
+        OwnList other = new();
+        var native = Ccw.Get(Shim.For(other));
+        natives.GetType().GetMethod("AddOrUpdate")!.Invoke(natives, [own, Activator.CreateInstance(type.GetNestedType("NativeRef", hidden)!, hidden, null, [native, true], null)!]);
+        var boxed = Boxing.Box(own);
+        Check(boxed == native, "an object that is not over its stand-in: the application gets its own");
+        Ccw.ComRelease(boxed); Ccw.ComRelease(native);
     }
 
     /* the texts of x:Uid: a property, an attached one, over a value of the page; a brace; another file; and that Uno can read the result */

@@ -115,8 +115,10 @@ public abstract class ShimFactory : ShimObject
         /* an application control's stand-in being constructed is the object its base class composes over (the base
          * may have no public constructor, as Control has not) */
         if (NativeControls.TakePending(type) is { } pending) return pending;
-        if (type == typeof(Microsoft.UI.Xaml.StateTriggerBase)) return new CodeStateTrigger();   /* derived from in code */
-        return !type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : null;
+        var made = type == typeof(Microsoft.UI.Xaml.StateTriggerBase) ? new CodeStateTrigger() :   /* derived from in code */
+                   !type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : null;
+        if (made != null) NativeControls.Made(made);
+        return made;
     }
 }
 
@@ -260,6 +262,8 @@ public static unsafe class Ccw
     }
 
     static long loggedSecond;
+    /* XAMLSHIM_TICKS=1: each line with the tick count, seconds and milliseconds as in Wine's trace (WINEDEBUG=+timestamp) */
+    static readonly bool Ticks = Environment.GetEnvironmentVariable("XAMLSHIM_TICKS") == "1";
 
     public static void Log(string line)
     {
@@ -273,7 +277,8 @@ public static unsafe class Ccw
                 var second = Environment.TickCount64 / 1000;
                 var time = Calls && second != loggedSecond ? $"0: time {DateTime.Now:HH:mm:ss}{Environment.NewLine}" : "";
                 loggedSecond = second;
-                File.AppendAllText(logPath, $"{time}{Environment.CurrentManagedThreadId}: {line}{Environment.NewLine}");
+                var tick = Ticks ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Environment.TickCount64 / 1000.0:F3} ") : "";
+                File.AppendAllText(logPath, $"{time}{tick}{Environment.CurrentManagedThreadId}: {line}{Environment.NewLine}");
             }
         }
         catch (Exception) { }
