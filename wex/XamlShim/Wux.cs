@@ -385,6 +385,8 @@ public unsafe partial class UI_Xaml_Application_Factory
             Ccw.Log("started for an app service: no launch");
             return;
         }
+        /* opened with a link: OnActivated in the place of OnLaunched */
+        if (UI_Xaml_Application.IsOther(FrameworkView.LaunchArgs)) { app.Activate(FrameworkView.LaunchArgs); return; }
         IntPtr a;
         if (FrameworkView.LaunchArgs == IntPtr.Zero ||
             Ccw.QueryInterface(FrameworkView.LaunchArgs, Iids.ApplicationModel_Activation_ILaunchActivatedEventArgs, out a) < 0)

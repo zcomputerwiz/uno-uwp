@@ -94,7 +94,7 @@ public sealed unsafe class FrameworkView : ShimObject, IApplicationModel_Core_IF
     static readonly Guid IID_ICoreWindowInterop = new("45D64A29-A63E-4CB6-B498-5781D298CB4F");
     static readonly Guid IID_ICoreApplicationView = new("638BB2DB-451D-4661-B099-414F34FFB9F1");
 
-    /* the activation arguments of the launch (IActivatedEventArgs, AddRef'd), and the CoreWindow and its native window */
+    /* the arguments of the first activation (IActivatedEventArgs, AddRef'd), and the CoreWindow and its native window */
     public static IntPtr LaunchArgs;
     public static IntPtr CoreWindow;
     public static IntPtr CoreHwnd;
@@ -109,12 +109,14 @@ public sealed unsafe class FrameworkView : ShimObject, IApplicationModel_Core_IF
                                  PInterface.Sig(IID_ICoreApplicationView) + ");" + PInterface.Sig(Iids.ApplicationModel_Activation_IActivatedEventArgs) + ")");
         var handler = new NativeDelegate(iid, (sender, args) =>
         {
-            if (args == IntPtr.Zero || LaunchArgs != IntPtr.Zero) return;
-            Ccw.ComAddRef(args);
-            LaunchArgs = args;
+            if (args == IntPtr.Zero) return;
             int kind;
             ApplicationModel_Activation_IActivatedEventArgs_Call.get_Kind(args, &kind);
             Ccw.Log($"Activated, kind {kind}");
+            /* one that comes while the application runs, on its thread */
+            if (LaunchArgs != IntPtr.Zero) { UI_Xaml_Application.Activated(args); return; }
+            Ccw.ComAddRef(args);
+            LaunchArgs = args;
         });
         var h = Ccw.Get(handler, iid);
         long token;
