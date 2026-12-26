@@ -10,20 +10,28 @@ namespace XamlShim.Abi;
 
 public static class PackageUri
 {
-    const string Scheme = "ms-appx:///";
+    const string Scheme = "ms-appx://";
     static readonly string root = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> mapped = new(StringComparer.OrdinalIgnoreCase);
 
-    /* the file: URI of an ms-appx:/// value's package file (a fragment, #Family of a font, is kept), or null when the
-     * value is not ms-appx:/// or the package has no such file */
+    /* the path in the package of an ms-appx:///path or, with the package named, an ms-appx://name/path; or null */
+    internal static string? PathOf(string value)
+    {
+        if (!value.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)) return null;
+        var slash = value.IndexOf('/', Scheme.Length);
+        return slash < 0 ? null : value[(slash + 1)..];
+    }
+
+    /* the file: URI of an ms-appx: value's package file (a fragment, #Family of a font, is kept), or null when the
+     * value is not ms-appx: or the package has no such file */
     public static string? Map(string? value)
     {
-        if (value == null || !value.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)) return null;
+        if (value == null || PathOf(value) is not { } path) return null;
         return mapped.GetOrAdd(value, v =>
         {
-            var hash = v.IndexOf('#');
-            var fragment = hash >= 0 ? v[hash..] : "";
-            var relative = Uri.UnescapeDataString(hash >= 0 ? v[Scheme.Length..hash] : v[Scheme.Length..]);
+            var hash = path.IndexOf('#');
+            var fragment = hash >= 0 ? path[hash..] : "";
+            var relative = Uri.UnescapeDataString(hash >= 0 ? path[..hash] : path);
             if (Find(relative) is not { } file) return null;
             var uri = new Uri(file).AbsoluteUri + fragment;
             Ccw.Log($"package file {v} is {uri}");

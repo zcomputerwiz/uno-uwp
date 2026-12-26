@@ -1180,6 +1180,11 @@ static unsafe class SelfTest
         XbfLoader.RelativePictures(root, "Pages/");
         var seen = string.Join(" ", root.Elements().Select(e => e.Attributes().First().Value));
         Check(seen == "ms-appx:///Assets/My%20Map.png ms-appx:///Assets/Logo.png ms-appx:///Pages/Near.png {Binding} ms-appx:///x.png Light.xaml", $"relative picture addresses: {seen}");
+        var addresses = string.Join(" ", "/Assets/Logo.png Assets/Logo.png file:///C:/none/Logo.png ms-appx:///Assets/Logo.png https://example.com/a".Split(' ')
+            .Select(a => (NativeControls.TextValue("System.Uri", a) as Uri)?.OriginalString ?? "none"));
+        Check(addresses == "ms-appx:///Assets/Logo.png ms-appx:///Assets/Logo.png file:///C:/none/Logo.png ms-appx:///Assets/Logo.png https://example.com/a", $"texts as addresses: {addresses}");
+        var paths = string.Join(" ", "ms-appx:///Assets/Logo.png ms-appx://store/Assets/Logo.png MS-APPX://a.b/x#Family ms-appx:/x file:///C:/x".Split(' ').Select(a => PackageUri.PathOf(a) ?? "none"));
+        Check(paths == "Assets/Logo.png Assets/Logo.png x#Family none none", $"paths in the package: {paths}");
         var brush = NativeControls.TextValue("Windows.UI.Xaml.Media.Brush", "#00FFFFFF") as Mux.Media.SolidColorBrush;
         Check(brush is { Color: { A: 0, R: 255, G: 255, B: 255 } }, $"a colour's text as an application's Brush: {brush?.Color}");
         var picture = NativeControls.TextValue("Windows.UI.Xaml.Media.ImageSource", "file:///C:/none/Logo.png") as Mux.Media.Imaging.BitmapImage;

@@ -1061,6 +1061,9 @@ public static unsafe partial class NativeControls
         case "UInt16": return ushort.Parse(text, c);
         case "Byte": case "UInt8": return byte.Parse(text, c);
         case "TimeSpan": case "Windows.Foundation.TimeSpan": return TimeSpan.Parse(text, c);
+        /* one without a scheme names a file of the package */
+        case "Uri": case "Windows.Foundation.Uri":
+            return text.Contains(':') && Uri.TryCreate(text, UriKind.Absolute, out var absolute) ? absolute : new Uri("ms-appx:///" + text.TrimStart('/'));
         }
         if (name is "Windows.UI.Xaml.Media.Brush" or "Windows.UI.Xaml.Media.FontFamily" or "Windows.UI.Xaml.Media.Geometry" or "Windows.UI.Xaml.Media.ImageSource")
             return Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(NativeTypes.UnoType(name)!, text);
@@ -1217,6 +1220,7 @@ public static unsafe partial class NativeControls
     }
 
     /* the application's IXamlType of a type (AddRef'd), or zero */
+    static bool answersByName;      /* the application has answered by full name: a name it does not know then is no type of its */
     static IntPtr XamlType(string fullName)
     {
         var app = UI_Xaml_Application.Current;
@@ -1227,7 +1231,8 @@ public static unsafe partial class NativeControls
         var h = HString.Create(fullName);
         IntPtr result = IntPtr.Zero;
         int hr = UI_Xaml_Markup_IXamlMetadataProvider_Call.GetXamlTypeByFullName(provider, h, &result);
-        if (hr < 0 || result == IntPtr.Zero)
+        if (hr >= 0 && result != IntPtr.Zero) answersByName = true;
+        else if (!answersByName)
         {
             var name = new TypeName { Name = h, Kind = 2 };
             result = IntPtr.Zero;
