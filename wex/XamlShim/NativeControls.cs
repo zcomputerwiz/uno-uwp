@@ -1159,6 +1159,13 @@ public static unsafe partial class NativeControls
     {
         var xamlType = XamlType(fullName);
         if (xamlType == IntPtr.Zero) return;
+        /* a value written as an element (an enumeration): its text makes it (SetText), it cannot be made without */
+        byte constructible;
+        if (UI_Xaml_Markup_IXamlType_Call.get_IsConstructible(xamlType, &constructible) >= 0 && constructible == 0)
+        {
+            Ccw.ComRelease(xamlType);
+            return;
+        }
         IntPtr instance;
         int hr;
         /* An application's class may make objects of the same base class before its own base object: a field with an initializer. Then
@@ -1261,7 +1268,8 @@ public static unsafe partial class NativeControls
                 Ccw.ComRelease(t);
                 return name;
             }
-            if (UI_Xaml_Markup_IXamlType_Call.get_BaseType(t, &next) < 0) next = IntPtr.Zero;
+            /* the root has no base type; its metadata answers the question with an exception */
+            if (name is "Object" or "System.Object" || UI_Xaml_Markup_IXamlType_Call.get_BaseType(t, &next) < 0) next = IntPtr.Zero;
             Ccw.ComRelease(t);
             t = next;
         }
