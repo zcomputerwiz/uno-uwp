@@ -675,6 +675,7 @@ static unsafe class SelfTest
             OrderOfHeldBack();
             ValueOfOwnType();
             TextOfOwnObjects();
+            PlacesOfElements();
             ContainersOfThePackage();
             TimesOfOwnProperties();
             LinkToPlayer();
@@ -1495,6 +1496,27 @@ static unsafe class SelfTest
             set.TryGetScalar("Y", out var found);
             Check(found == value, $"expression {text} is {found}");
         }
+    }
+
+    /* the place that the layout gives an element is in the Offset of its visual, for a formula, and follows it; what the application sets is added */
+    static void PlacesOfElements()
+    {
+        var inner = new Mux.Controls.Border { Width = 10, Height = 10, Margin = new(30, 40, 0, 0), HorizontalAlignment = Mux.HorizontalAlignment.Left, VerticalAlignment = Mux.VerticalAlignment.Top };
+        var outer = new Mux.Controls.Grid { Width = 200, Height = 200, Children = { inner } };
+        void Layout() { outer.Measure(new(200, 200)); outer.Arrange(new(0, 0, 200, 200)); outer.UpdateLayout(); }
+        Layout();
+        var visual = Mux.Hosting.ElementCompositionPreview.GetElementVisual(inner);
+        ElementPlaces.Remember(visual, inner);
+        visual.Offset = new(1, 2, 0);
+        var set = visual.Compositor.CreatePropertySet();
+        set.InsertScalar("At", 0);
+        const string text = "(v.Offset + v.Offset).X + v.offset.Y";
+        var animation = visual.Compositor.CreateExpressionAnimation(Expressions.ForUno(text));
+        Expressions.Remember(animation, text);
+        ElementPlaces.Refer(animation, "v", visual);
+        set.StartAnimation("At", animation);
+        set.TryGetScalar("At", out var first);
+        Check(first == 2 * 31 + 42, $"the place of an element in a formula, {animation.Expression}: {first}");
     }
 
     /* a plain object of the application that names a number of its own dictionary */

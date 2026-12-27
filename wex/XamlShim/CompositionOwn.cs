@@ -94,6 +94,13 @@ public unsafe partial class UI_Composition_CompositionAnimation
         return 0;
     }
 
+    int IUI_Composition_ICompositionAnimation_Abi.SetReferenceParameter(IntPtr key, IntPtr compositionObject)
+    {
+        if (Boxing.Unbox(compositionObject) is not Muc.CompositionObject source) return unchecked((int)0x80070057);
+        ElementPlaces.Refer((Muc.CompositionAnimation)UnoObject!, HString.Read(key), source);
+        return 0;
+    }
+
     /* Uno's method of this name does nothing, and the expression then names something unknown. An element of XAML is read by its place and size. */
     int IUI_Composition_ICompositionAnimation4_Abi.SetExpressionReferenceParameter(IntPtr parameterName, IntPtr source)
     {
@@ -101,7 +108,7 @@ public unsafe partial class UI_Composition_CompositionAnimation
         var animation = (Muc.CompositionAnimation)UnoObject!;
         switch (Boxing.Unbox(source))
         {
-            case Muc.CompositionObject composition: AnimatedProperties.Show(composition); animation.SetReferenceParameter(name, composition); return 0;
+            case Muc.CompositionObject composition: ElementPlaces.Refer(animation, name, composition); return 0;
             case Microsoft.UI.Xaml.UIElement element: animation.SetReferenceParameter(name, ElementInExpressions.Of(element)); return 0;
             case var other: Ccw.Log($"SetExpressionReferenceParameter {name}: {other?.GetType().Name ?? "null"} is left out"); return 0;
         }

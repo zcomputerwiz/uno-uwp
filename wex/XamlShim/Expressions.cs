@@ -4,6 +4,8 @@
 // Expression animations of Windows.UI.Composition that Uno's compositor does not take as they are:
 //   Expressions        a text with Lerp, &&, || or ! is written with what Uno's parser knows (a + (b - a) * t; a ? b : False), and so is a member of what stands
 //                      in parentheses, ((a.Offset + b.Offset).X becomes a.Offset.X + b.Offset.X); the rest as it was
+//   ElementPlaces      the visual of an element of XAML: its Offset has the place that the layout gives it on Windows, which Uno keeps for itself. In a formula
+//                      it is added, v.Offset becomes (v.Offset + v__place.Offset)
 //   AnimatedProperties an animation of a property that Uno has, but does not animate (the size of a rounded rectangle that clips a visual), runs on a
 //                      property set of its own, and each value goes to the object
 using System.Reflection;
@@ -18,10 +20,11 @@ static class Expressions
     /* the application reads back what it wrote */
     static readonly ConditionalWeakTable<object, string> given = new();
 
-    internal static string ForUno(string text)
+    /* PLACED: the names that stand for visuals of elements */
+    internal static string ForUno(string text, IReadOnlySet<string>? placed = null)
     {
-        if (!text.Contains("&&") && !text.Contains("||") && !text.Contains('!') && !text.Contains(").") && !text.Contains("lerp", StringComparison.OrdinalIgnoreCase)) return text;
-        if (new Parser(text).Whole() is { } known) return known;
+        if (placed == null && !text.Contains("&&") && !text.Contains("||") && !text.Contains('!') && !text.Contains(").") && !text.Contains("lerp", StringComparison.OrdinalIgnoreCase)) return text;
+        if (new Parser(text, placed).Whole() is { } known) return known;
         Ccw.Log($"expression not read: \"{text}\"");
         return text;
     }
@@ -35,8 +38,11 @@ static class Expressions
         readonly List<string> tokens = [];
         int at;
 
-        internal Parser(string text)
+        readonly IReadOnlySet<string>? placed;
+
+        internal Parser(string text, IReadOnlySet<string>? placed)
         {
+            this.placed = placed;
             for (var i = 0; i < text.Length;)
             {
                 var c = text[i];
@@ -160,7 +166,13 @@ static class Expressions
                     if (member.Length == 0 || !(char.IsLetter(member[0]) || member[0] == '_')) throw new FormatException();
                     at++;
                     var component = member.Length == 1 && member[0] is 'X' or 'Y' or 'Z' or 'W' or 'x' or 'y' or 'z' or 'w';
-                    if (name)
+                    if (name && placed?.Contains(value.Text) == true && member.Equals("Offset", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string own = value.Text + ".Offset", place = value.Text + ElementPlaces.Suffix + ".Offset";
+                        value = new($"({own} + {place})", true, c => $"({own}.{c} + {place}.{c})");
+                        name = false;
+                    }
+                    else if (name)
                     {
                         var text = value.Text + "." + member;
                         value = component ? Piece.Number(text) : new(text, vectors.Contains(member) ? true : null, c => text + "." + c);
@@ -295,6 +307,49 @@ static class AnimatedProperties
     }
 }
 
+/* The visuals that applications got from ElementCompositionPreview.GetElementVisual, and the places of their elements for formulas. An application that asks for
+ * the place of an element in another one adds the offsets of the visuals between them. */
+static class ElementPlaces
+{
+    internal const string Suffix = "__place";
+    static readonly ConditionalWeakTable<Muc.Visual, WeakReference<Microsoft.UI.Xaml.UIElement>> elements = new();
+    static readonly ConditionalWeakTable<Muc.Visual, Muc.CompositionPropertySet> places = new();
+    static readonly ConditionalWeakTable<Muc.CompositionAnimation, HashSet<string>> placed = new();
+
+    internal static void Remember(Muc.Visual visual, Microsoft.UI.Xaml.UIElement element) => elements.AddOrUpdate(visual, new(element));
+
+    static Muc.CompositionPropertySet? Of(Muc.Visual visual)
+    {
+        if (places.TryGetValue(visual, out var known)) return known;
+        if (!elements.TryGetValue(visual, out var weak) || !weak.TryGetTarget(out var element)) return null;
+        var set = visual.Compositor.CreatePropertySet();
+        var last = element.ActualOffset;
+        set.InsertVector3("Offset", last);
+        if (element is Microsoft.UI.Xaml.FrameworkElement f)
+            f.LayoutUpdated += (_, _) => { if (element.ActualOffset != last) set.InsertVector3("Offset", last = element.ActualOffset); };
+        places.Add(visual, set);
+        return set;
+    }
+
+    /* a reference of an animation by its name; the formula of an expression is written anew when the first visual of an element comes under that name */
+    internal static void Refer(Muc.CompositionAnimation animation, string name, Muc.CompositionObject source)
+    {
+        AnimatedProperties.Show(source);
+        animation.SetReferenceParameter(name, source);
+        if (animation is not Muc.ExpressionAnimation expression) return;
+        var names = placed.GetValue(animation, static _ => []);
+        if (source is Muc.Visual visual && Of(visual) is { } place)
+        {
+            animation.SetReferenceParameter(name + Suffix, place);
+            if (!names.Add(name)) return;
+        }
+        else if (!names.Remove(name)) return;
+        if (Expressions.Given(animation) is { } text) expression.Expression = Expressions.ForUno(text, names);
+    }
+
+    internal static IReadOnlySet<string>? Names(Muc.CompositionAnimation animation) => placed.TryGetValue(animation, out var names) && names.Count > 0 ? names : null;
+}
+
 public unsafe partial class UI_Composition_Compositor
 {
     int IUI_Composition_ICompositor_Abi.CreateExpressionAnimationWithExpression(IntPtr expression, IntPtr* result)
@@ -319,7 +374,8 @@ public unsafe partial class UI_Composition_ExpressionAnimation
     {
         var text = HString.Read(value);
         Expressions.Remember(UnoObject!, text);
-        ((Muc.ExpressionAnimation)UnoObject!).Expression = Expressions.ForUno(text);
+        var animation = (Muc.ExpressionAnimation)UnoObject!;
+        animation.Expression = Expressions.ForUno(text, ElementPlaces.Names(animation));
         return 0;
     }
 }

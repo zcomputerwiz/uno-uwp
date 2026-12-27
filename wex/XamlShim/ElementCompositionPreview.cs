@@ -73,6 +73,7 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
         if (Boxing.Unbox(element) is not Microsoft.UI.Xaml.UIElement e)
             return Probe("GetElementVisual", Describe(element) + " (not an element)");
         var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(e);
+        ElementPlaces.Remember(visual, e);
         if (Shim.TryFor(visual) is not { } shim)
             return Probe("GetElementVisual", $"{Describe(element)}: no shim class for {visual.GetType().FullName}");
         var p = Ccw.Get(shim);
