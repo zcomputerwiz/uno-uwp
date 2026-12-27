@@ -1116,9 +1116,20 @@ public static unsafe partial class NativeControls
                 if (hr < 0) Ccw.Log($"items of {type}: AddToVector {item?.GetType().Name}: {hr:x8}");
                 if (boxed != IntPtr.Zero) Ccw.ComRelease(boxed);
             }
+            if (Ccw.Calls) Ccw.Log($"items of {type} {native:x}: {items.Count} added, it has {SizeOf(native)}");
         }
         catch (Exception e) { Ccw.Log($"items of {type}: {e.Message}"); }
         finally { Ccw.ComRelease(xamlType); }
+    }
+
+    /* for the log: how many items a list of the application has, by its IBindableVector; -1 without one */
+    internal static int SizeOf(IntPtr list)
+    {
+        if (list == IntPtr.Zero || Ccw.QueryInterface(list, new Guid("393de7de-6fd0-4c0d-bb71-47244a113e93"), out var vector) < 0) return -1;
+        uint size;
+        int hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)vector)[7])(vector, &size);
+        Ccw.ComRelease(vector);
+        return hr < 0 ? -1 : (int)size;
     }
 
     static readonly MethodInfo setItems = typeof(NativeControls).GetMethod(nameof(SetCollectionItems))!;

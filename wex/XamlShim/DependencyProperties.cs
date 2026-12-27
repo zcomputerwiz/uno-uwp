@@ -732,7 +732,7 @@ public unsafe partial class UI_Xaml_DependencyObject
     {
         var p = DependencyProperties.Of(dp, Do);
         var local = Values.ToUno(value, p.PropertyType);
-        if (Ccw.Calls) Ccw.Log($"SetValue {typeof(Mux.DependencyProperty).GetProperty("Name", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(p.Uno)} ({p.PropertyType.Name}) of {Do.GetType().Name} {(Do as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {local?.GetType().Name ?? "null"} {(local is ValueType or string ? local : "")}, was {(Equals(Do.ReadLocalValue(p.Uno), local) ? "the same" : "another")}");
+        if (Ccw.Calls) Ccw.Log($"SetValue {typeof(Mux.DependencyProperty).GetProperty("Name", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(p.Uno)} ({p.PropertyType.Name}) of {Do.GetType().Name} {(Do as Microsoft.UI.Xaml.FrameworkElement)?.Name}: {local?.GetType().Name ?? "null"} {(local is ValueType or string ? local : local is NativeObject n && NativeControls.SizeOf(n.Pointer) is >= 0 and var size ? $"{n.Pointer:x} with {size} items" : "")}, was {(Equals(Do.ReadLocalValue(p.Uno), local) ? "the same" : "another")}");
         LocalValues.Replace(Do, p.Uno);
         Do.SetValue(p.Uno, local);
         return 0;

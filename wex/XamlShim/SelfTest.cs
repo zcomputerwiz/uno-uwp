@@ -1986,12 +1986,12 @@ static unsafe class SelfTest
     static void InheritedMembersOfApplication()
     {
         var x = System.Xml.Linq.XElement.Parse("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:a='using:App.Anim' xmlns:b='using:App.Base'>" +
-            "<a:Fade Grid.Row='1' Timeline.Duration='5' Timeline_x0060_1_x003C_System.Double_x003E_.From='0' Own='x'><b:Trigger.Value>v</b:Trigger.Value><b:Other.Value>o</b:Other.Value></a:Fade><TextBlock Grid.Row='2'/></Grid>");
+            "<a:Fade Grid.Row='1' Timeline.Duration='5' Timeline_x0060_1_x003C_System.Double_x003E_.From='0' b:Trigger.Count='7' a:Trigger.Part='p' Own='x'><b:Trigger.Value>v</b:Trigger.Value><b:Other.Value>o</b:Other.Value></a:Fade><TextBlock Grid.Row='2'/></Grid>");
         InheritedMembers.Rewrite(x, type => type == "App.Anim.Fade" ? ["App.Base.Timeline`1<System.Double>", "App.Base.Timeline", "App.Base.Trigger"] : []);
         var fade = x.Elements().First();
         var got = string.Join(" ", fade.Attributes().Select(a => $"{a.Name.LocalName}={a.Value}").Concat(fade.Elements().Select(e => $"{e.Name.LocalName}:{e.Name.NamespaceName}"))) +
                   " / " + string.Join(" ", x.Elements().Last().Attributes().Select(a => a.Name.LocalName));
-        Check(got == "Grid.Row=1 Duration=5 From=0 Own=x Fade.Value:using:App.Anim Other.Value:using:App.Base / Grid.Row", $"inherited members: {got}");
+        Check(got == "Grid.Row=1 Duration=5 From=0 Count=7 Trigger.Part=p Own=x Fade.Value:using:App.Anim Other.Value:using:App.Base / Grid.Row", $"inherited members: {got}");
     }
 
     static readonly string[] nullableNames = ["System.Nullable`1[[System.Double, System.Private.CoreLib]], System.Private.CoreLib", "Windows.Foundation.IReference`1<Boolean>",

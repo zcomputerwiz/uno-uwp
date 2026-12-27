@@ -17,19 +17,19 @@ static class InheritedMembers
     {
         foreach (var element in root.DescendantsAndSelf().Where(e => !e.Name.LocalName.Contains('.')).ToList())
         {
-            var attributes = element.Attributes().Where(a => !a.IsNamespaceDeclaration && a.Name.Namespace == XNamespace.None && a.Name.LocalName.Contains('.')).ToList();
+            var attributes = element.Attributes().Where(a => !a.IsNamespaceDeclaration && a.Name.LocalName.Contains('.')).ToList();
             var properties = element.Elements().Where(e => Split(e.Name.LocalName) is { } s && s.Owner != element.Name.LocalName).ToList();
             if (attributes.Count + properties.Count == 0 || NativeControls.ApplicationType(element.Name.Namespace, element.Name.LocalName) is not { } type) continue;
             var own = bases(type);
             if (own.Length == 0) continue;
 
-            if (attributes.Any(a => Inherited(a.Name.LocalName, null, own) != null))
+            if (attributes.Any(a => Inherited(a.Name.LocalName, Space(a), own) != null))
             {
                 /* in their order: the first attribute may have to be set first (WinUi2.Kind) */
                 var all = new List<XAttribute>();
                 foreach (var a in element.Attributes())
                 {
-                    var member = attributes.Contains(a) ? Inherited(a.Name.LocalName, null, own) : null;
+                    var member = attributes.Contains(a) ? Inherited(a.Name.LocalName, Space(a), own) : null;
                     if (member == null) all.Add(new XAttribute(a));
                     else if (element.Attribute(member) == null && all.All(x => x.Name != member)) all.Add(new XAttribute(member, a.Value));
                 }
@@ -40,10 +40,13 @@ static class InheritedMembers
         }
     }
 
+    /* a base class in another namespace than the element's is written with a prefix (controls:TrendingCollection.ItemTemplate) */
+    static string? Space(XAttribute a) => a.Name.Namespace == XNamespace.None ? null : a.Name.NamespaceName;
+
     static (string Owner, string Member)? Split(string name) =>
         XmlConvert.DecodeName(name) is { } n && n.LastIndexOf('.') is > 0 and var dot ? (n[..dot], n[(dot + 1)..]) : null;
 
-    /* the member's own name, when its owner is one of the bases; a property element also has the owner's namespace */
+    /* the member's own name, when its owner is one of the bases; ns: the owner's namespace where the file has it */
     static string? Inherited(string name, string? ns, string[] own)
     {
         if (Split(name) is not { } s) return null;
