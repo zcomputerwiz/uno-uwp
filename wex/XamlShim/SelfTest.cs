@@ -690,6 +690,7 @@ static unsafe class SelfTest
             ScrollPositionOfAViewer();
             DatesAndTimes();
             SurfaceDrawnWithDirect2D();
+            ValuesOfAnEffect();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1502,6 +1503,90 @@ static unsafe class SelfTest
         int hr = date.put_Date(noon) | date.get_Date(&day) | time.put_Time(TimeSpan.FromMinutes(95).Ticks) | time.get_Time(&moment);
         Check(hr == 0 && day == noon && picker.Date.UtcDateTime == new DateTime(2026, 3, 1, 12, 0, 0) && moment == 57_000_000_000 && clock.Time == new TimeSpan(1, 35, 0),
               $"dates and times: {hr:x8}, {picker.Date.UtcDateTime:u} {day - noon}, {clock.Time} {moment}");
+    }
+
+    /* an application's description of an effect: a name, a number called Opacity, and another effect as its source */
+    sealed unsafe class EffectOfTest(string name, float opacity, EffectOfTest? source) : ShimObject
+    {
+        static readonly IntPtr interop = Interop(), effect = Effect();
+        public override string RuntimeClassName => "Own.Effect";
+        internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+            [(new("cb51c0ce-8fe6-4636-b202-861faa07d8f3"), effect, _ => true), (new("2fc57384-a068-44d7-a331-30982fcf7177"), interop, _ => true)];
+        static EffectOfTest Self(IntPtr b) => (EffectOfTest)Ccw.Target(b);
+        static IntPtr Interop()
+        {
+            var v = (IntPtr*)System.Runtime.CompilerServices.RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(EffectOfTest), sizeof(IntPtr) * 9);
+            var unknown = stackalloc IntPtr[6];
+            Ccw.FillInspectable(unknown);
+            (v[0], v[1], v[2]) = (unknown[0], unknown[1], unknown[2]);
+            v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, int>)&Id;
+            v[4] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, char*, uint*, int*, int>)&Mapping;
+            v[5] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&One;
+            v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)&Value;
+            v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)&Source;
+            v[8] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&Sources;
+            return (IntPtr)v;
+        }
+        static IntPtr Effect()
+        {
+            var v = (IntPtr*)System.Runtime.CompilerServices.RuntimeHelpers.AllocateTypeAssociatedMemory(typeof(EffectOfTest), sizeof(IntPtr) * 8);
+            Ccw.FillInspectable(v);
+            v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)&Name;
+            v[7] = IntPtr.Zero;
+            return (IntPtr)v;
+        }
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+        static int Name(IntPtr b, IntPtr* result) { *result = HString.Create(Self(b).Called); return 0; }
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+        static int Id(IntPtr b, Guid* id) { *id = new("811d79a4-de28-4454-8094-c64685f8bd4c"); return 0; }
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+        static int Mapping(IntPtr b, char* n, uint* index, int* kind) { *index = 0; *kind = 1; return new string(n) == "Opacity" ? 0 : unchecked((int)0x80070057); }
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+        static int One(IntPtr b, uint* count) { *count = 1; return 0; }
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+        static int Value(IntPtr b, uint index, IntPtr* result)
+        {
+            var boxed = Boxing.Box(Self(b).Opacity);
+            int hr = Ccw.QueryInterface(boxed, Iids.Foundation_IPropertyValue, out *result);
+            Ccw.ComRelease(boxed);
+            return hr;
+        }
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+        static int Source(IntPtr b, uint index, IntPtr* result) { *result = Self(b).Under is { } s ? Ccw.Get(s) : IntPtr.Zero; return 0; }
+        [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+        static int Sources(IntPtr b, uint* count) { *count = Self(b).Under == null ? 0u : 1u; return 0; }
+        string Called => name;
+        float Opacity => opacity;
+        EffectOfTest? Under => source;
+    }
+
+    /* the values of an effect belong to each brush: written into its Properties, or animated, by the name of an effect inside the graph */
+    static unsafe void ValuesOfAnEffect()
+    {
+        var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        IntPtr compositor = Ccw.Get(Shim.For(c), Iids.UI_Composition_ICompositor), described = Ccw.Get(new EffectOfTest("Outer", 1, new EffectOfTest("Fade", 0.75f, null))), factory = IntPtr.Zero, one = IntPtr.Zero, two = IntPtr.Zero, properties = IntPtr.Zero;
+        int hr = UI_Composition_ICompositor_Call.CreateEffectFactory(compositor, described, &factory);
+        if (hr >= 0) hr = UI_Composition_ICompositionEffectFactory_Call.CreateBrush(factory, &one);
+        if (hr >= 0) hr = UI_Composition_ICompositionEffectFactory_Call.CreateBrush(factory, &two);
+        Check(hr == 0 && Shim.UnoOf(one) is Muc.CompositionEffectBrush && Shim.UnoOf(two) is Muc.CompositionEffectBrush, $"two brushes of an application's effect: {hr:x8}");
+        if (hr < 0 || Shim.UnoOf(one) is not Muc.CompositionEffectBrush first || Shim.UnoOf(two) is not Muc.CompositionEffectBrush second) return;
+        var names = new[] { HString.Create("Fade.Opacity"), HString.Create("Nobody.Opacity"), HString.Create("Outer.Colour") };
+        ((IUI_Composition_ICompositionObject_Abi)Shim.For(first)).get_Properties(&properties);
+        foreach (var n in names) if (hr >= 0) hr = UI_Composition_ICompositionPropertySet_Call.InsertScalar(properties, n, 0.25f);
+        string written = $"{EffectValues.Read(first, "Fade.Opacity")} {EffectValues.Read(second, "Fade.Opacity")} {EffectValues.Read(first, "Outer.Opacity")}";
+        Check(hr == 0 && written == "0.25 0.75 1", $"an effect's value in one brush, in the other, and of another effect: {hr:x8} {written}");
+        var animation = c.CreateScalarKeyFrameAnimation();
+        animation.InsertKeyFrame(1, 0.5f);
+        animation.Duration = TimeSpan.FromMilliseconds(1);
+        var native = Ccw.Get(Shim.For(animation), Iids.UI_Composition_ICompositionAnimation);
+        hr = ((IUI_Composition_ICompositionObject_Abi)Shim.For(second)).StartAnimation(names[0], native);
+        int running = animation.Started();
+        /* its frames come from the thread's queue, which a self-test has none of; its time begins with the first */
+        for (int i = 0; i < 100 && animation.Started() > 0; i++) { animation.Frame(); Thread.Sleep(2); }
+        Check(hr == 0 && running == 1 && animation.Started() == 0 && EffectValues.Read(second, "Fade.Opacity") is 0.5f && EffectValues.Read(first, "Fade.Opacity") is 0.25f,
+              $"an effect's value animated: {hr:x8}, on {running}, then {EffectValues.Read(second, "Fade.Opacity")}, still running {animation.Started()}");
+        foreach (var n in names) HString.Delete(n);
+        foreach (var x in new[] { native, properties, one, two, factory, described, compositor }) if (x != IntPtr.Zero) Ccw.ComRelease(x);
     }
 
     /* the scroll position for expressions: one set for a viewer, with a vector that starts at 0 */

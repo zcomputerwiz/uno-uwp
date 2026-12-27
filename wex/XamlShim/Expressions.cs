@@ -172,7 +172,7 @@ static class AnimatedProperties
         if (shown.TryGetValue(target, out _) && Missing(target).Any(p => p.Name == name)) Put(target.Properties, name, value);
     }
 
-    static void Put(Muc.CompositionPropertySet set, string name, object? value)
+    internal static void Put(Muc.CompositionPropertySet set, string name, object? value)
     {
         switch (value)
         {
@@ -183,11 +183,12 @@ static class AnimatedProperties
         }
     }
 
-    static object? Get(Muc.CompositionPropertySet set, string name, Type type)
+    internal static object? Get(Muc.CompositionPropertySet set, string name, Type type)
     {
         if (type == typeof(float)) return set.TryGetScalar(name, out var v) == Muc.CompositionGetValueStatus.Succeeded ? v : null;
         if (type == typeof(System.Numerics.Vector2)) return set.TryGetVector2(name, out var v) == Muc.CompositionGetValueStatus.Succeeded ? v : null;
         if (type == typeof(System.Numerics.Vector3)) return set.TryGetVector3(name, out var v) == Muc.CompositionGetValueStatus.Succeeded ? v : null;
+        if (type != typeof(Windows.UI.Color)) return null;
         return set.TryGetColor(name, out var c) == Muc.CompositionGetValueStatus.Succeeded ? c : null;
     }
 
@@ -203,12 +204,29 @@ static class AnimatedProperties
         {
             if (Get(set, whole, property.PropertyType) is { } value && !value.Equals(property.GetValue(target))) property.SetValue(target, value);
         }
-        set.StartAnimation(name, animation);
-        Copy();
-        /* the running one, a copy of an expression animation; it told the set first */
-        if (animations.GetValue(set) is Dictionary<string, Muc.CompositionAnimation> running && running.TryGetValue(name, out var started))
-            frame.GetAddMethod(true)!.Invoke(started, [(Action<Muc.CompositionAnimation>)(_ => Copy())]);
+        Run(set, name, animation, Copy);
         return true;
+    }
+
+    /* an animation of a value in a property set; each value is told, the first one at once */
+    internal static void Run(Muc.CompositionPropertySet set, string name, Muc.CompositionAnimation animation, Action tell)
+    {
+        set.StartAnimation(name, animation);
+        tell();
+        /* the running one, a copy of an expression animation; it told the set first */
+        if (animations?.GetValue(set) is Dictionary<string, Muc.CompositionAnimation> running && running.TryGetValue(name, out var started))
+        {
+            Action<Muc.CompositionAnimation> told = _ => tell();
+            frame!.GetAddMethod(true)!.Invoke(started, [told]);
+            /* one that is started again elsewhere is the same object */
+            if (started is Muc.KeyFrameAnimation keys) Internals.AddStopped(keys, Ended);
+            void Ended(object? sender, EventArgs e)
+            {
+                Internals.RemoveStopped((Muc.KeyFrameAnimation)sender!, Ended);
+                frame.GetRemoveMethod(true)!.Invoke(sender, [told]);
+            }
+            AnimationFrames.Drive(started, set);
+        }
     }
 
     internal static void Stop(Muc.CompositionObject target, string name)

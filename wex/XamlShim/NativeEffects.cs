@@ -16,6 +16,7 @@ namespace XamlShim.Abi;
 sealed unsafe class NativeEffect : IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop
 {
     static readonly Guid IID_Interop = new("2fc57384-a068-44d7-a331-30982fcf7177");
+    static readonly Guid IID_IGraphicsEffect = new("cb51c0ce-8fe6-4636-b202-861faa07d8f3");
     static readonly Guid IID_ICompositionEffectSourceParameter = new("858ab13a-3292-4e4e-b3bb-2b6c6544a6ee");
     const uint Absent = 0xff;
 
@@ -23,7 +24,7 @@ sealed unsafe class NativeEffect : IGraphicsEffect, IGraphicsEffectSource, IGrap
     readonly Guid id;
     readonly object?[] values;
     readonly IGraphicsEffectSource?[] sources;
-    readonly Dictionary<string, (uint Index, GraphicsEffectPropertyMapping Mapping)> names = new();
+    readonly Dictionary<string, (uint Index, GraphicsEffectPropertyMapping Mapping)> names = [];
     readonly GraphicsEffectPropertyMapping[] mappings;
 
     IntPtr* Vtbl => *(IntPtr**)native;
@@ -54,6 +55,52 @@ sealed unsafe class NativeEffect : IGraphicsEffect, IGraphicsEffectSource, IGrap
             sources[i] = Source(source);
             Ccw.ComRelease(source);
         }
+        /* by its name the application finds the effect again, to change a value of it (EffectValues.cs) */
+        if (Ccw.QueryInterface(native, IID_IGraphicsEffect, out var named) < 0) return;
+        IntPtr h = IntPtr.Zero;
+        if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)named)[6])(named, &h) >= 0) { Name = HString.Read(h); HString.Delete(h); }
+        Ccw.ComRelease(named);
+    }
+
+    NativeEffect(NativeEffect other)
+    {
+        Ccw.ComAddRef(native = other.native);
+        (id, Name) = (other.id, other.Name);
+        values = (object?[])other.values.Clone();
+        mappings = (GraphicsEffectPropertyMapping[])other.mappings.Clone();
+        names = new(other.names);
+        sources = [.. other.sources.Select(s => s is NativeEffect effect ? new NativeEffect(effect) : s)];
+    }
+
+    /* the same effects with values of their own */
+    internal NativeEffect Copy() => new(this);
+
+    /* this effect or the one of its sources that has the name */
+    internal NativeEffect? Named(string name) => Name == name ? this : sources.OfType<NativeEffect>().Select(s => s.Named(name)).FirstOrDefault(s => s != null);
+
+    internal uint? IndexOf(string property)
+    {
+        GetNamedPropertyMapping(property, out var index, out _);
+        return index == Absent ? null : index;
+    }
+
+    /* a value in the application's units, kept as the description gives it; false when it is the same */
+    internal bool Set(uint index, object value)
+    {
+        object? given = value switch
+        {
+            float f when mappings[index] == GraphicsEffectPropertyMapping.RadiansToDegrees => f * 180 / MathF.PI,
+            float f => f,
+            Windows.UI.Color c when mappings[index] == GraphicsEffectPropertyMapping.ColorToVector3 => new[] { c.R / 255f, c.G / 255f, c.B / 255f },
+            Windows.UI.Color c => new[] { c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f },
+            Vector2 v => new[] { v.X, v.Y },
+            Vector3 v => new[] { v.X, v.Y, v.Z },
+            _ => null,
+        };
+        var now = values[index];
+        if (given == null || now != null && given.GetType() != now.GetType() || (given is float[] a && now is float[] b ? a.AsSpan().SequenceEqual(b) : Equals(given, now))) return false;
+        values[index] = given;
+        return true;
     }
 
     ~NativeEffect() => Ccw.ComRelease(native);

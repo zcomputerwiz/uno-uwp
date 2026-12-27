@@ -188,7 +188,9 @@ public unsafe partial class UI_Composition_CompositionEffectFactory
     {
         if (UnoObject is Muc.CompositionEffectFactory drawn)
         {
-            *result = Boxing.BoxAs(drawn.CreateBrush(), Iids.UI_Composition_ICompositionEffectBrush);
+            var own = drawn.CreateBrush();
+            EffectValues.Own(own);
+            *result = Boxing.BoxAs(own, Iids.UI_Composition_ICompositionEffectBrush);
             return 0;
         }
         /* a brush of Uno's, so that a visual takes it */
@@ -223,13 +225,16 @@ public unsafe partial class UI_Composition_CompositionEffectBrush
 
 public unsafe partial class UI_Composition_CompositionObject
 {
-    /* an animation of a property Uno cannot animate (an effect's "Blur.BlurAmount") is left out, and the application goes on */
+    /* an animation of a property that nothing here knows is left out, and the application goes on */
     /* an animation of a visual without a window has no frames in Uno; it has to end all the same (WaitingAnimations) */
     void Start(string property, Muc.CompositionAnimation animation)
     {
         if (UnoObject is not Muc.CompositionObject o) return;
+        /* a value of an effect; a property that Uno does not animate (Expressions.cs) */
+        if (o is Muc.CompositionEffectBrush brush && EffectValues.Start(brush, property, animation) || AnimatedProperties.Start(o, property, animation)) return;
         o.StartAnimation(property, animation);
         Microsoft.UI.Xaml.Media.WaitingAnimations.Add(animation, o);
+        AnimationFrames.Drive(animation, o);
     }
 
     int IFoundation_IClosable_Abi.Close() { (UnoObject as IDisposable)?.Dispose(); return 0; }
@@ -240,8 +245,6 @@ public unsafe partial class UI_Composition_CompositionObject
         if (Shim.UnoOf(animation) is not Muc.CompositionAnimation a) return unchecked((int)0x80070057);
         try
         {
-            /* a property that Uno does not animate (Expressions.cs) */
-            if (UnoObject is Muc.CompositionObject o && AnimatedProperties.Start(o, name, a)) return 0;
             Start(name, a);
         }
         catch (Exception e)
@@ -257,6 +260,7 @@ public unsafe partial class UI_Composition_CompositionObject
         var name = HString.Read(propertyName);
         o.StopAnimation(name);
         AnimatedProperties.Stop(o, name);
+        if (o is Muc.CompositionEffectBrush brush) EffectValues.Stop(brush, name);
         return 0;
     }
 }
