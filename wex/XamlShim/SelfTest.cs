@@ -681,6 +681,8 @@ static unsafe class SelfTest
         ExpressionTexts();
         AnimatedClipSize();
         ResourcesOfPlainObjects();
+        ItemsAsAnObject();
+        ListsOfObjects();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1424,6 +1426,67 @@ static unsafe class SelfTest
         set.InsertScalar("W", 80);
         Check(started && first == new System.Numerics.Vector2(40, 10) && second == new System.Numerics.Vector2(60, 10) && shape.Size == second,
               $"a clip's size follows its expression until it is stopped: {first}, {second}, {shape.Size}");
+    }
+
+    /* Properties that promise an IVector<Object>: C++/WinRT calls its methods on the pointer it gets, without asking. Another interface of the same list has
+     * a shorter table, and IndexOf (slot 9) is past its end: Terminal ended after TabView.TabItems. */
+    static unsafe void ListsOfObjects()
+    {
+        var vector = PInterface.Iid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};cinterface(IInspectable))");
+        void Ask(string what, delegate*<object, IntPtr*, int> get, object uno)
+        {
+            IntPtr given = IntPtr.Zero, asked = IntPtr.Zero;
+            string found;
+            try
+            {
+                int hr = get(Shim.For(uno), &given);
+                found = hr < 0 || given == IntPtr.Zero ? $"{hr:x8} {given:x}" : Ccw.QueryInterface(given, vector, out asked) < 0 ? "no IVector<Object>"
+                      : *(IntPtr*)asked == *(IntPtr*)given ? "" : "another interface";
+            }
+            catch (Exception e) { found = e.Message.Split('\n')[0]; }
+            Check(found == "", $"{what} gives its IVector<Object>: {(found == "" ? "yes" : found)}");
+            if (asked != IntPtr.Zero) Ccw.ComRelease(asked);
+            if (given != IntPtr.Zero) Ccw.ComRelease(given);
+        }
+        static int TabItems(object s, IntPtr* r) => ((IMicrosoft_UI_Xaml_Controls_ITabView_Abi)s).get_TabItems(r);
+        static int MenuItems(object s, IntPtr* r) => ((IUI_Xaml_Controls_INavigationView_Abi)s).get_MenuItems(r);
+        static int RadioItems(object s, IntPtr* r) => ((IMicrosoft_UI_Xaml_Controls_IRadioButtons_Abi)s).get_Items(r);
+        static int ListSelection(object s, IntPtr* r) => ((IUI_Xaml_Controls_IListViewBase_Abi)s).get_SelectedItems(r);
+        var tabs = new Mux.Controls.TabView();
+        Ask("TabView.TabItems", &TabItems, tabs);
+        /* in a window they are the items of the list in its template */
+        tabs.SetValue(Mux.Controls.TabView.TabItemsProperty, new Mux.Controls.ListView().Items);
+        Ask("TabView.TabItems with its template", &TabItems, tabs);
+        Ask("NavigationView.MenuItems", &MenuItems, new Mux.Controls.NavigationView());
+        Ask("RadioButtons.Items", &RadioItems, new Mux.Controls.RadioButtons());
+        Ask("ListView.SelectedItems", &ListSelection, new Mux.Controls.ListView());
+    }
+
+    /* The items of a list on every way to an application: as the property, as an object, and through the shim of the collection itself. The pointer that is
+     * given is that of the default interface, IObservableVector<Object>, and the list's methods are behind it. */
+    static unsafe void ItemsAsAnObject()
+    {
+        var observable = PInterface.Iid("pinterface({5917eb53-50b4-4a0d-b309-65862b3f1dbc};cinterface(IInspectable))");
+        var vector = PInterface.Iid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};cinterface(IInspectable))");
+        var list = new Mux.Controls.ListView();
+        list.Items.Add("one");
+        list.Items.Add("two");
+        IntPtr property;
+        ((IUI_Xaml_Controls_IItemsControl_Abi)Shim.For(list)).get_Items(&property);
+        foreach (var (how, given) in new[] { ("property", property), ("object", Boxing.BoxObject(list.Items)), ("shim", Ccw.GetDefault(Shim.For(list.Items))) })
+        {
+            uint size = 0;
+            var known = Ccw.QueryInterface(given, observable, out var asked) >= 0;
+            var isDefault = known && *(IntPtr*)asked == *(IntPtr*)given;
+            if (Ccw.QueryInterface(given, vector, out var v) >= 0)
+            {
+                ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)v)[7])(v, &size);
+                Ccw.ComRelease(v);
+            }
+            Check(known && size == 2 && (isDefault || how == "object"), $"a list's items as {how}: observable {known}, default {isDefault}, {size} items");
+            if (known) Ccw.ComRelease(asked);
+            Ccw.ComRelease(given);
+        }
     }
 
     /* a dictionary with a class of its own: the templates with a name are its fields, filled by Connect */
