@@ -689,6 +689,7 @@ static unsafe class SelfTest
             ListsOfValues();
             ScrollPositionOfAViewer();
             DatesAndTimes();
+            SurfaceDrawnWithDirect2D();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -3232,6 +3233,47 @@ static unsafe class SelfTest
         Check(hr == 0 && got, $"BeginDraw and EndDraw inside the backing afterwards: {hr:x8}");
         Ccw.ComRelease(native);
         Ccw.ComRelease(device);
+    }
+
+    [System.Runtime.InteropServices.DllImport("d2d1.dll")] static extern int D2D1CreateDevice(IntPtr dxgiDevice, IntPtr properties, IntPtr* device);
+
+    /* with a Direct2D device, as Win2D gives it: BeginDraw hands out a device context, whose drawing is in the picture after EndDraw, at its place */
+    static void SurfaceDrawnWithDirect2D()
+    {
+        var factory = (IUI_Xaml_Media_Imaging_ISurfaceImageSourceFactory_Abi)new UI_Xaml_Media_Imaging_SurfaceImageSource_Factory();
+        IntPtr sis = IntPtr.Zero, inner = IntPtr.Zero, device = IntPtr.Zero, d2d = IntPtr.Zero, context = IntPtr.Zero, again = IntPtr.Zero;
+        int hr = factory.CreateInstanceWithDimensionsAndOpacity(64, 32, 0, IntPtr.Zero, &inner, &sis);
+        if (hr >= 0) hr = D3D11CreateDevice(IntPtr.Zero, 5 /* WARP */, IntPtr.Zero, 0x20 /* BGRA */, null, 0, 7, &device, null, null);
+        if (hr >= 0 && (hr = Ccw.QueryInterface(device, new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c") /* IDXGIDevice */, out var dxgi)) >= 0)
+        {
+            hr = D2D1CreateDevice(dxgi, IntPtr.Zero, &d2d);
+            Ccw.ComRelease(dxgi);
+        }
+        Check(hr == 0, $"a source and a Direct2D device: {hr:x8}");
+        if (hr < 0) return;
+        Ccw.QueryInterface(sis, new Guid("54298223-41e1-4a41-9c08-02e8256864a1"), out var native);
+        var v = *(IntPtr**)native;
+        var part = new RECT { Left = 8, Top = 4, Right = 24, Bottom = 20 };
+        var iid = new Guid("e8f7fe7a-191c-466d-ad95-975678bda998");   /* ID2D1DeviceContext */
+        POINT offset;
+        int set = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)v[3])(native, d2d);
+        int begin = ((delegate* unmanaged[Stdcall]<IntPtr, RECT*, Guid*, IntPtr*, POINT*, int>)v[4])(native, &part, &iid, &context, &offset);
+        int twice = ((delegate* unmanaged[Stdcall]<IntPtr, RECT*, Guid*, IntPtr*, POINT*, int>)v[4])(native, &part, &iid, &again, &offset);
+        int end = -1;
+        uint inside = 0, outside = 1, corner = 0;
+        if (begin >= 0)
+        {
+            var green = stackalloc float[4] { 0, 1, 0, 1 };
+            ((delegate* unmanaged[Stdcall]<IntPtr, float*, void>)(*(IntPtr**)context)[47 /* Clear */])(context, green);
+            Ccw.ComRelease(context);
+            end = ((delegate* unmanaged[Stdcall]<IntPtr, int>)v[5])(native);
+            var bytes = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(((Mux.Media.Imaging.WriteableBitmap)Shim.UnoOf(sis)!).PixelBuffer);
+            uint At(int x, int y) => BitConverter.ToUInt32(bytes, (y * 64 + x) * 4);
+            (inside, corner, outside) = (At(8, 4), At(23, 19), At(24, 20));
+        }
+        Check((set, begin, end) == (0, 0, 0) && twice == unchecked((int)0x8000000e) && inside == 0xff00ff00 && corner == inside && outside == 0,
+              $"a source drawn with Direct2D: {set:x8} {begin:x8} {end:x8}, a second begin {twice:x8}, pixels {inside:x8} {corner:x8}, beside it {outside:x8}");
+        foreach (var x in new[] { native, sis, inner, d2d, device }) if (x != IntPtr.Zero) Ccw.ComRelease(x);
     }
 
     /* ISurfaceImageSourceNative::BeginDraw on rect, then EndDraw when finish; got: a surface was handed out */

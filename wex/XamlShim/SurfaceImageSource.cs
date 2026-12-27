@@ -4,8 +4,8 @@
 // Windows.UI.Xaml.Media.Imaging.SurfaceImageSource over Uno's WriteableBitmap. The application draws with its own
 // Direct3D 11 device through ISurfaceImageSourceNative: BeginDraw hands out a render-target texture of the update
 // rectangle, EndDraw copies it to a staging texture, reads it back and writes the rows into the bitmap (premultiplied
-// BGRA, Uno's surface format; alpha 255 for an opaque source). ISurfaceImageSourceNativeWithD2D is answered for a
-// DXGI device and an IDXGISurface update object only.
+// BGRA, Uno's surface format; alpha 255 for an opaque source). Through ISurfaceImageSourceNativeWithD2D the device may be
+// a Direct2D one (Win2D's CanvasImageSource): the update object is then a device context that draws on that texture.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -23,6 +23,7 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
     static readonly Guid IID_ISurfaceImageSourceNativeWithD2D = new("54298223-41e1-4a41-9c08-02e8256864a1");
     static readonly Guid IID_ID3D11Device = new("db6f6ddb-ac77-4e88-8253-819df9bbf140");
     static readonly Guid IID_IDXGISurface = new("cafcb56c-6ac3-4889-bf47-9e23bbd260ec");
+    static readonly Guid IID_ID2D1Device2 = new("a44472e1-8dfb-4e60-8492-6e2861c9ca8b");
 
     static readonly IntPtr nativeVtbl = MakeNativeVtbl(), d2dVtbl = MakeD2DVtbl();
 
@@ -39,7 +40,9 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
     internal int BackingHeight => Math.Min(Height, Backing);
     byte[]? pixels;
     IntPtr d3d;                 /* ID3D11Device of the application's device */
+    IntPtr d2d;                 /* the application's ID2D1Device2, when it gave one */
     IntPtr drawing;             /* the texture handed out by BeginDraw, until EndDraw */
+    IntPtr canvas;              /* the ID2D1DeviceContext on it, when that was handed out */
     RECT update;
 
     Imaging.WriteableBitmap Bitmap => (Imaging.WriteableBitmap)UnoObject!;
@@ -85,21 +88,35 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
         return (IntPtr)v;
     }
 
-    /* SetDevice(IDXGIDevice or, through the D2D interface, a device that answers for ID3D11Device) */
+    /* SetDevice(IDXGIDevice or, through the D2D interface, an ID2D1Device, whose DXGI device is asked) */
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int SetDevice(IntPtr block, IntPtr device)
     {
         var self = Self(block);
-        IntPtr d3d = IntPtr.Zero;
+        IntPtr d3d = IntPtr.Zero, d2d = IntPtr.Zero;
         if (device != IntPtr.Zero && Ccw.QueryInterface(device, IID_ID3D11Device, out d3d) < 0)
         {
-            Ccw.Log("SurfaceImageSource.SetDevice: not a Direct3D 11 device (Direct2D devices are not supported)");
-            return E_INVALIDARG;
+            if (Ccw.QueryInterface(device, IID_ID2D1Device2, out d2d) >= 0)
+            {
+                IntPtr dxgi;
+                if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)d2d)[14 /* GetDxgiDevice */])(d2d, &dxgi) >= 0)
+                {
+                    if (Ccw.QueryInterface(dxgi, IID_ID3D11Device, out d3d) < 0) d3d = IntPtr.Zero;
+                    Ccw.ComRelease(dxgi);
+                }
+            }
+            if (d3d == IntPtr.Zero)
+            {
+                if (d2d != IntPtr.Zero) Ccw.ComRelease(d2d);
+                Ccw.Log("SurfaceImageSource.SetDevice: neither a Direct3D 11 device nor a Direct2D device over one");
+                return E_INVALIDARG;
+            }
         }
         lock (self)
         {
             if (self.d3d != IntPtr.Zero) Ccw.ComRelease(self.d3d);
-            self.d3d = d3d;
+            if (self.d2d != IntPtr.Zero) Ccw.ComRelease(self.d2d);
+            (self.d3d, self.d2d) = (d3d, d2d);
         }
         if (Ccw.Calls) Ccw.Log($"SurfaceImageSource.SetDevice {device:x}: {d3d:x}");
         return 0;
@@ -143,7 +160,7 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
             }
             if (rect.Right > BackingWidth || rect.Bottom > BackingHeight)
                 Ccw.Log($"SurfaceImageSource.BeginDraw ({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom}) of {Width}x{Height}: only the part inside the {BackingWidth}x{BackingHeight} backing is shown");
-            if (iid != IID_IDXGISurface)
+            if (iid != IID_IDXGISurface && d2d == IntPtr.Zero)
             {
                 Ccw.Log($"SurfaceImageSource.BeginDraw: update object {iid} not supported");
                 return E_NOINTERFACE;
@@ -158,6 +175,13 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
             if (hr < 0) { Ccw.Log($"SurfaceImageSource.BeginDraw: CreateTexture2D {hr:x8}"); return hr; }
             hr = Ccw.QueryInterface(texture, IID_IDXGISurface, out IntPtr dxgi);
             if (hr < 0) { Ccw.ComRelease(texture); return hr; }
+            if (iid != IID_IDXGISurface)
+            {
+                hr = Canvas(dxgi, iid, out canvas, out var handed);
+                Ccw.ComRelease(dxgi);
+                if (hr < 0) { Ccw.ComRelease(texture); Ccw.Log($"SurfaceImageSource.BeginDraw: update object {iid}: {hr:x8}"); return hr; }
+                dxgi = handed;
+            }
             drawing = texture;
             update = rect;
             *result = dxgi;
@@ -167,17 +191,52 @@ public unsafe partial class UI_Xaml_Media_Imaging_SurfaceImageSource
         return 0;
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct BITMAP_PROPERTIES1 { public uint Format, AlphaMode; public float DpiX, DpiY; public uint Options; public IntPtr ColorContext; }
+
+    /* a device context of the application's Direct2D device that draws on the surface, begun; the application draws and calls EndDraw of the source, not of
+     * the context */
+    int Canvas(IntPtr surface, Guid iid, out IntPtr context, out IntPtr handed)
+    {
+        handed = context = IntPtr.Zero;
+        IntPtr c, bitmap;
+        int hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)(*(IntPtr**)d2d)[4 /* CreateDeviceContext */])(d2d, 0, &c);
+        if (hr < 0) return hr;
+        var v = *(IntPtr**)c;
+        var properties = new BITMAP_PROPERTIES1 { Format = 87, AlphaMode = 1 /* premultiplied */, DpiX = 96, DpiY = 96, Options = 1 | 2 /* a target, not drawn itself */ };
+        hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, BITMAP_PROPERTIES1*, IntPtr*, int>)v[62 /* CreateBitmapFromDxgiSurface */])(c, surface, &properties, &bitmap);
+        if (hr >= 0)
+        {
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void>)v[74 /* SetTarget */])(c, bitmap);
+            Ccw.ComRelease(bitmap);
+            hr = Ccw.QueryInterface(c, iid, out handed);
+        }
+        if (hr < 0) { Ccw.ComRelease(c); return hr; }
+        ((delegate* unmanaged[Stdcall]<IntPtr, void>)v[48 /* BeginDraw */])(c);
+        context = c;
+        return 0;
+    }
+
     int End()
     {
-        IntPtr texture, staging = IntPtr.Zero, context = IntPtr.Zero;
+        IntPtr texture, staging = IntPtr.Zero, context = IntPtr.Zero, drawn;
         RECT rect;
         lock (this)
         {
             if ((texture = drawing) == IntPtr.Zero) return E_ILLEGAL_METHOD_CALL;
             drawing = IntPtr.Zero;
+            drawn = canvas;
+            canvas = IntPtr.Zero;
             rect = update;
         }
         int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top, hr;
+        if (drawn != IntPtr.Zero)
+        {
+            var v = *(IntPtr**)drawn;
+            hr = ((delegate* unmanaged[Stdcall]<IntPtr, ulong*, ulong*, int>)v[49 /* EndDraw */])(drawn, null, null);
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, void>)v[74 /* SetTarget */])(drawn, IntPtr.Zero);
+            Ccw.ComRelease(drawn);
+            if (hr < 0) { Ccw.ComRelease(texture); Ccw.Log($"SurfaceImageSource.EndDraw: {hr:x8}"); return hr; }
+        }
         try
         {
             var desc = new TEXTURE2D_DESC
