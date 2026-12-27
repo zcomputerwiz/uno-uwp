@@ -65,7 +65,7 @@ public unsafe partial class UI_Xaml_Media_Imaging_BitmapSource
     }
 
     /* all of a native stream */
-    static int Read(IntPtr source, out MemoryStream? data)
+    internal static int Read(IntPtr source, out MemoryStream? data)
     {
         IntPtr stream;
         Guid iid = IID_IStream;
@@ -92,5 +92,74 @@ public unsafe partial class UI_Xaml_Media_Imaging_BitmapSource
             return 0;
         }
         finally { Ccw.ComRelease(stream); }
+    }
+}
+
+/* LoadedImageSurface.StartLoadFromStream: Uno's takes a stream of .NET's only. The bytes are read before it returns, as above */
+public unsafe partial class UI_Xaml_Media_LoadedImageSurface_Factory
+{
+    int IUI_Xaml_Media_ILoadedImageSurfaceStatics_Abi.StartLoadFromStream(IntPtr stream, IntPtr* result) =>
+        Load(stream, Microsoft.UI.Xaml.Media.LoadedImageSurface.StartLoadFromStream, result);
+
+    int IUI_Xaml_Media_ILoadedImageSurfaceStatics_Abi.StartLoadFromStreamWithSize(IntPtr stream, Foundation_Size desiredMaxSize, IntPtr* result) =>
+        Load(stream, s => Microsoft.UI.Xaml.Media.LoadedImageSurface.StartLoadFromStream(s, new(desiredMaxSize.Width, desiredMaxSize.Height)), result);
+
+    static int Load(IntPtr stream, Func<global::Windows.Storage.Streams.IRandomAccessStream, Microsoft.UI.Xaml.Media.LoadedImageSurface> start, IntPtr* result)
+    {
+        *result = IntPtr.Zero;
+        if (stream == IntPtr.Zero) return unchecked((int)0x80070057);
+        int hr = UI_Xaml_Media_Imaging_BitmapSource.Read(stream, out var data);
+        if (hr < 0)
+        {
+            Ccw.Log($"LoadedImageSurface: the stream cannot be read: {hr:x8}");
+            return hr;
+        }
+        if (Ccw.Calls) Ccw.Log($"LoadedImageSurface: {data!.Length} bytes");
+        *result = Boxing.BoxAs(start(data!.AsRandomAccessStream()), Iids.UI_Xaml_Media_ILoadedImageSurface);
+        return 0;
+    }
+}
+
+/* A brush over a LoadedImageSurface whose picture is still being read: Uno paints it empty and does not hear when the picture is there, so it stayed empty until
+ * something else changed it (the picture behind the title of a product in the Store). It gets its surface once more then. */
+static class LoadedSurfaces
+{
+    internal static int Shown;
+
+    internal static void Follow(Microsoft.UI.Composition.CompositionSurfaceBrush brush)
+    {
+        if (brush.Surface is not Microsoft.UI.Xaml.Media.LoadedImageSurface { InternalSurface: null } surface) return;
+        var weak = new WeakReference<Microsoft.UI.Composition.CompositionSurfaceBrush>(brush);
+        void Loaded(Microsoft.UI.Xaml.Media.LoadedImageSurface sender, Microsoft.UI.Xaml.Media.LoadedImageSourceLoadCompletedEventArgs args)
+        {
+            sender.LoadCompleted -= Loaded;
+            if (!weak.TryGetTarget(out var b) || !ReferenceEquals(b.Surface, sender)) return;
+            b.Surface = null;
+            b.Surface = sender;
+            Shown++;
+        }
+        /* a picture that comes between the two is seen by the first painting, which is later on this thread */
+        surface.LoadCompleted += Loaded;
+    }
+}
+
+public unsafe partial class UI_Composition_Compositor
+{
+    int IUI_Composition_ICompositor_Abi.CreateSurfaceBrushWithSurface(IntPtr surface, IntPtr* result)
+    {
+        var brush = (Microsoft.UI.Composition.CompositionSurfaceBrush)Reflect.Call(this, "CreateSurfaceBrush", new object?[] { Boxing.Unbox(surface) })!;
+        LoadedSurfaces.Follow(brush);
+        *result = Boxing.BoxAs(brush, Iids.UI_Composition_ICompositionSurfaceBrush);
+        return 0;
+    }
+}
+
+public unsafe partial class UI_Composition_CompositionSurfaceBrush
+{
+    int IUI_Composition_ICompositionSurfaceBrush_Abi.put_Surface(IntPtr value)
+    {
+        Reflect.Set(this, "Surface", Boxing.Unbox(value));
+        LoadedSurfaces.Follow((Microsoft.UI.Composition.CompositionSurfaceBrush)UnoObject!);
+        return 0;
     }
 }

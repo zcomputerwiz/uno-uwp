@@ -642,6 +642,7 @@ public unsafe partial class UI_Xaml_Window
                             (a is Microsoft.UI.Xaml.Controls.ContentControl cc ? $"hca {cc.HorizontalContentAlignment}" :
                              a is Microsoft.UI.Xaml.Controls.ContentPresenter cp ? $"hca {cp.HorizontalContentAlignment}" : ""));
             if (UnoWindow.Content != null) Walk(UnoWindow.Content, 0);
+            if (Environment.GetEnvironmentVariable("XAMLSHIM_VISUALS") == "1") UI_Xaml_Hosting_ElementCompositionPreview_Factory.DumpChildVisuals();
             /* XAMLSHIM_LATE_TREE=<seconds>: the tree once more that long after the first (with INPUT, to see what typing changed) */
             if (!lateDone && int.TryParse(Environment.GetEnvironmentVariable("XAMLSHIM_LATE_TREE"), out var late) && late > 0)
             {

@@ -59,30 +59,6 @@ public unsafe partial class UI_Xaml_Window
     }
 }
 
-/* Visual.RelativeSizeAdjustment and RelativeOffsetAdjustment (a part of the parent's size): Uno has neither. They are kept and read
- * back, and not applied: a visual with only a relative size has none. */
-public unsafe partial class UI_Composition_Visual
-{
-    System.Numerics.Vector2 relativeSize;
-    System.Numerics.Vector3 relativeOffset;
-
-    int IUI_Composition_IVisual2_Abi.get_RelativeSizeAdjustment(System.Numerics.Vector2* result) { *result = relativeSize; return 0; }
-    int IUI_Composition_IVisual2_Abi.put_RelativeSizeAdjustment(System.Numerics.Vector2 value)
-    {
-        relativeSize = value;
-        if (value != default) Ccw.Log($"Visual.RelativeSizeAdjustment {value}: kept, not applied");
-        return 0;
-    }
-
-    int IUI_Composition_IVisual2_Abi.get_RelativeOffsetAdjustment(System.Numerics.Vector3* result) { *result = relativeOffset; return 0; }
-    int IUI_Composition_IVisual2_Abi.put_RelativeOffsetAdjustment(System.Numerics.Vector3 value)
-    {
-        relativeOffset = value;
-        if (value != default) Ccw.Log($"Visual.RelativeOffsetAdjustment {value}: kept, not applied");
-        return 0;
-    }
-}
-
 /* Uno has the easing function and no public way to make one with an application's control points */
 public unsafe partial class UI_Composition_Compositor
 {
@@ -100,6 +76,18 @@ public unsafe partial class UI_Composition_Compositor
 public unsafe partial class UI_Composition_CompositionPropertySet
 {
     Muc.CompositionPropertySet Set => (Muc.CompositionPropertySet)UnoObject!;
+
+    /* Uno tells everything that uses the set of a new value by going through a list from its end. A formula that changes the same object again on the way goes
+     * through it once more and takes out those that are gone, and the outer one then asks for a place behind the end. The value is in the set by then: those that
+     * were left out are told again, instead of an error for the application. */
+    internal static void Told(Muc.CompositionObject changed, Action change)
+    {
+        try { change(); return; }
+        catch (ArgumentOutOfRangeException e) when (e.StackTrace?.Contains("PropagateChanged") == true) { Ccw.Log("a change in a composition object is told again"); }
+        for (int again = 0; ; again++)
+            try { changed.PropagateChanged(); return; }
+            catch (ArgumentOutOfRangeException) when (again < 3) { }
+    }
 
     int IUI_Composition_ICompositionPropertySet_Abi.TryGetScalar(IntPtr propertyName, float* value, int* result)
     {

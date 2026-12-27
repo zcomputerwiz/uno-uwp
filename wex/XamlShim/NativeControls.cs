@@ -562,6 +562,7 @@ public static unsafe partial class NativeControls
             il.Emit(OpCodes.Ret);
 
             if (!typeof(Microsoft.UI.Xaml.UIElement).IsAssignableFrom(unoBase) && !typeof(System.Windows.Input.ICommand).IsAssignableFrom(unoBase)) NativeCommands.Define(builder);
+            if (unoBase == typeof(NativeStandInObject)) NativeDrawings.Define(builder);
 
             /* the application's own members: object-typed properties forwarding to its IXamlMember */
             var forwarded = new List<string>();

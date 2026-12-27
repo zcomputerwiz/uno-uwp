@@ -97,6 +97,36 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
     /* what the application set: Uno's own getter gives the container it puts the visual in */
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Composition.Visual> childVisuals = new();
 
+    /* XAMLSHIM_VISUALS=1: with the tree of elements, the visuals that the application put over elements, with all that decides whether they are seen */
+    internal static void DumpChildVisuals()
+    {
+        foreach (var (e, v) in childVisuals)
+        {
+            var f = e as Microsoft.UI.Xaml.FrameworkElement;
+            string where = "", hidden = "";
+            try { where = $" at {e.TransformToVisual(null).TransformPoint(default)}"; } catch (Exception x) { where = " " + x.GetType().Name; }
+            for (Microsoft.UI.Composition.Visual? p = v; p != null; p = p.Parent)
+                if (p.Opacity < 1 || !p.IsVisible) hidden += $" [{p.GetType().Name} {p.Comment} opacity {p.Opacity} {(p.IsVisible ? "" : "not visible")}]";
+            Ccw.Log($"visuals over {e.GetType().Name} {f?.Name} {f?.ActualWidth:0}x{f?.ActualHeight:0}{where} loaded {f?.IsLoaded} opacity {e.Opacity} {e.Visibility}, hidden by:{hidden}");
+            Dump(v, 1);
+        }
+
+        static void Dump(Microsoft.UI.Composition.Visual v, int depth)
+        {
+            var brush = (v as Microsoft.UI.Composition.SpriteVisual)?.Brush;
+            var with = brush switch
+            {
+                Microsoft.UI.Composition.CompositionColorBrush c => $" colour {c.Color}",
+                Microsoft.UI.Composition.CompositionSurfaceBrush s => $" surface {s.Surface?.GetType().Name} {(s.Surface as Microsoft.UI.Xaml.Media.LoadedImageSurface)?.DecodedSize} {s.Stretch}",
+                Microsoft.UI.Composition.CompositionLinearGradientBrush g => $" gradient {g.StartPoint}-{g.EndPoint} {g.MappingMode} " + string.Join(" ", g.ColorStops.Select(k => $"{k.Offset}:{k.Color}")),
+                null => v is Microsoft.UI.Composition.SpriteVisual ? " no brush" : "",
+                _ => " " + brush.GetType().Name,
+            };
+            Ccw.Log($"visuals {new string(' ', 2 * depth)}{v.GetType().Name} {v.Size} at {v.Offset} opacity {v.Opacity}{(v.IsVisible ? "" : " not visible")}{(v.Clip != null ? " clip " + v.Clip.GetType().Name : "")}{with}");
+            if (v is Microsoft.UI.Composition.ContainerVisual { Children: { } children }) foreach (var c in children) Dump(c, depth + 1);
+        }
+    }
+
     public int SetElementChildVisual(IntPtr element, IntPtr visual)
     {
         if (Boxing.Unbox(element) is not Microsoft.UI.Xaml.UIElement e) return Probe("SetElementChildVisual", Describe(element) + " (not an element)");
@@ -108,6 +138,7 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
             if (v == null) { Ccw.Log($"SetElementChildVisual({Describe(element)}, {Describe(visual)}): not a visual of this compositor"); return unchecked((int)0x80070057); }
         }
         Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(e, v);
+        RelativeVisuals.Placed(v, Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(e));
         childVisuals.Remove(e);
         if (v != null) childVisuals.Add(e, v);
         if (Ccw.Calls) Ccw.Log($"SetElementChildVisual({Describe(element)}, {v?.GetType().Name ?? "null"})");

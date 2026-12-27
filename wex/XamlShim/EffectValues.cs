@@ -152,7 +152,7 @@ public unsafe partial class UI_Composition_CompositionPropertySet
     int IUI_Composition_ICompositionPropertySet_Abi.InsertScalar(IntPtr propertyName, float value)
     {
         var name = HString.Read(propertyName);
-        Set.InsertScalar(name, value);
+        Told(Set, () => Set.InsertScalar(name, value));
         Inserted(name, value);
         return 0;
     }
@@ -161,7 +161,7 @@ public unsafe partial class UI_Composition_CompositionPropertySet
     {
         var name = HString.Read(propertyName);
         var color = Windows.UI.Color.FromArgb(value.A, value.R, value.G, value.B);
-        Set.InsertColor(name, color);
+        Told(Set, () => Set.InsertColor(name, color));
         Inserted(name, color);
         return 0;
     }
@@ -169,7 +169,7 @@ public unsafe partial class UI_Composition_CompositionPropertySet
     int IUI_Composition_ICompositionPropertySet_Abi.InsertVector2(IntPtr propertyName, Vector2 value)
     {
         var name = HString.Read(propertyName);
-        Set.InsertVector2(name, value);
+        Told(Set, () => Set.InsertVector2(name, value));
         Inserted(name, value);
         return 0;
     }
@@ -177,7 +177,7 @@ public unsafe partial class UI_Composition_CompositionPropertySet
     int IUI_Composition_ICompositionPropertySet_Abi.InsertVector3(IntPtr propertyName, Vector3 value)
     {
         var name = HString.Read(propertyName);
-        Set.InsertVector3(name, value);
+        Told(Set, () => Set.InsertVector3(name, value));
         Inserted(name, value);
         return 0;
     }

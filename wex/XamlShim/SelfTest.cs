@@ -692,6 +692,9 @@ static unsafe class SelfTest
             PromisedInterfaces();
         CompositorAsDevice();
         StandInCommand();
+        StandInDrawing();
+        RelativeSizes();
+        ToldAgain();
         RootAttributesFindObject();
             ListsOfValues();
             ScrollPositionOfAViewer();
@@ -2791,6 +2794,125 @@ static unsafe class SelfTest
         Check(command != null && !command.CanExecute(null) && error == "", $"the stand-in of an application's object is a command: {command != null} {error}");
     }
 
+    /* a part of the parent's size: under a container, under an element, after the parent changed, with a size and an offset of its own; and the order of children */
+    static void RelativeSizes()
+    {
+        var grid = new Mux.Controls.Grid();
+        var element = Mux.Hosting.ElementCompositionPreview.GetElementVisual(grid);
+        var c = element.Compositor;
+        Microsoft.UI.Composition.ContainerVisual parent = c.CreateContainerVisual(), other = c.CreateContainerVisual();
+        Microsoft.UI.Composition.Visual v = c.CreateSpriteVisual(), w = c.CreateSpriteVisual(), x = c.CreateSpriteVisual();
+        parent.Size = new(100, 50); other.Size = new(10, 20);
+        IntPtr av = Boxing.BoxAs(v, Iids.UI_Composition_IVisual), av2 = Boxing.BoxAs(v, Iids.UI_Composition_IVisual2), aw = Boxing.BoxAs(w, Iids.UI_Composition_IVisual), ax = Boxing.BoxAs(x, Iids.UI_Composition_IVisual);
+        IntPtr children = Boxing.BoxAs(parent.Children, Iids.UI_Composition_IVisualCollection), others = Boxing.BoxAs(other.Children, Iids.UI_Composition_IVisualCollection);
+        var said = new List<string>();
+        void Say(string what) => said.Add($"{what} {v.Size.X},{v.Size.Y} at {v.Offset.X},{v.Offset.Y}");
+        System.Numerics.Vector2 own;
+        System.Numerics.Vector3 place;
+        int hr = UI_Composition_IVisual2_Call.put_RelativeSizeAdjustment(av2, new(1, 0.5f)); Say("alone");
+        hr |= UI_Composition_IVisualCollection_Call.InsertAtTop(children, av); Say("in");
+        parent.Size = new(200, 80); Say("grown");
+        hr |= UI_Composition_IVisual_Call.put_Size(av, new(-10, 5)); Say("own size");
+        hr |= UI_Composition_IVisual2_Call.put_RelativeOffsetAdjustment(av2, new(0.5f, 1, 0)); hr |= UI_Composition_IVisual_Call.put_Offset(av, new(1, 2, 0)); Say("offset");
+        hr |= UI_Composition_IVisual_Call.get_Size(av, &own); hr |= UI_Composition_IVisual_Call.get_Offset(av, &place);
+        said.Add($"read {own.X},{own.Y} at {place.X},{place.Y}");
+        hr |= UI_Composition_IVisualCollection_Call.Remove(children, av); hr |= UI_Composition_IVisualCollection_Call.InsertAtBottom(others, av); Say("moved");
+        hr |= UI_Composition_IVisualCollection_Call.Remove(others, av);
+        element.Size = new(300, 100);
+        var statics = new UI_Xaml_Hosting_ElementCompositionPreview_Factory();
+        var ag = Boxing.BoxAs(grid, Iids.UI_Xaml_IUIElement);
+        hr |= statics.SetElementChildVisual(ag, av); Say("in an element");
+        element.Size = new(30, 10); Say("element smaller");
+        hr |= UI_Composition_IVisual2_Call.put_RelativeOffsetAdjustment(av2, default); hr |= UI_Composition_IVisual2_Call.put_RelativeSizeAdjustment(av2, default); Say("none");
+        const string want = "alone 0,0 at 0,0; in 100,25 at 0,0; grown 200,40 at 0,0; own size 190,45 at 0,0; offset 190,45 at 101,82; read -10,5 at 1,2; moved 0,15 at 6,22; in an element 290,55 at 151,102; "
+                          + "element smaller 20,10 at 16,12; none -10,5 at 1,2";
+        var got = string.Join("; ", said);
+        Check(hr == 0 && got == want, $"a visual with a part of its parent's size: {hr:x8} {(got == want ? "as documented" : got)}");
+        /* aw at the bottom; ax above it, av below it: v w x; and one that is not there */
+        hr = statics.SetElementChildVisual(ag, IntPtr.Zero);
+        parent.Children.RemoveAll(); other.Children.RemoveAll(); v.Parent?.Children.Remove(v);
+        hr |= UI_Composition_IVisualCollection_Call.InsertAtTop(children, aw); hr |= UI_Composition_IVisualCollection_Call.InsertAbove(children, ax, aw); hr |= UI_Composition_IVisualCollection_Call.InsertBelow(children, av, aw);
+        var order = string.Concat(parent.Children.Select(k => k == v ? "v" : k == w ? "w" : k == x ? "x" : "?"));
+        int missing = UI_Composition_IVisualCollection_Call.InsertAbove(others, aw, av);
+        Check(hr == 0 && order == "vwx" && missing < 0, $"visuals above and below another: {hr:x8} {order}, beside one that is not there {missing:x8}");
+        foreach (var p in new[] { av, av2, aw, ax, children, others, ag }) Ccw.ComRelease(p);
+    }
+
+    /* the error of Uno's while it tells of a change is not the application's, and those left out are told; another error stays one */
+    static void ToldAgain()
+    {
+        var c = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        var set = c.CreatePropertySet();
+        var follower = c.CreateContainerVisual();
+        set.InsertScalar("x", 1);
+        var formula = c.CreateExpressionAnimation("Vector2(s.x, s.x)");
+        formula.SetReferenceParameter("s", set);
+        follower.StartAnimation("Size", formula);
+        /* the first telling fails before it reaches anybody */
+        static void PropagateChanged() => throw new ArgumentOutOfRangeException("index");
+        var other = "";
+        follower.StopAnimation("Size"); follower.Size = default; follower.StartAnimation("Size", formula);
+        UI_Composition_CompositionPropertySet.Told(set, () => { set.InsertScalar("x", 7); follower.Size = default; PropagateChanged(); });
+        try { UI_Composition_CompositionPropertySet.Told(set, () => throw new ArgumentOutOfRangeException("another")); } catch (ArgumentOutOfRangeException) { other = "stays"; }
+        Check(follower.Size.X == 7 && other == "stays", $"a change that Uno fails to tell is told again: {follower.Size.X}, another error {other}");
+    }
+
+    static int drawingsMade;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+    static int DrawingQueryInterface(IntPtr self, Guid* iid, IntPtr* result)
+    {
+        var known = *iid == Iids.Microsoft_UI_Xaml_Controls_IAnimatedVisualSource;
+        *result = known ? self : IntPtr.Zero;
+        return known ? 0 : unchecked((int)0x80004002);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+    static int DrawingTryCreate(IntPtr self, IntPtr compositor, IntPtr* diagnostics, IntPtr* visual)
+    {
+        if (compositor != IntPtr.Zero) drawingsMade++;
+        *diagnostics = *visual = IntPtr.Zero;
+        return 0;
+    }
+
+    /* the stand-in of an application's object is a source for an animated icon and a player, as an element of a page; the application's object is asked for the
+     * drawing, and one without an object shows nothing */
+    static void StandInDrawing()
+    {
+        var builder = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(new("StandInDrawing"), System.Reflection.Emit.AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("m").DefineType("My.Sparkle", System.Reflection.TypeAttributes.Public, typeof(NativeStandInObject));
+        NativeCommands.Define(builder);
+        NativeDrawings.Define(builder);
+        var type = builder.CreateType();
+        var compositor = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        var vtbl = (IntPtr*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(7, (nuint)sizeof(IntPtr));
+        vtbl[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&DrawingQueryInterface;
+        vtbl[1] = vtbl[2] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&FakeReference;
+        vtbl[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, IntPtr*, int>)&DrawingTryCreate;
+        var fake = (IntPtr*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)sizeof(IntPtr));
+        *fake = (IntPtr)vtbl;
+        string error = "";
+        int with = 0, without = 0, places = -1;
+        try
+        {
+            drawingsMade = 0;
+            var alone = (Mux.Controls.IAnimatedVisualSource2)Activator.CreateInstance(type)!;
+            without = alone.TryCreateAnimatedVisual(compositor, out _) == null && alone.Markers.Count == 0 && drawingsMade == 0 ? 1 : 0;
+            alone.SetColorProperty("Foreground", default);
+            var drawing = (Mux.Controls.IAnimatedVisualSource2)Activator.CreateInstance(type)!;
+            NativeControls.WhileLoading(drawing, (IntPtr)fake, () =>
+            {
+                drawing.TryCreateAnimatedVisual(compositor, out _);
+                with = drawingsMade;
+                places = drawing.Markers.Count;
+                _ = new Mux.Controls.AnimatedIcon { Source = drawing };
+                _ = new Mux.Controls.AnimatedVisualPlayer { Source = drawing };
+            });
+        }
+        catch (Exception e) { error = e.ToString(); }
+        Check(error == "" && without == 1 && with == 1 && places == 0, $"the stand-in of an application's object is an animated drawing: without an object {without}, asked {with} times, {places} markers {error}");
+    }
+
     /* the compositor is a DirectComposition device too, the same object, and is still a Compositor first */
     static void CompositorAsDevice()
     {
@@ -3048,10 +3170,64 @@ static unsafe class SelfTest
             if (action != IntPtr.Zero) Ccw.ComRelease(action);
             if (source != IntPtr.Zero) Ccw.ComRelease(source);
             Ccw.ComRelease(stream);
+            if (!asynchronous) SurfaceFromStream(bmp);
             hr = UI_Xaml_Media_Imaging_IBitmapSource_Call.SetSource(native, IntPtr.Zero);
             Check(hr < 0, $"no stream at all is an error: {hr:x8}");
             Ccw.ComRelease(native);
         }
+    }
+
+    /* a stream that gives nothing before Go */
+    sealed class LateStream(byte[] data) : MemoryStream(data)
+    {
+        public readonly ManualResetEventSlim Go = new();
+        public override int Read(byte[] buffer, int offset, int count) { Go.Wait(); return base.Read(buffer, offset, count); }
+        public override int Read(Span<byte> buffer) { Go.Wait(); return base.Read(buffer); }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token) => Task.Run(() => Read(buffer, offset, count), token);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) => new(Task.Run(() => Read(buffer.Span), token));
+    }
+
+    /* the same picture for LoadedImageSurface.StartLoadFromStream, with and without a largest size */
+    static unsafe void SurfaceFromStream(byte[] bmp)
+    {
+        var factory = (IUI_Xaml_Media_ILoadedImageSurfaceStatics_Abi)new UI_Xaml_Media_LoadedImageSurface_Factory();
+        foreach (var sized in new[] { false, true })
+        {
+            IntPtr stream, source = IntPtr.Zero, surface = IntPtr.Zero;
+            fixed (byte* data = bmp) stream = SHCreateMemStream(data, (uint)bmp.Length);
+            var iid = new Guid("905a0fe1-bc53-11df-8c49-001e4fc686da");
+            int hr = CreateRandomAccessStreamOverStream(stream, 0, &iid, &source);
+            if (hr >= 0) hr = sized ? factory.StartLoadFromStreamWithSize(source, new Foundation_Size { Width = 6, Height = 4 }, &surface) : factory.StartLoadFromStream(source, &surface);
+            var uno = surface == IntPtr.Zero ? null : Shim.UnoOf(surface) as Mux.Media.LoadedImageSurface;
+            for (int i = 0; i < 100 && uno is { DecodedSize.Width: 0 }; i++) Thread.Sleep(20);
+            Check(hr == 0 && uno?.DecodedSize is { } size && size.Width == (sized ? 6 : 3) && size.Height == (sized ? 4 : 2),
+                  $"a surface from a native stream{(sized ? " with a size" : "")}: {hr:x8}, {uno?.DecodedSize}");
+            if (surface != IntPtr.Zero) Ccw.ComRelease(surface);
+            if (source != IntPtr.Zero) Ccw.ComRelease(source);
+            Ccw.ComRelease(stream);
+        }
+        /* a brush that has the surface before the picture is there gets it again when it is */
+        using var late = new LateStream(bmp);
+        var waiting = Mux.Media.LoadedImageSurface.StartLoadFromStream(late.AsRandomAccessStream());
+        IntPtr given = Boxing.BoxAs(waiting, Iids.UI_Xaml_Media_ILoadedImageSurface), compositor = Boxing.BoxAs(Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor,
+            Iids.UI_Composition_ICompositor), made = IntPtr.Zero, second = IntPtr.Zero;
+        int before = LoadedSurfaces.Shown, made1 = UI_Composition_ICompositor_Call.CreateSurfaceBrushWithSurface(compositor, given, &made), made2 = UI_Composition_ICompositor_Call.CreateSurfaceBrush(compositor, &second);
+        if (made2 == 0) made2 = UI_Composition_ICompositionSurfaceBrush_Call.put_Surface(second, given);
+        int early = LoadedSurfaces.Shown - before;
+        late.Go.Set();
+        /* the surface tells it on the dispatcher, whose queue nobody runs in this test */
+        var run = Type.GetType("Uno.UI.Dispatching.NativeDispatcher, Uno.UI.Dispatching", true)!.GetMethod("DispatchItems", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        for (int i = 0; i < 100 && LoadedSurfaces.Shown - before < 2; i++)
+        {
+            Thread.Sleep(20);
+            /* one job for each call, and those of the tests before are in front */
+            for (int job = 0; job < 5000 && waiting.DecodedSize.Width > 0 && LoadedSurfaces.Shown - before < 2; job++) run.Invoke(null, null);
+        }
+        Check(made1 == 0 && made2 == 0 && early == 0 && LoadedSurfaces.Shown - before == 2 && (Shim.UnoOf(made) as Microsoft.UI.Composition.CompositionSurfaceBrush)?.Surface == waiting,
+              $"brushes over a surface that is still loading get it again: {made1:x8} {made2:x8}, before {early}, after {LoadedSurfaces.Shown - before}, picture {waiting.DecodedSize}, {late.Position} read");
+        foreach (var p in new[] { given, compositor, made, second }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+        IntPtr none;
+        Check(factory.StartLoadFromStream(IntPtr.Zero, &none) < 0 && none == IntPtr.Zero, "a surface without a stream is an error");
     }
 
     static void AcceleratorHook()
