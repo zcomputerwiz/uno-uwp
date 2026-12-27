@@ -482,6 +482,7 @@ public static unsafe partial class NativeControls
         var unoBase = baseName == null ? typeof(NativeStandInObject)
                     : baseName == "Microsoft.UI.Xaml.Controls.VirtualizingLayout" ? typeof(VirtualizingLayoutStandIn)
                     : baseName == "Microsoft.UI.Xaml.Controls.NonVirtualizingLayout" ? typeof(NonVirtualizingLayoutStandIn)
+                    : baseName == "Windows.UI.Xaml.Media.Imaging.BitmapSource" ? typeof(BitmapSourceStandIn)
                     : PackageBase(baseName) ?? NativeTypes.UnoType(baseName) ?? ShimFactory.UnoTypeOf(baseName);
         /* a control of the application with a Content of its own, over a class that has no content property (Control, the transport
          * controls of a player): its metadata does not name it, but its pages have its content as plain children (the decompiler
@@ -667,6 +668,7 @@ public static unsafe partial class NativeControls
     {
         if (type.IsSealed || !(typeof(Microsoft.UI.Xaml.FrameworkElement).IsAssignableFrom(type) ||
                                typeof(Microsoft.UI.Xaml.Controls.DataTemplateSelector).IsAssignableFrom(type) ||
+                               typeof(Microsoft.UI.Xaml.Media.XamlCompositionBrushBase).IsAssignableFrom(type) ||
                                typeof(Microsoft.UI.Xaml.Controls.StyleSelector).IsAssignableFrom(type))) return null;
         var baseCtor = type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
         if (baseCtor == null || !(baseCtor.IsPublic || baseCtor.IsFamily || baseCtor.IsFamilyOrAssembly)) return null;
@@ -1323,7 +1325,7 @@ public static unsafe partial class NativeControls
         /* exactly its class: a page is a UserControl too, and a control that the page's constructor makes before it calls its own
          * base (a field's initializer) must not get the page's stand-in */
         var standInBase = pending?.GetType().BaseType;
-        if (standInBase == typeof(VirtualizingLayoutStandIn) || standInBase == typeof(NonVirtualizingLayoutStandIn)) standInBase = standInBase.BaseType;
+        if (standInBase == typeof(VirtualizingLayoutStandIn) || standInBase == typeof(NonVirtualizingLayoutStandIn) || standInBase == typeof(BitmapSourceStandIn)) standInBase = standInBase.BaseType;
         if (pending == null || standInBase != unoType) return null;
         if (skip > 0) { skip--; return null; }
         var p = pending;

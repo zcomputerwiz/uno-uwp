@@ -164,3 +164,22 @@ public unsafe partial class Microsoft_UI_Xaml_Controls_AnimatedVisualPlayer
         return 0;
     }
 }
+
+/* XamlCompositionBrushBase.CompositionBrush: a protected property of Uno's, which the generated body does not find */
+public unsafe partial class UI_Xaml_Media_XamlCompositionBrushBase
+{
+    Microsoft.UI.Xaml.Media.XamlCompositionBrushBase Base => (Microsoft.UI.Xaml.Media.XamlCompositionBrushBase)UnoObject!;
+
+    int IUI_Xaml_Media_IXamlCompositionBrushBaseProtected_Abi.get_CompositionBrush(IntPtr* result)
+    {
+        *result = Boxing.BoxAs(Base.GetValue(Microsoft.UI.Xaml.Media.XamlCompositionBrushBase.CompositionBrushProperty), Iids.UI_Composition_ICompositionBrush);
+        return 0;
+    }
+
+    int IUI_Xaml_Media_IXamlCompositionBrushBaseProtected_Abi.put_CompositionBrush(IntPtr value)
+    {
+        if (value != IntPtr.Zero && Shim.UnoOf(value) is not Muc.CompositionBrush) return CompositionStatics.E_INVALIDARG;
+        Base.SetValue(Microsoft.UI.Xaml.Media.XamlCompositionBrushBase.CompositionBrushProperty, value == IntPtr.Zero ? null : Shim.UnoOf(value));
+        return 0;
+    }
+}

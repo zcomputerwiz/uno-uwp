@@ -119,6 +119,7 @@ public abstract class ShimFactory : ShimObject
          * may have no public constructor, as Control has not) */
         if (NativeControls.TakePending(type) is { } pending) return pending;
         var made = type == typeof(Microsoft.UI.Xaml.StateTriggerBase) ? new CodeStateTrigger() :   /* derived from in code */
+                   derived && type == typeof(Microsoft.UI.Xaml.Media.Imaging.BitmapSource) ? new BitmapSourceStandIn() :
                    derived && NativeControls.CodeType(type) is { } own ? Activator.CreateInstance(own) :
                    !type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : null;
         if (made != null) NativeControls.Made(made);

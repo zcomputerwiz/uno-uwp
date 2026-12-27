@@ -2,7 +2,8 @@
 // Copyright 2026 WineExplorer contributors
 //
 // The overrides of an application's control that tell it about a change: IContentControlOverrides (OnContentChanged: Media Player's time displays are
-// content controls, whose content the transport controls set), IRangeBaseOverrides (OnValueChanged of its own slider) and IToggleButtonOverrides. The
+// content controls, whose content the transport controls set), IRangeBaseOverrides (OnValueChanged of its own slider) and IToggleButtonOverrides; and
+// IXamlCompositionBrushBaseOverrides, for a brush of its own. The
 // stand-in overrides Uno's method, asks the application first, and runs Uno's when the application calls its base.
 //
 // That call comes back through the same method, with the same arguments. A change that the application makes inside its override comes back there too,
@@ -27,6 +28,9 @@ public static unsafe class NativeOverrides
             ["OnMinimumChanged", "OnMaximumChanged", "OnValueChanged"]),
         new(typeof(MuxControls.Primitives.ToggleButton), Iids.UI_Xaml_Controls_Primitives_IToggleButtonOverrides, typeof(UI_Xaml_Controls_Primitives_IToggleButtonOverrides_Call),
             ["OnToggle"]),
+        /* a brush of the application's makes its composition brush when it is first used */
+        new(typeof(Microsoft.UI.Xaml.Media.XamlCompositionBrushBase), Iids.UI_Xaml_Media_IXamlCompositionBrushBaseOverrides, typeof(UI_Xaml_Media_IXamlCompositionBrushBaseOverrides_Call),
+            ["OnConnected", "OnDisconnected"]),
     ];
 
     /* the application's overrides that run now, innermost last */
