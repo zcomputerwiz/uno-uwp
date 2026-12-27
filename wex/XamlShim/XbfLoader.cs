@@ -602,6 +602,25 @@ public static unsafe partial class XbfLoader
         return resources;
     }
 
+    /* A TargetType="local:Type" whose prefix means another namespace at the root (two files with a prefix "local" of their own):
+     * a prefix of the root for that namespace instead. */
+    internal static void TargetTypePrefixes(XElement dict)
+    {
+        foreach (var target in dict.DescendantsAndSelf().Select(d => d.Attribute("TargetType")).OfType<XAttribute>().ToList())
+        {
+            var colon = target.Value.IndexOf(':');
+            if (colon <= 0 || target.Value.StartsWith('{') || target.Parent!.GetNamespaceOfPrefix(target.Value[..colon]) is not { } meant ||
+                dict.GetNamespaceOfPrefix(target.Value[..colon]) == meant) continue;
+            var known = dict.Attributes().FirstOrDefault(a => a.IsNamespaceDeclaration && a.Name.LocalName != "xmlns" && a.Value == meant.NamespaceName)?.Name.LocalName;
+            if (known == null)
+            {
+                for (var n = 2; dict.Attribute(XNamespace.Xmlns + (known = $"{target.Value[..colon]}{n}")) != null; n++) { }
+                dict.SetAttributeValue(XNamespace.Xmlns + known, meant.NamespaceName);
+            }
+            target.Value = $"{known}:{target.Value[(colon + 1)..]}";
+        }
+    }
+
     /* the compiled file of a dictionary's Source: ms-appx:///Dir/File.xaml, or ms-appx://<name>/Dir/File.xaml (the package
      * named, as Snipping Tool writes it), is \Files\Dir\File.xbf; null if the package has none. A Source without a scheme
      * (the Store's "Light.xaml") is relative to the folder of the file it is in, with a leading slash to the package. */
@@ -804,6 +823,7 @@ public static unsafe partial class XbfLoader
         foreach (var declaration in dict.Descendants().SelectMany(d => d.Attributes()).Where(a => a.IsNamespaceDeclaration &&
                                                                                                 a.Name.LocalName != "xmlns").ToList())
             if (dict.Attribute(declaration.Name) == null) dict.SetAttributeValue(declaration.Name, declaration.Value);
+        TargetTypePrefixes(dict);
         /* an entry loaded alone gets them too (the stand-in controls' wexstandin prefix is declared on each style) */
         namespaces = dict.Attributes().Where(a => a.IsNamespaceDeclaration).ToList();
         var deferred = TakeDeferred(dict);

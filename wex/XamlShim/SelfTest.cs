@@ -666,6 +666,7 @@ static unsafe class SelfTest
             BringIntoViewDistance();
             ListOfApplicationAsObject();
             BaseObjectAfterFields();
+            PrefixesOfTwoFiles();
             AttachedListsOfApplication();
             StateNamesHeldBack();
             SetterOfHeldBack();
@@ -1721,6 +1722,18 @@ static unsafe class SelfTest
         Check(ClassOf(a).Contains("IVector", StringComparison.Ordinal) && Ccw.Unwrap(b) == Ccw.Unwrap(native) && !ClassOf(b).Contains("IVector", StringComparison.Ordinal),
               $"a list class of the application as an object: {ClassOf(b)}, without one {ClassOf(a)}");
         foreach (var p in new[] { a, b, native }) Ccw.ComRelease(p);
+    }
+
+    /* two files that mean two namespaces by one prefix, in one dictionary: each style keeps its type */
+    static void PrefixesOfTwoFiles()
+    {
+        var dict = System.Xml.Linq.XElement.Parse("<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:local='using:One' xmlns:more='using:Three'>" +
+            "<Style TargetType='local:Card'/><Style TargetType='Button'/>" +
+            "<ResourceDictionary xmlns:local='using:Two'><Style TargetType='local:Card'/><Style xmlns:local='using:Three' TargetType='local:Card'/><Style TargetType='local:Other'/></ResourceDictionary></ResourceDictionary>");
+        XbfLoader.TargetTypePrefixes(dict);
+        var got = string.Join(" ", dict.Descendants().Select(d => d.Attribute("TargetType")).OfType<System.Xml.Linq.XAttribute>().Select(a =>
+            a.Value.IndexOf(':') is var c && c > 0 ? dict.GetNamespaceOfPrefix(a.Value[..c])?.NamespaceName + a.Value[c..] : a.Value));
+        Check(got == "using:One:Card Button using:Two:Card using:Three:Card using:Two:Other", $"one prefix for two namespaces: {got}");
     }
 
     /* an application's class that makes an object of its base class before its own base object (a field): the stand-in waits for the
