@@ -147,6 +147,9 @@ public static unsafe partial class NativeControls
                 Ccw.Log($"{(arrange ? "Arrange" : "Measure")}Override of {self.GetType().FullName}: {hr:x8}");
                 return false;
             }
+            if (!float.IsFinite(answer.Width) || !float.IsFinite(answer.Height))
+                Ccw.Log($"{(arrange ? "Arrange" : "Measure")}Override of {self.GetType().FullName} '{(self as Microsoft.UI.Xaml.FrameworkElement)?.Name}': given {given.Width}x{given.Height}, answers {answer.Width}x{answer.Height}, " +
+                        $"desired {(self as Microsoft.UI.Xaml.UIElement)?.DesiredSize}, height {(self as Microsoft.UI.Xaml.FrameworkElement)?.Height}");
             result = new Windows.Foundation.Size(answer.Width, answer.Height);
             return true;
         }
@@ -920,6 +923,16 @@ public static unsafe partial class NativeControls
     static readonly MethodInfo getAttached = typeof(NativeControls).GetMethod(nameof(GetAttached))!;
 
     internal static IntPtr Native(object self) => natives.TryGetValue(self, out var n) ? n.Pointer : IntPtr.Zero;
+
+    /* An application's object loads its page in its constructor, so before Construct() has it back: what the page sets on its root
+     * (<my:Card AspectRatio="0.53">) needs the object already then. */
+    internal static void WhileLoading(object self, IntPtr native, Action action)
+    {
+        var known = native == IntPtr.Zero || !self.GetType().Assembly.IsDynamic || natives.TryGetValue(self, out _);
+        if (!known) natives.Add(self, new NativeRef(native));
+        try { action(); }
+        finally { if (!known) natives.Remove(self); }
+    }
 
     /* the application's object behind a stand-in (not AddRef'd), or zero */
     public static IntPtr NativeOf(object self) => Native(self);

@@ -108,7 +108,7 @@ public static unsafe partial class XbfLoader
         /* a panel (Windows Terminal's TitlebarControl is a Grid): its children are read together, in one name scope, and moved */
         var panel = shim.UnoObject as UnoControls.Panel;
         if (content.Count > 1 && panel == null) Ccw.Log($"{content.Count} content elements: only the first is loaded");
-        ApplyRootAttributes(top, shim.UnoObject);
+        if (shim.UnoObject is { } self) NativeControls.WhileLoading(self, component, () => ApplyRootAttributes(top, self));
         /* the connected objects of the root's resources and of its content (a menu flyout in the resources) */
         var scope = XamlConnection.Begin();
         var connected = scope.Objects;

@@ -688,6 +688,7 @@ static unsafe class SelfTest
             PromisedInterfaces();
         CompositorAsDevice();
         StandInCommand();
+        RootAttributesFindObject();
             ListsOfValues();
             ScrollPositionOfAViewer();
             DatesAndTimes();
@@ -2628,6 +2629,16 @@ static unsafe class SelfTest
         Check(p != IntPtr.Zero && Boxing.Unbox(p) == Mux.UIElement.PointerPressedEvent,
               $"UIElement.PointerPressedEvent boxes as IRoutedEvent and back {error}");
         if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* a page sets properties of its root while the application's object is still being made: its object is known just as long */
+    static void RootAttributesFindObject()
+    {
+        var self = Activator.CreateInstance(System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(new("RootAttributes"), System.Reflection.Emit.AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("m").DefineType("My.Card", System.Reflection.TypeAttributes.Public, typeof(Mux.Controls.ContentPresenter)).CreateType())!;
+        IntPtr during = 0;
+        NativeControls.WhileLoading(self, 4711, () => during = NativeControls.NativeOf(self));
+        Check(during == 4711 && NativeControls.NativeOf(self) == IntPtr.Zero, $"the object of a page's root while it loads: {during}, after it {NativeControls.NativeOf(self)}");
     }
 
     /* the stand-in of an application's object is a command for Uno's Command properties; without a native object it does nothing */
