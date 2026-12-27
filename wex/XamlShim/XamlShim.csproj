@@ -44,60 +44,67 @@ self-contained; the native proxy (xamlshim.dll) starts it with hostfxr and calls
     <Error Condition="'$(_WexAbiHash.ToLowerInvariant())' != '$(WexAbiSha256)'" Text="Abi.g.cs has SHA-256 $(_WexAbiHash.ToLowerInvariant()), the pin (wex/packaging/tools.pin.props) $(WexAbiSha256): run wex/generate.ps1; after a deliberate change of the generator, classes.txt or the metadata, generate.ps1 -UpdatePin." />
   </Target>
 
-  <!-- The modified Uno.UI.dll (packaging/build-uno-ui.ps1, uno-ui.pin.props) in place of the package's, for compiling
-       and in the output: from the cache (WexUnoUiCache, else WEX_UNO_UI_CACHE, else the host's component cache), only
-       with the pinned SHA-256 and only over the Uno.UI package version it was built from -->
+  <!-- The modified libraries of Uno (packaging/build-uno-ui.ps1; the list WexUnoDll in uno-ui.pin.props) in place of the package's, for
+       compiling and in the output: from the cache (WexUnoUiCache, else WEX_UNO_UI_CACHE, else the host's component cache), only
+       with the pinned SHA-256 and only over the Uno package version they were built from -->
   <Import Project="..\packaging\uno-ui.pin.props" />
   <PropertyGroup>
     <WexUnoUiCache Condition="'$(WexUnoUiCache)' == ''">$(WEX_UNO_UI_CACHE)</WexUnoUiCache>
     <WexUnoUiCache Condition="'$(WexUnoUiCache)' == ''">D:\WSL\wex-iso\component-cache\uno-ui</WexUnoUiCache>
-    <WexUnoUiDll>$(WexUnoUiCache)\$(WexUnoUiCommit)\Uno.UI.dll</WexUnoUiDll>
+    <WexUnoUiDir>$(WexUnoUiCache)\$(WexUnoUiCommit)\</WexUnoUiDir>
   </PropertyGroup>
   <Target Name="WexUnoUi" AfterTargets="ResolvePackageAssets">
-    <Error Condition="!Exists('$(WexUnoUiDll)')" Text="No modified Uno.UI.dll at $(WexUnoUiDll): build it with wex/packaging/build-uno-ui.ps1, or set WexUnoUiCache." />
-    <GetFileHash Files="$(WexUnoUiDll)" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Hash" PropertyName="_WexUnoUiHash" />
+    <PropertyGroup>
+      <_WexUnoNames>;@(WexUnoDll);</_WexUnoNames>
+      <_WexUnoCount>@(WexUnoDll->Count())</_WexUnoCount>
+    </PropertyGroup>
+    <Error Condition="'$(_WexUnoCount)' != '2'" Text="uno-ui.pin.props lists $(_WexUnoCount) libraries: @(WexUnoDll)." />
+    <Error Condition="!Exists('$(WexUnoUiDir)%(WexUnoDll.Identity)')" Text="No modified %(WexUnoDll.Identity) in $(WexUnoUiDir): build it with wex/packaging/build-uno-ui.ps1, or set WexUnoUiCache." />
+    <GetFileHash Files="@(WexUnoDll->'$(WexUnoUiDir)%(Identity)')" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_WexUnoCached" />
     </GetFileHash>
-    <Error Condition="'$(_WexUnoUiHash.ToLowerInvariant())' != '$(WexUnoUiSha256)'" Text="$(WexUnoUiDll) has SHA-256 $(_WexUnoUiHash.ToLowerInvariant()), the pin $(WexUnoUiSha256)." />
+    <Error Condition="'%(_WexUnoCached.FileHash)' != '%(_WexUnoCached.Sha256)'" Text="%(_WexUnoCached.Identity) has SHA-256 %(_WexUnoCached.FileHash), the pin %(_WexUnoCached.Sha256)." />
     <ItemGroup>
-      <_WexUnoUiCompile Include="@(ResolvedCompileFileDefinitions)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
-      <_WexUnoUiRuntime Include="@(RuntimeCopyLocalItems)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
-      <_WexUnoUiWrongVersion Include="@(_WexUnoUiCompile);@(_WexUnoUiRuntime)" Condition="'%(NuGetPackageVersion)' != '$(WexUnoUiVersion)'" />
+      <_WexUnoCompile Include="@(ResolvedCompileFileDefinitions)" Condition="$(_WexUnoNames.Contains(';%(Filename)%(Extension);'))" />
+      <_WexUnoRuntime Include="@(RuntimeCopyLocalItems)" Condition="$(_WexUnoNames.Contains(';%(Filename)%(Extension);'))" />
+      <_WexUnoWrongVersion Include="@(_WexUnoCompile);@(_WexUnoRuntime)" Condition="'%(NuGetPackageVersion)' != '$(WexUnoUiVersion)'" />
     </ItemGroup>
-    <Error Condition="'@(_WexUnoUiCompile)' == '' or '@(_WexUnoUiRuntime)' == ''" Text="No Uno.UI.dll among the package assets to replace." />
-    <Error Condition="'@(_WexUnoUiWrongVersion)' != ''" Text="The modified Uno.UI.dll is built over Uno $(WexUnoUiVersion); this build resolves Uno.UI from @(_WexUnoUiWrongVersion->'%(NuGetPackageId) %(NuGetPackageVersion)')." />
+    <Error Condition="'@(_WexUnoCompile->Count())' != '$(_WexUnoCount)' or '@(_WexUnoRuntime->Count())' != '$(_WexUnoCount)'" Text="Not each of @(WexUnoDll) is once among the package assets to replace: @(_WexUnoCompile); @(_WexUnoRuntime)." />
+    <Error Condition="'@(_WexUnoWrongVersion)' != ''" Text="The modified libraries are built over Uno $(WexUnoUiVersion); this build resolves them from @(_WexUnoWrongVersion->'%(NuGetPackageId) %(NuGetPackageVersion)')." />
     <ItemGroup>
-      <ResolvedCompileFileDefinitions Remove="@(_WexUnoUiCompile)" />
-      <ResolvedCompileFileDefinitions Include="@(_WexUnoUiCompile->'$(WexUnoUiDll)')" />
-      <RuntimeCopyLocalItems Remove="@(_WexUnoUiRuntime)" />
-      <RuntimeCopyLocalItems Include="@(_WexUnoUiRuntime->'$(WexUnoUiDll)')" />
+      <ResolvedCompileFileDefinitions Remove="@(_WexUnoCompile)" />
+      <ResolvedCompileFileDefinitions Include="@(_WexUnoCompile->'$(WexUnoUiDir)%(Filename)%(Extension)')" />
+      <RuntimeCopyLocalItems Remove="@(_WexUnoRuntime)" />
+      <RuntimeCopyLocalItems Include="@(_WexUnoRuntime->'$(WexUnoUiDir)%(Filename)%(Extension)')" />
     </ItemGroup>
   </Target>
   <!-- the references the compiler and the copy to the output take, resolved from the package's assets -->
   <Target Name="WexUnoUiReferences" AfterTargets="ResolveAssemblyReferences" DependsOnTargets="WexUnoUi">
     <ItemGroup>
-      <_WexUnoUiReference Include="@(ReferencePath)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
-      <ReferencePath Remove="@(_WexUnoUiReference)" />
-      <ReferencePath Include="@(_WexUnoUiReference->'$(WexUnoUiDll)')" />
-      <_WexUnoUiCopy Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'Uno.UI.dll'" />
-      <ReferenceCopyLocalPaths Remove="@(_WexUnoUiCopy)" />
-      <ReferenceCopyLocalPaths Include="@(_WexUnoUiCopy->'$(WexUnoUiDll)')" />
+      <_WexUnoReference Include="@(ReferencePath)" Condition="$(_WexUnoNames.Contains(';%(Filename)%(Extension);'))" />
+      <ReferencePath Remove="@(_WexUnoReference)" />
+      <ReferencePath Include="@(_WexUnoReference->'$(WexUnoUiDir)%(Filename)%(Extension)')" />
+      <_WexUnoCopy Include="@(ReferenceCopyLocalPaths)" Condition="$(_WexUnoNames.Contains(';%(Filename)%(Extension);'))" />
+      <ReferenceCopyLocalPaths Remove="@(_WexUnoCopy)" />
+      <ReferenceCopyLocalPaths Include="@(_WexUnoCopy->'$(WexUnoUiDir)%(Filename)%(Extension)')" />
     </ItemGroup>
-    <Error Condition="'@(_WexUnoUiReference)' == ''" Text="No Uno.UI.dll among the resolved references to replace." />
+    <Error Condition="'@(_WexUnoReference->Count())' != '$(_WexUnoCount)'" Text="Not each of @(WexUnoDll) is once among the resolved references to replace: @(_WexUnoReference)." />
   </Target>
-  <!-- the Uno.UI.dll that reached the output and the publish folder must be the pinned one: the incremental copy keeps
-       a newer file there, so a pin moved to an older-dated build would otherwise ship the dll of the last build -->
+  <!-- the libraries that reached the output and the publish folder must be the pinned ones: the incremental copy keeps
+       a newer file there, so a pin moved to an older-dated build would otherwise ship those of the last build -->
   <Target Name="WexUnoUiCheckOutput" AfterTargets="CopyFilesToOutputDirectory">
-    <GetFileHash Files="$(OutDir)Uno.UI.dll" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(OutDir)Uno.UI.dll')">
-      <Output TaskParameter="Hash" PropertyName="_WexUnoUiOutHash" />
+    <Error Condition="!Exists('$(OutDir)%(WexUnoDll.Identity)')" Text="$(OutDir) has no %(WexUnoDll.Identity)." />
+    <GetFileHash Files="@(WexUnoDll->'$(OutDir)%(Identity)')" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_WexUnoOut" />
     </GetFileHash>
-    <Error Condition="'$(_WexUnoUiOutHash.ToLowerInvariant())' != '$(WexUnoUiSha256)'" Text="$(OutDir)Uno.UI.dll has SHA-256 '$(_WexUnoUiOutHash.ToLowerInvariant())', the pin $(WexUnoUiSha256): delete it and build again." />
+    <Error Condition="'%(_WexUnoOut.FileHash)' != '%(_WexUnoOut.Sha256)'" Text="%(_WexUnoOut.Identity) has SHA-256 %(_WexUnoOut.FileHash), the pin %(_WexUnoOut.Sha256): delete it and build again." />
   </Target>
-  <!-- a precompiled Uno.UI.dll is another file: build-release.ps1 checks that it was made from the pinned one -->
+  <!-- a precompiled library is another file: build-release.ps1 checks that it was made from the pinned one -->
   <Target Name="WexUnoUiCheckPublish" AfterTargets="Publish" Condition="'$(PublishReadyToRun)' != 'true'">
-    <GetFileHash Files="$(PublishDir)Uno.UI.dll" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(PublishDir)Uno.UI.dll')">
-      <Output TaskParameter="Hash" PropertyName="_WexUnoUiPubHash" />
+    <Error Condition="!Exists('$(PublishDir)%(WexUnoDll.Identity)')" Text="$(PublishDir) has no %(WexUnoDll.Identity)." />
+    <GetFileHash Files="@(WexUnoDll->'$(PublishDir)%(Identity)')" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_WexUnoPub" />
     </GetFileHash>
-    <Error Condition="'$(_WexUnoUiPubHash.ToLowerInvariant())' != '$(WexUnoUiSha256)'" Text="$(PublishDir)Uno.UI.dll has SHA-256 '$(_WexUnoUiPubHash.ToLowerInvariant())', the pin $(WexUnoUiSha256): delete it and publish again." />
+    <Error Condition="'%(_WexUnoPub.FileHash)' != '%(_WexUnoPub.Sha256)'" Text="%(_WexUnoPub.Identity) has SHA-256 %(_WexUnoPub.FileHash), the pin %(_WexUnoPub.Sha256): delete it and publish again." />
   </Target>
 </Project>

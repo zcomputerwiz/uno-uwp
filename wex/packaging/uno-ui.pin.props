@@ -1,15 +1,18 @@
 <!--
 SPDX-License-Identifier: Apache-2.0
 Copyright 2026 WineExplorer contributors
-The modified Uno.UI.dll XamlShim ships in place of the Uno.WinUI package's (build-uno-ui.ps1, WINEEXPLORER-CHANGES.md
-on the branch): the commit it is built from, the package version and release commit it is based on, and the SHA-256
-of the cached build. Imported by XamlShim.csproj.
+The modified libraries of Uno that XamlShim ships in place of the Uno.WinUI package's (build-uno-ui.ps1, WINEEXPLORER-CHANGES.md
+on the branch): the commit they are built from, the package version and release commit it is based on, and each library
+with the SHA-256 of the cached build. Imported by XamlShim.csproj; the scripts and the workflow read the same list.
 -->
 <Project>
   <PropertyGroup>
     <WexUnoUiVersion>7.0.65</WexUnoUiVersion>
     <WexUnoUiBase>30034eefe42ecf5f3e3fff7d49a05340aaa0152e</WexUnoUiBase>
-    <WexUnoUiCommit>b637b73c146db10c04dbf1b53ef7505e1df7a4f8</WexUnoUiCommit>
-    <WexUnoUiSha256>b5dbee1748b65565faf8d750b7887d3b81f43884a0d7f1481bbea75b611316a6</WexUnoUiSha256>
+    <WexUnoUiCommit>524cfe3d959b798fb1ca92ac74a9b245e12e0783</WexUnoUiCommit>
   </PropertyGroup>
+  <ItemGroup>
+    <WexUnoDll Include="Uno.UI.dll" Sha256="72a01a486ce65202df0fb7826fb76c776b305815d9d3dcb03f5bb40bc9d7f8a3" />
+    <WexUnoDll Include="Uno.UI.Composition.dll" Sha256="4b64b9083ac27ed5f335116cdaa85e255a5c5643da300f1d820bc3849faa384f" />
+  </ItemGroup>
 </Project>

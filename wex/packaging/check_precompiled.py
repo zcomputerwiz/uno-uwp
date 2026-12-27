@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 WineExplorer contributors
-"""check_precompiled.py DIR [ORIGINAL]: every managed library in DIR holds precompiled code (ReadyToRun), but those that have resources only; and
-the library in DIR with ORIGINAL's file name was made from ORIGINAL: both have the same module version id. Exit code 1 otherwise."""
+"""check_precompiled.py DIR [ORIGINAL ...]: every managed library in DIR holds precompiled code (ReadyToRun), but those that have resources only; and
+the library in DIR with an ORIGINAL's file name was made from that ORIGINAL: both have the same module version id. Exit code 1 otherwise."""
 import os
 import struct
 import sys
@@ -55,7 +55,7 @@ def managed(data):
 
 
 def main():
-    folder, original = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None
+    folder, originals = sys.argv[1], sys.argv[2:]
     done, plain = 0, []
     for path, _, names in os.walk(folder):
         for name in names:
@@ -72,7 +72,7 @@ def main():
     print('%d libraries precompiled%s' % (done, ', not: ' + ' '.join(sorted(plain)) if plain else ''))
     if plain or not done:
         return 1
-    if original:
+    for original in originals:
         with open(original, 'rb') as f:
             want = managed(f.read())
         with open(os.path.join(folder, os.path.basename(original)), 'rb') as f:

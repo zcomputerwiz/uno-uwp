@@ -11,9 +11,9 @@
 # The managed libraries carry machine code beside their IL (ReadyToRun, the SDK's own compiler): an application starts faster.
 # usage: build-release.ps1 -Version 0.2.0 -OutDir DIR [-Commit SHA] [-NotesFile FILE] [-WinMd PATH] [-IcuSourceZip FILE]
 # Used by .github/workflows/wex-xamlshim-release.yml; runs the same on a developer's machine (Windows, .NET 10 SDK,
-# Windows SDK 10.0.26100, Visual Studio 2022 C++ build tools for ICU, Python 3). Needs the modified Uno.UI.dll of
+# Windows SDK 10.0.26100, Visual Studio 2022 C++ build tools for ICU, Python 3). Needs the modified libraries of Uno of
 # uno-ui.pin.props in the cache (build-uno-ui.ps1; WexUnoUiCache or WEX_UNO_UI_CACHE names it); fails without it,
-# and if a build ships another Uno.UI.dll. The .NET SDK and runtime and the generated ABI are pinned (tools.pin.props):
+# and if a build ships others. The .NET SDK and runtime and the generated ABI are pinned (tools.pin.props):
 # the build stops with another SDK, another runtime in the output or another Abi.g.cs. Each architecture's component
 # runs its self-test (XamlShim.exe --selftest) before it is packed; a failed check stops the build. notes.md says
 # what the build was made with.
@@ -56,10 +56,13 @@ $icu = Join-Path $work 'icu-x86'
 if ($IcuSourceZip) { & (Join-Path $PSScriptRoot 'build-icu.ps1') -OutDir $icu -SourceZip $IcuSourceZip }
 else { & (Join-Path $PSScriptRoot 'build-icu.ps1') -OutDir $icu }
 $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
-# the modified Uno.UI.dll (build-uno-ui.ps1): XamlShim.csproj takes it from the cache and checks it against the pin
-$unoUi = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'uno-ui.pin.props'))).Project.PropertyGroup
+# the modified libraries of Uno (build-uno-ui.ps1): XamlShim.csproj takes them from the cache and checks them against the pin
+$unoPin = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'uno-ui.pin.props'))).Project
+$unoUi = $unoPin.PropertyGroup
+$unoDlls = @($unoPin.ItemGroup.WexUnoDll)
+if ($unoDlls.Count -ne 2) { throw "uno-ui.pin.props lists $($unoDlls.Count) libraries" }
 $unoUiCache = Join-Path $(if ($env:WexUnoUiCache) { $env:WexUnoUiCache } elseif ($env:WEX_UNO_UI_CACHE) { $env:WEX_UNO_UI_CACHE } else { 'D:\WSL\wex-iso\component-cache\uno-ui' }) $unoUi.WexUnoUiCommit
-$unoUiLine = "Uno.UI.dll is modified: Uno Platform $($unoUi.WexUnoUiVersion) with WineExplorer's changes, built from https://github.com/zcomputerwiz/uno-uwp commit $($unoUi.WexUnoUiCommit) (WINEEXPLORER-CHANGES.md there lists them); the other Uno assemblies are the Uno.WinUI $($unoUi.WexUnoUiVersion) package's."
+$unoUiLine = "$($unoDlls.Include -join ' and ') are modified: Uno Platform $($unoUi.WexUnoUiVersion) with WineExplorer's changes, built from https://github.com/zcomputerwiz/uno-uwp commit $($unoUi.WexUnoUiCommit) (WINEEXPLORER-CHANGES.md there lists them); the other Uno assemblies are the Uno.WinUI $($unoUi.WexUnoUiVersion) package's."
 $notice = Join-Path $OutDir 'NOTICE.txt'
 foreach ($rid in $rids) {
     $dir = Join-Path $work "$rid\XamlShim"   # zipdir.py names the entries after this directory: XamlShim/...
@@ -72,13 +75,15 @@ foreach ($rid in $rids) {
     $deps = Get-Content -Raw (Join-Path $dir 'XamlShim.deps.json')
     $pack = "runtimepack.Microsoft.NETCore.App.Runtime.$rid/$($tools.WexDotnetRuntime)`""
     if (-not $deps.Contains($pack)) { throw "the $rid build does not carry the pinned .NET runtime $($tools.WexDotnetRuntime) (XamlShim.deps.json)" }
-    # Uno.UI.dll: the build took the pinned modified one, the compiler made its output from it now, and that is what is shipped
-    $taken = (Get-FileHash (Join-Path $wex "XamlShim\bin\Release\net10.0-desktop\$rid\Uno.UI.dll") -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($taken -ne $unoUi.WexUnoUiSha256) { throw "the $rid build took Uno.UI.dll $taken, not the pinned modified one $($unoUi.WexUnoUiSha256)" }
-    $compiled = Join-Path $obj 'R2R\Uno.UI.dll'
-    if (-not (Test-Path $compiled)) { throw "no precompiled Uno.UI.dll for $rid" }
-    if ((Get-FileHash $compiled -Algorithm SHA256).Hash -ne (Get-FileHash (Join-Path $dir 'Uno.UI.dll') -Algorithm SHA256).Hash) { throw "the $rid build ships another Uno.UI.dll than the one it compiled" }
-    python -I (Join-Path $PSScriptRoot 'check_precompiled.py') $dir (Join-Path $unoUiCache 'Uno.UI.dll')
+    # each modified library: the build took the pinned one, the compiler made its output from it now, and that is what is shipped
+    foreach ($u in $unoDlls) {
+        $taken = (Get-FileHash (Join-Path $wex "XamlShim\bin\Release\net10.0-desktop\$rid\$($u.Include)") -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($taken -ne $u.Sha256) { throw "the $rid build took $($u.Include) $taken, not the pinned modified one $($u.Sha256)" }
+        $compiled = Join-Path $obj "R2R\$($u.Include)"
+        if (-not (Test-Path $compiled)) { throw "no precompiled $($u.Include) for $rid" }
+        if ((Get-FileHash $compiled -Algorithm SHA256).Hash -ne (Get-FileHash (Join-Path $dir $u.Include) -Algorithm SHA256).Hash) { throw "the $rid build ships another $($u.Include) than the one it compiled" }
+    }
+    python -I (Join-Path $PSScriptRoot 'check_precompiled.py') $dir @($unoDlls | ForEach-Object { Join-Path $unoUiCache $_.Include })
     if ($LASTEXITCODE -ne 0) { throw "the $rid build is not precompiled as a whole" }
     # uno.icu-win has win-x64 and win-arm64 libraries only
     if ($rid -eq 'win-x86') { Copy-Item (Join-Path $icu 'icuuc77.dll'), (Join-Path $icu 'icudt77.dll') $dir }

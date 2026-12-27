@@ -112,18 +112,6 @@ public unsafe partial class UI_Composition_CompositionPropertySet
 {
     Muc.CompositionPropertySet Set => (Muc.CompositionPropertySet)UnoObject!;
 
-    /* Uno tells everything that uses the set of a new value by going through a list from its end. A formula that changes the same object again on the way goes
-     * through it once more and takes out those that are gone, and the outer one then asks for a place behind the end. The value is in the set by then: those that
-     * were left out are told again, instead of an error for the application. */
-    internal static void Told(Muc.CompositionObject changed, Action change)
-    {
-        try { change(); return; }
-        catch (ArgumentOutOfRangeException e) when (e.StackTrace?.Contains("PropagateChanged") == true) { Ccw.Log("a change in a composition object is told again"); }
-        for (int again = 0; ; again++)
-            try { changed.PropagateChanged(); return; }
-            catch (ArgumentOutOfRangeException) when (again < 3) { }
-    }
-
     int IUI_Composition_ICompositionPropertySet_Abi.TryGetScalar(IntPtr propertyName, float* value, int* result)
     {
         *result = (int)Set.TryGetScalar(HString.Read(propertyName), out var found);

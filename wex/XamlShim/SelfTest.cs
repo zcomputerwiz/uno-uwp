@@ -694,8 +694,9 @@ static unsafe class SelfTest
         StandInCommand();
         StandInDrawing();
         RelativeSizes();
-        ToldAgain();
         BrushDefaults();
+        ShorterListeners();
+        SurfaceSources();
         RootAttributesFindObject();
             ListsOfValues();
             ScrollPositionOfAViewer();
@@ -2839,23 +2840,24 @@ static unsafe class SelfTest
         foreach (var p in new[] { av, av2, aw, ax, children, others, ag }) Ccw.ComRelease(p);
     }
 
-    /* the error of Uno's while it tells of a change is not the application's, and those left out are told; another error stays one */
-    static void ToldAgain()
+    /* Uno tells the listeners of a change from the end of their list. One that changes the same object again on the way goes through the list once more and takes
+     * out those that are gone, and the list is shorter then (own Uno.UI.Composition.dll, point 37) */
+    static void ShorterListeners()
     {
         var c = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
         var set = c.CreatePropertySet();
-        var follower = c.CreateContainerVisual();
-        set.InsertScalar("x", 1);
-        var formula = c.CreateExpressionAnimation("Vector2(s.x, s.x)");
-        formula.SetReferenceParameter("s", set);
-        follower.StartAnimation("Size", formula);
-        /* the first telling fails before it reaches anybody */
-        static void PropagateChanged() => throw new ArgumentOutOfRangeException("index");
-        var other = "";
-        follower.StopAnimation("Size"); follower.Size = default; follower.StartAnimation("Size", formula);
-        UI_Composition_CompositionPropertySet.Told(set, () => { set.InsertScalar("x", 7); follower.Size = default; PropagateChanged(); });
-        try { UI_Composition_CompositionPropertySet.Told(set, () => throw new ArgumentOutOfRangeException("another")); } catch (ArgumentOutOfRangeException) { other = "stays"; }
-        Check(follower.Size.X == 7 && other == "stays", $"a change that Uno fails to tell is told again: {follower.Size.X}, another error {other}");
+        set.InsertScalar("x", 1); set.InsertScalar("y", 0);
+        Microsoft.UI.Composition.ExpressionAnimation Formula(string text) { var a = c.CreateExpressionAnimation(text); a.SetReferenceParameter("s", set); return a; }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        void Gone() { for (int i = 0; i < 12; i++) c.CreateContainerVisual().StartAnimation("Size", Formula("Vector2(s.x, s.x)")); }
+        var stays = c.CreateContainerVisual(); stays.StartAnimation("Size", Formula("Vector2(s.x, s.x)"));
+        Gone();
+        set.StartAnimation("y", Formula("s.x * 2"));
+        for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        string error = "";
+        try { set.InsertScalar("x", 7); } catch (Exception e) { error = e.GetType().Name; }
+        set.TryGetScalar("y", out var y);
+        Check(error == "" && stays.Size.X == 7 && y == 14, $"a list of listeners that gets shorter while they are told: {stays.Size.X} {y} {error}");
     }
 
     /* new brushes start as Windows' do */
@@ -2872,6 +2874,85 @@ static unsafe class SelfTest
         var got = $"{l?.MappingMode} {l?.StartPoint} {l?.EndPoint} {l?.ExtendMode}; {r?.MappingMode} {r?.EllipseCenter} {r?.EllipseRadius}; {s?.Stretch} {s?.HorizontalAlignmentRatio} {s?.VerticalAlignmentRatio}";
         Check(hr == 0 && got == "Relative <0, 0> <1, 0> Clamp; Relative <0.5, 0.5> <0.5, 0.5>; Uniform 0.5 0.5", $"what new brushes start with: {hr:x8} {got}");
         foreach (var p in new[] { abi, abi4, abiR, surface, linear, radial }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* CompositionVisualSurface: a picture counts neither the opacity and visibility of its source nor those of the source's ancestors, only its own (measured on Windows 10 22H2
+     * by surf-probe.cpp: a red source on white, beside it its picture), and the frame draws the source as if there were no picture of it. Painted whole, without a damage
+     * region: which part of a window is painted again is not seen here */
+    static void SurfaceSources()
+    {
+        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var c = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        var red = Windows.UI.Color.FromArgb(255, 255, 0, 0);
+        var skia = System.Reflection.Assembly.Load("Uno.UI.Composition.Skia");
+        object Make(Type type, params object[] given) => type.GetConstructors(all).OrderBy(k => k.GetParameters().Length)
+            .First(k => given.All(g => k.GetParameters().Any(q => q.ParameterType.IsInstanceOfType(g))))
+            is var ctor ? ctor.Invoke(ctor.GetParameters().Select(q => given.FirstOrDefault(q.ParameterType.IsInstanceOfType) ?? (q.HasDefaultValue ? q.DefaultValue : q.ParameterType.IsValueType ? Activator.CreateInstance(q.ParameterType) : null)).ToArray()) : null!;
+        var factory = Make(skia.GetTypes().First(t => t.Name == "SkiaDrawingFactory"));
+        var sessionType = skia.GetTypes().First(t => t.Name == "SkiaDrawingSession");
+        var render = typeof(Microsoft.UI.Composition.Visual).GetMethod("RenderRootVisual", all)!;
+        using var bitmap = new SkiaSharp.SKBitmap(200, 600);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        void Frame(Microsoft.UI.Composition.Visual root)
+        {
+            canvas.Clear(SkiaSharp.SKColors.White);
+            var session = Make(sessionType, canvas, factory);
+            render.Invoke(root, [session, System.Numerics.Vector2.Zero, null]);
+            canvas.Flush();
+        }
+        string At(int x, int y) { var k = bitmap.GetPixel(x, y); return k.Red < 250 || k.Blue > 250 ? k.Green > 250 ? "none" : "other" : k.Green < 5 ? "full" : k.Green is > 120 and < 136 ? "half" : $"{k}"; }
+        Microsoft.UI.Composition.SpriteVisual Box(float x, float y)
+        {
+            var v = c.CreateSpriteVisual(); v.Size = new(40, 40); v.Offset = new(x, y, 0); v.Brush = c.CreateColorBrush(red);
+            return v;
+        }
+        Microsoft.UI.Composition.SpriteVisual Picture(Microsoft.UI.Composition.Visual source, float x, float y, bool masked = false)
+        {
+            var s = c.CreateVisualSurface(); s.SourceVisual = source; s.SourceSize = new(40, 40);
+            var v = Box(x, y); v.Brush = c.CreateSurfaceBrush(s);
+            if (masked) { var m = c.CreateMaskBrush(); m.Source = v.Brush; m.Mask = c.CreateColorBrush(red); v.Brush = m; }
+            return v;
+        }
+        var root = c.CreateContainerVisual(); root.Size = new(200, 600);
+        var said = new List<string>();
+        var sources = new List<Microsoft.UI.Composition.SpriteVisual>();
+        var cases = new (float Own, bool Visible, float Parent, bool ParentVisible, float Shown, bool First, bool Masked)[]
+        {
+            (1, true, 1, true, 1, false, false), (0.5f, true, 1, true, 1, false, false), (0.5f, true, 1, true, 1, true, false), (0, true, 1, true, 1, false, false), (1, false, 1, true, 1, false, false),
+            (1, true, 0.5f, true, 1, true, false), (1, true, 0, true, 1, false, false), (1, true, 1, false, 1, false, false), (1, true, 1, true, 0.5f, false, false), (0, true, 1, true, 0.5f, false, true),
+        };
+        const string want = "full full, half full, half full, none full, none full, half full, none full, none full, full half, none half";
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var k = cases[i];
+            var parent = c.CreateContainerVisual(); parent.Size = new(40, 40); parent.Offset = new(10, 10 + 50 * i, 0); parent.Opacity = k.Parent; parent.IsVisible = k.ParentVisible;
+            var s = Box(0, 0); s.Opacity = k.Own; s.IsVisible = k.Visible; parent.Children.InsertAtTop(s); sources.Add(s);
+            var picture = Picture(s, 100, 10 + 50 * i, k.Masked); picture.Opacity = k.Shown;
+            /* the picture before or after its source in the frame: whoever comes first records */
+            if (k.First) { root.Children.InsertAtTop(picture); root.Children.InsertAtTop(parent); } else { root.Children.InsertAtTop(parent); root.Children.InsertAtTop(picture); }
+        }
+        string error = "", loop = "";
+        try
+        {
+            string Read() => string.Join(", ", cases.Select((_, i) => At(30, 30 + 50 * i) + " " + At(120, 30 + 50 * i)));
+            for (int pass = 0; pass < 3; pass++) { Frame(root); if (Read() != want) said.Add($"frame {pass}: {Read()}"); }
+            /* the visible source changes: the frame shows it */
+            foreach (var s in sources) ((Microsoft.UI.Composition.CompositionColorBrush)s.Brush!).Color = Windows.UI.Color.FromArgb(255, 0, 0, 255);
+            Frame(root);
+            var blue = bitmap.GetPixel(30, 30); var blue2 = bitmap.GetPixel(120, 30);
+            if (blue.Red > 5 || blue2.Red > 5) said.Add($"after a change {blue} {blue2}");
+            /* the third row, whose picture comes first and must not take the change away from its source (own opacity 0.5) */
+            var third = bitmap.GetPixel(30, 130); var third2 = bitmap.GetPixel(120, 130);
+            if (third.Blue < 250 || third.Red is < 120 or > 136 || third2.Red > 5) said.Add($"after a change, picture first {third} {third2}");
+            /* a source that contains the sprite with its picture: once, and no end of the program */
+            var outer = c.CreateContainerVisual(); outer.Size = new(80, 40);
+            var half = Box(0, 0); half.Size = new(20, 40); outer.Children.InsertAtTop(half); outer.Children.InsertAtTop(Picture(outer, 20, 0));
+            var ring = c.CreateContainerVisual(); ring.Size = new(200, 600); ring.Children.InsertAtTop(outer);
+            Frame(ring);
+            loop = $"{At(10, 20)} {At(30, 20)} {At(50, 20)}";
+        }
+        catch (Exception e) { error = e.ToString(); }
+        Check(said.Count == 0 && error == "" && loop == "full full none", $"pictures of visuals: {(said.Count == 0 ? "as on Windows" : string.Join("; ", said))}, a picture in itself {loop} {error}");
     }
 
     static int drawingsMade;

@@ -27,20 +27,22 @@ Build (Windows, .NET 10 SDK, Windows SDK 10.0.26100):
 For 32-bit applications publish `-r win-x86` as well and add ICU 77.1 for x86 (`packaging/build-icu.ps1 -OutDir
 <component directory>`, needs the Visual Studio 2022 C++ tools): uno.icu-win has only win-x64 and win-arm64 libraries.
 
-The projects build against the released `Uno.Sdk` (`XamlShim/global.json`), with one exception: `Uno.UI.dll` is
-modified. Its changes are in this repository at the pinned commit (`packaging/uno-ui.pin.props`): Uno's release commit for 7.0.65 plus the
+The projects build against the released `Uno.Sdk` (`XamlShim/global.json`), with one exception: `Uno.UI.dll` and
+`Uno.UI.Composition.dll` are modified. Their changes are in this repository at the pinned commit (`packaging/uno-ui.pin.props`): Uno's release commit for 7.0.65 plus the
 changes listed in `WINEEXPLORER-CHANGES.md` there (the focused list item is held instead of recycled, several items
 per line, `WrapGridLayout` for the virtualizing GridView panel `XamlShim/WrapGridPanel.cs`,
 `InternalsVisibleTo("XamlShim")`).
-- **Built once per pin:** `packaging/build-uno-ui.ps1` builds it (AnyCPU, one dll for both architectures) and puts it
-  in a cache, `CACHE\COMMIT\Uno.UI.dll`.
-- **Pinned:** `packaging/uno-ui.pin.props` holds the commit, the Uno version and the dll's SHA-256.
+- **Built once per pin:** `packaging/build-uno-ui.ps1` builds them (AnyCPU, one dll for both architectures) and puts them
+  in a cache, `CACHE\COMMIT\NAME`. It refuses a build that lacks a member of the package's library (`check-members.ps1`: the package's
+  other libraries use Uno's internals) or whose changed files lack the notice of the change.
+- **Pinned:** `packaging/uno-ui.pin.props` holds the commit, the Uno version and the list of the libraries with their SHA-256. The
+  project, the scripts and the workflow all read that list; a third library is a decision of its own.
 - **Cache location:** `WexUnoUiCache`, else `WEX_UNO_UI_CACHE`, else `D:\WSL\wex-iso\component-cache\uno-ui`, the
   host's frozen component cache.
-- **The build:** `XamlShim.csproj` (target `WexUnoUi`) compiles and publishes with the cached dll in place of the
-  package's. It fails if the dll is missing, if its hash differs from the pin, or if the build resolves a Uno.UI package
+- **The build:** `XamlShim.csproj` (target `WexUnoUi`) compiles and publishes with the cached libraries in place of the
+  package's. It fails if one is missing, if its hash differs from the pin, or if the build resolves a Uno.UI package
   other than the pinned version.
-- **CI:** `packaging/publish-uno-ui.ps1` (PowerShell 7) publishes the reviewed, pinned dll as this fork's release
+- **CI:** `packaging/publish-uno-ui.ps1` (PowerShell 7) publishes the reviewed, pinned libraries as this fork's release
   `wex-uno-ui-<Uno version>-<first 8 of the commit>`, with Uno's `License.md` and `THIRD-PARTY-NOTICES.md`,
   `WINEEXPLORER-CHANGES.md` from that commit and microsoft-ui-xaml's MIT licence (`WrapGridLayout` ports its rules);
   the notes name the .NET SDK that built it (`build.txt` beside the cached dll). `-DryRun` only prepares the files.
@@ -48,8 +50,8 @@ per line, `WrapGridLayout` for the virtualizing GridView panel `XamlShim/WrapGri
   release before CI can build it.
 - **The release asset is the canonical artifact:** CI, releases and other machines take it (download it into the
   cache), not a rebuild; `build-uno-ui.ps1` is for making a new pin.
-- **Releases:** the libraries are precompiled there (`WexPrecompile`, ReadyToRun), so the shipped dll is another file: `build-release.ps1` checks that it was compiled from the pinned one, and states in each zip's README and in the release
-  notes that it is modified, with the commit.
+- **Releases:** the libraries are precompiled there (`WexPrecompile`, ReadyToRun), so the shipped libraries are other files: `build-release.ps1` checks that they were compiled from the pinned ones, and states in each zip's README and in the release
+  notes that they are modified, with the commit.
 - **A new Uno version:** rebase the changes on that version's release commit into a new branch, build it, and update
   the pin.
 
