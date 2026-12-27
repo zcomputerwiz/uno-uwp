@@ -318,6 +318,7 @@ public static class Reflect
         if (Ccw.Calls && name == "DataContext") Ccw.Log($"set {target.GetType().FullName} {(target as Microsoft.UI.Xaml.FrameworkElement)?.Name}.DataContext = {value?.GetType().FullName ?? "null"}");
         if (name == "DataContext" && value is NativeObject probed) NativeControls.Probe(probed.Pointer, "DataContext");
         LocalValues.Replace(target, name);
+        if (target is Microsoft.UI.Composition.CompositionObject composition) AnimatedProperties.Written(composition, name, value);
         property.SetValue(target, value);
     }
 }

@@ -376,7 +376,7 @@ sealed class Generator
 
     // ---- signatures ----
 
-    /* Kind: void, bool, prim, string, object, enum, struct, other (what a default property body can convert) */
+    /* Kind: void, bool, prim, string, object, enum, struct, time and date (ticks here, TimeSpan and DateTimeOffset in Uno), other (what a default property body can convert) */
     public sealed record AbiType(string Cs, string? Struct = null, bool IsArray = false, bool ByRef = false, string Kind = "prim")
     {
         /* an object of a named type: the interface its pointers are (AbiInterface); results are handed out as that
@@ -420,7 +420,7 @@ sealed class Generator
             _ => "IntPtr",                       // String (HSTRING), Object (IInspectable*)
         }) with { Kind = c switch { PrimitiveTypeCode.Void => "void", PrimitiveTypeCode.Boolean => "bool",
                                     PrimitiveTypeCode.String => "string", PrimitiveTypeCode.Object => "object",
-                                    PrimitiveTypeCode.Char => "other", _ => "prim" }, Plain = c == PrimitiveTypeCode.Object, Signature = () => c switch {
+                                    _ => "prim" }, Plain = c == PrimitiveTypeCode.Object, Signature = () => c switch {
                                     PrimitiveTypeCode.Boolean => "b1", PrimitiveTypeCode.Char => "c2", PrimitiveTypeCode.Byte => "u1", PrimitiveTypeCode.SByte => "i1",
                                     PrimitiveTypeCode.Int16 => "i2", PrimitiveTypeCode.UInt16 => "u2", PrimitiveTypeCode.Int32 => "i4", PrimitiveTypeCode.UInt32 => "u4",
                                     PrimitiveTypeCode.Int64 => "i8", PrimitiveTypeCode.UInt64 => "u8", PrimitiveTypeCode.Single => "f4", PrimitiveTypeCode.Double => "f8",
@@ -434,8 +434,8 @@ sealed class Generator
             switch (name)
             {
             case "System.Guid": return new("Guid") { Kind = "struct" };                         /* blittable, the same type in Uno */
-            case "System.TimeSpan": return new("long") { Kind = "other" };                       /* Windows.Foundation.TimeSpan */
-            case "System.DateTimeOffset": return new("long") { Kind = "other" };                 /* Windows.Foundation.DateTime */
+            case "System.TimeSpan": return new("long") { Kind = "time" };                       /* Windows.Foundation.TimeSpan */
+            case "System.DateTimeOffset": return new("long") { Kind = "date" };                 /* Windows.Foundation.DateTime */
             case "System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken": return new("long") { Kind = "other" };
             case "System.Exception": return new("int") { Kind = "other" };                       /* Windows.Foundation.HResult */
             case "System.Type": return new("TypeName") { Kind = "other" };                       /* Windows.UI.Xaml.Interop.TypeName */
@@ -609,7 +609,7 @@ sealed class Generator
             if (projected != mname && body.Contains("Reflect.Call("))
                 overloads.Add((name, mname, projected, ps.Where(p => p.Name != "result").Select(p => p.Type!.Kind switch
                 {
-                    "string" => "string", "bool" => "bool", "enum" => "long", "object" => "object", _ => p.Type.Cs,
+                    "string" => "string", "bool" => "bool", "enum" => "long", "object" => "object", "time" => "TimeSpan", "date" => "DateTimeOffset", _ => p.Type.Cs,
                 }).ToList()));
         }
         s.AppendLine("}");
@@ -655,6 +655,9 @@ sealed class Generator
         s.AppendLine();
     }
 
+    static string Ticks(AbiType t, string value) => $"Boxing.{(t.Kind == "time" ? "TimeTicks" : "DateTicks")}({value})";
+    static string OfTicks(AbiType t, string value) => t.Kind == "time" ? $"TimeSpan.FromTicks({value})" : $"Boxing.FromDateTime({value})";
+
     /* a default body for a property accessor: the Uno object's property of the same name (Reflect, XamlShim) */
     static string? PropertyBody(string mname, List<(string Decl, string Name, AbiType? Type)> ps)
     {
@@ -669,6 +672,7 @@ sealed class Generator
                 "enum" => $"{{ *result = unchecked(({t.Cs})Reflect.GetInteger(this, \"{prop}\")); return 0; }}",
                 "object" => $"{{ *result = {t.Out($"Reflect.Get(this, \"{prop}\")")}; return 0; }}",
                 "struct" => $"{{ *result = Reflect.GetStruct<{t.Cs}>(this, \"{prop}\"); return 0; }}",
+                "time" or "date" => $"{{ *result = {Ticks(t, $"Reflect.Get(this, \"{prop}\")")}; return 0; }}",
                 _ => null,
             };
         if (mname.StartsWith("put_") && ps[0].Name == "@value")
@@ -680,6 +684,7 @@ sealed class Generator
                 "enum" => $"{{ Reflect.Set(this, \"{prop}\", (long)@value); return 0; }}",
                 "object" => $"{{ Reflect.Set(this, \"{prop}\", {t.In("@value")}); return 0; }}",
                 "struct" => $"{{ Reflect.SetStruct(this, \"{prop}\", @value); return 0; }}",
+                "time" or "date" => $"{{ Reflect.Set(this, \"{prop}\", {OfTicks(t, "@value")}); return 0; }}",
                 _ => null,
             };
         return null;
@@ -702,6 +707,7 @@ sealed class Generator
                 "enum" => $"{{ *result = unchecked(({t.Cs})System.Convert.ToInt64({get}, System.Globalization.CultureInfo.InvariantCulture)); return 0; }}",
                 "object" => $"{{ *result = {t.Out(get)}; return 0; }}",
                 "struct" => $"{{ *result = {get} is {{ }} v__ ? ({t.Cs})StructConvert.ToAbi(v__, typeof({t.Cs})) : default; return 0; }}",
+                "time" or "date" => $"{{ *result = {Ticks(t, get)}; return 0; }}",
                 _ => null,
             };
         }
@@ -715,6 +721,7 @@ sealed class Generator
                 "enum" => "(long)@value",
                 "object" => t.In("@value"),
                 "struct" => "@value",
+                "time" or "date" => OfTicks(t, "@value"),
                 _ => null,
             };
             return value == null ? null : $"{{ Reflect.SetAttached(this, \"{prop}\", {ps[0].Name}, {value}); return 0; }}";
@@ -743,6 +750,7 @@ sealed class Generator
             "enum" => $"{{ *result = unchecked(({t.Cs})System.Convert.ToInt64({call}, System.Globalization.CultureInfo.InvariantCulture)); return 0; }}",
             "object" => $"{{ *result = {t.Out(call)}; return 0; }}",
             "struct" => $"{{ *result = {call} is {{ }} v__ ? ({t.Cs})StructConvert.ToAbi(v__, typeof({t.Cs})) : default; return 0; }}",
+            "time" or "date" => $"{{ *result = {Ticks(t, call)}; return 0; }}",
             _ => null,
         };
     }
@@ -761,6 +769,7 @@ sealed class Generator
                 "enum" => $"(long){p.Name}",
                 "object" => p.Type.In(p.Name),
                 "struct" => $"(object){p.Name}",
+                "time" or "date" => OfTicks(p.Type, p.Name),
                 _ => null,
             };
             if (arg == null) return null;

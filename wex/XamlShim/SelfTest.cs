@@ -688,6 +688,7 @@ static unsafe class SelfTest
             PromisedInterfaces();
             ListsOfValues();
             ScrollPositionOfAViewer();
+            DatesAndTimes();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1485,6 +1486,21 @@ static unsafe class SelfTest
               $"an offset that follows the shape's own size and another value: {hr:x8} {error} {after}");
         foreach (var n in names) HString.Delete(n);
         foreach (var p in new[] { shim, values, native }) Ccw.ComRelease(p);
+    }
+
+    /* dates and times are ticks for an application: of a picker, through the ABI and back */
+    static unsafe void DatesAndTimes()
+    {
+        var picker = new Mux.Controls.DatePicker();
+        var date = (IUI_Xaml_Controls_IDatePicker_Abi)Shim.For(picker);
+        var clock = new Mux.Controls.TimePicker();
+        var time = (IUI_Xaml_Controls_ITimePicker_Abi)Shim.For(clock);
+        long day, moment;
+        /* 1 March 2026, 12:00 UTC, in 100 ns since 1601 */
+        const long noon = 134168400000000000;
+        int hr = date.put_Date(noon) | date.get_Date(&day) | time.put_Time(TimeSpan.FromMinutes(95).Ticks) | time.get_Time(&moment);
+        Check(hr == 0 && day == noon && picker.Date.UtcDateTime == new DateTime(2026, 3, 1, 12, 0, 0) && moment == 57_000_000_000 && clock.Time == new TimeSpan(1, 35, 0),
+              $"dates and times: {hr:x8}, {picker.Date.UtcDateTime:u} {day - noon}, {clock.Time} {moment}");
     }
 
     /* the scroll position for expressions: one set for a viewer, with a vector that starts at 0 */

@@ -320,7 +320,10 @@ public static unsafe class Boxing
      * which .NET's file times do not allow. As a local time, except where that would leave .NET's range. */
     static readonly long year1601 = new DateTime(1601, 1, 1).Ticks;
     internal static long ToDateTime(DateTimeOffset date) => date.UtcTicks - year1601;
-    internal static DateTimeOffset FromDateTime(long value)
+    /* for the generated bodies: a value of Uno's as ticks; 0 where it has none */
+    public static long DateTicks(object? value) => value is DateTimeOffset date ? ToDateTime(date) : 0;
+    public static long TimeTicks(object? value) => value switch { TimeSpan time => time.Ticks, Microsoft.UI.Xaml.Duration { HasTimeSpan: true } d => d.TimeSpan.Ticks, _ => 0 };
+    public static DateTimeOffset FromDateTime(long value)
     {
         var utc = new DateTimeOffset(value + year1601, TimeSpan.Zero);
         var local = utc.ToLocalTime();

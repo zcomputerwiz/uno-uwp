@@ -339,16 +339,6 @@ sealed class UnsetValueObject : ShimObject
     public override string RuntimeClassName => "Windows.UI.Xaml.DependencyProperty.UnsetValue";
 }
 
-/* XamlBindingHelper.SetPropertyFromTimeSpan: the binding code of compiled XAML sets a TimeSpan property with it */
-public partial class UI_Xaml_Markup_XamlBindingHelper_Factory
-{
-    int IUI_Xaml_Markup_IXamlBindingHelperStatics_Abi.SetPropertyFromTimeSpan(IntPtr dependencyObject, IntPtr propertyToSet, long value)
-    {
-        Reflect.Call(this, "SetPropertyFromTimeSpan", [Boxing.UnboxObject(dependencyObject), Boxing.Unbox(propertyToSet), TimeSpan.FromTicks(value)]);
-        return 0;
-    }
-}
-
 static unsafe class Values
 {
     /* the value of an IInspectable for a property of type target */
