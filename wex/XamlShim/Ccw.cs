@@ -201,6 +201,13 @@ internal sealed unsafe class CcwState
      * default interface (the pointer of a C++ object's IInspectable is that of its first interface). */
     public IntPtr Inspectable => Block(Ccw.IID_IInspectable, Default.Vtbl);
 
+    public bool Has(Guid iid)
+    {
+        foreach (var (i, _, _) in Table)
+            if (i == iid) return true;
+        return false;
+    }
+
     public int LocalQuery(Guid iid, IntPtr* result)
     {
         *result = IntPtr.Zero;
@@ -475,12 +482,14 @@ public static unsafe class Ccw
     static int QueryFrom(IntPtr block, Guid* iid, IntPtr* result, IntPtr caller)
     {
         var s = State(block);
-        if (s.Outer != IntPtr.Zero) return ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(IntPtr**)s.Outer)[0])(s.Outer, iid, result);
-        if (WinUi2.Foreign(*iid, caller))
+        /* also where an application has derived its own class from the shim's container; a container of the package itself, which is made over the
+         * shim's Control, has the interface from its outer object and not from here */
+        if (WinUi2.IsContainer(iid) && s.Has(*iid) && WinUi2.Foreign(*iid, caller))
         {
             *result = IntPtr.Zero;
             return unchecked((int)0x80004002);
         }
+        if (s.Outer != IntPtr.Zero) return ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(IntPtr**)s.Outer)[0])(s.Outer, iid, result);
         return s.LocalQuery(*iid, result);
     }
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

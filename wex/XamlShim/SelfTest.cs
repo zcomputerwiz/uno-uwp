@@ -1315,7 +1315,7 @@ static unsafe class SelfTest
 
     /* the shim's TabView is no TabView to the code of the WinUI 2 package, which would take it for its own object in memory; everything else it answers, and
      * other code gets all */
-    static void ContainersOfThePackage()
+    static unsafe void ContainersOfThePackage()
     {
         IntPtr caller = IntPtr.Zero;
         var before = WinUi2.InPackage;
@@ -1337,7 +1337,31 @@ static unsafe class SelfTest
                   $"a container asked by the WinUI 2 package: {plain}, {package}, {other}, caller {(caller == IntPtr.Zero ? "unknown" : "known")}");
         }
         finally { WinUi2.InPackage = before; Ccw.ComRelease(tabs); }
+
+        /* the same for an application's class derived from it, asked through a block of the shim's; and an object made over the shim's Control has the
+         * interface from outside, as the package's own TabView: that question goes on to it */
+        foreach (var (made, wanted) in new (Mux.Controls.Control, string)[] { (new Mux.Controls.TabView(), "80004002"), (new Mux.Controls.ContentControl(), "0") })
+        {
+            /* an outer object that answers for everything, with itself; nothing else is called on it */
+            var outer = (IntPtr*)System.Runtime.InteropServices.NativeMemory.Alloc(4 * (nuint)sizeof(IntPtr));
+            outer[0] = (IntPtr)(outer + 1);
+            outer[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&OuterQuery;
+            outer[2] = outer[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&OuterCount;
+            var (inner, _) = Ccw.Compose(Shim.For(made), (IntPtr)outer);
+            Ccw.QueryInterface(inner, Iids.UI_Xaml_IUIElement, out var element);
+            try
+            {
+                WinUi2.InPackage = _ => true;
+                int hr = Ccw.QueryInterface(element, Iids.Microsoft_UI_Xaml_Controls_ITabView, out _);
+                Check($"{hr:x}" == wanted, $"a class made over the shim's {made.GetType().Name}, asked by the WinUI 2 package: {hr:x}");
+            }
+            finally { WinUi2.InPackage = before; }
+        }
     }
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static unsafe int OuterQuery(IntPtr self, Guid* iid, IntPtr* result) { *result = self; return 0; }
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    static uint OuterCount(IntPtr self) => 1;
 
     /* an application's object shown without a template: its own text (ICustomPropertyProvider, then IStringable), else its class name, never the
      * name of the shim's wrapper */

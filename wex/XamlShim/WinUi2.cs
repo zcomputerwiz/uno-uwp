@@ -16,19 +16,35 @@ public static unsafe class WinUi2
     /* The controls that hold items, where both kinds can meet: a page's <muxc:TabView> is the shim's, but the TabViewItem that the application makes by its
      * name is the object of the WinUI 2 package. Such an item looks for its container in the tree and then uses it as the package's own object in
      * memory (GetAncestorOfType<TabView>, get_self<TabView> in the public WinUI 2 source), which ends the application. So to the package's code the
-     * shim's container is none of its own, and it goes on as an item without one; the application, which uses interfaces only, sees no difference. */
+     * shim's container is none of its own, and it goes on as an item without one; the application, which uses interfaces only, sees no difference.
+     * The list is that of every class which the source finds above an object in the tree and then takes for its own: TabView (TabViewItem, TabViewListView),
+     * NavigationView (NavigationViewItemBase), NavigationViewItem (NavigationViewItemPresenter), MenuBar (MenuBarItem), TreeView and TreeViewList
+     * (TreeViewItem). It also looks for ColorPicker, SwipeControl and ItemsRepeater above an object, but uses their interfaces only. */
     static readonly Guid[] containers =
     [
-        Iids.Microsoft_UI_Xaml_Controls_ITabView, Iids.Microsoft_UI_Xaml_Controls_INavigationView, Iids.Microsoft_UI_Xaml_Controls_IMenuBar,
+        Iids.Microsoft_UI_Xaml_Controls_ITabView, Iids.Microsoft_UI_Xaml_Controls_INavigationView, Iids.Microsoft_UI_Xaml_Controls_INavigationViewItem,
+        Iids.Microsoft_UI_Xaml_Controls_IMenuBar,
         Iids.Microsoft_UI_Xaml_Controls_ITreeView, Iids.Microsoft_UI_Xaml_Controls_ITreeViewList,
     ];
+    /* asked at every QueryInterface: the first four bytes tell nearly all of them apart */
+    static readonly uint[] starts = [.. containers.Select(static iid => BitConverter.ToUInt32(iid.ToByteArray()))];
+
+    internal static bool IsContainer(Guid* iid)
+    {
+        var start = *(uint*)iid;
+        foreach (var s in starts)
+            if (s == start) return Array.IndexOf(containers, *iid) >= 0;
+        return false;
+    }
+
     /* whether the code at an address is the WinUI 2 package's (the self-test has another answer) */
     internal static Func<IntPtr, bool> InPackage = IsInPackage;
     static readonly ConcurrentDictionary<IntPtr, bool> packageModules = new();
 
+    /* one of these, asked for from CALLER: true for the package */
     internal static bool Foreign(Guid iid, IntPtr caller)
     {
-        if (Array.IndexOf(containers, iid) < 0 || !InPackage(caller)) return false;
+        if (!InPackage(caller)) return false;
         if (Ccw.Tracing) Ccw.Log($"the WinUI 2 package asks for its own container ({iid}): not the shim's");
         return true;
     }

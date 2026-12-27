@@ -900,7 +900,7 @@ public static unsafe partial class NativeControls
     {
         if (FindProperty(type, member) is not { } dp || target is not Microsoft.UI.Xaml.DependencyObject d)
         { Ccw.Log($"set attached {type}.{member}: no dependency property or target"); return; }
-        if (Ccw.Calls) Ccw.Log($"set attached {type}.{member} on {d.GetType().Name} {(d as Microsoft.UI.Xaml.FrameworkElement)?.Name} = {value} ({value?.GetType().Name})");
+        if (Ccw.Calls) Ccw.Log($"set attached {type}.{member} on {d.GetType().Name} {(d as Microsoft.UI.Xaml.FrameworkElement)?.Name} = {NativeObjects.ForLog(value)} ({value?.GetType().Name})");
         d.SetValue(dp, value);
     }
 
@@ -1058,9 +1058,9 @@ public static unsafe partial class NativeControls
             /* an item written in the property element of a collection (<SettingsExpander.Items><SettingsCard/>): it is added to the
              * collection the property holds, which SetValue (the collection itself) refuses */
             if (hr < 0 && value is not string && AddToCollection(m, native, boxed)) hr = 0;
-            if (Ccw.Calls || hr < 0) Ccw.Log($"set {type}.{member} = {value} ({value?.GetType().Name ?? "null"}): {hr:x8}");
+            if (Ccw.Calls || hr < 0) Ccw.Log($"set {type}.{member} = {NativeObjects.ForLog(value)} ({value?.GetType().Name ?? "null"}): {hr:x8}");
         }
-        catch (Exception e) { Ccw.Log($"set {type}.{member} = {value}: {e.Message}"); }
+        catch (Exception e) { Ccw.Log($"set {type}.{member} = {NativeObjects.ForLog(value)}: {e.Message}"); }
         finally
         {
             if (boxed != IntPtr.Zero) Ccw.ComRelease(boxed);

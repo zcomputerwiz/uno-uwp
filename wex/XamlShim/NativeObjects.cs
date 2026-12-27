@@ -114,6 +114,9 @@ public static unsafe class NativeObjects
     public static string Text(IntPtr p) => p == IntPtr.Zero ? ""
         : Said(p, Iids.UI_Xaml_Data_ICustomPropertyProvider, 8) ?? Said(p, IID_IStringable, 6) ?? Said(p, Ccw.IID_IInspectable, 4) ?? "";
 
+    /* for the log: a value as it is, of an object only the class. Its own text would be a call into the application. */
+    internal static string ForLog(object? value) => value is null ? "null" : value is string or ValueType ? $"{value}" : value.GetType().Name;
+
     /* for the log: the text of an application's object (IStringable, as .NET has it), or the number of a boxed enumeration
      * (IReference<Enum>) with its type, or nothing */
     static string Number(IntPtr boxed)
