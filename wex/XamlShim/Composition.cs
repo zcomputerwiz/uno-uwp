@@ -59,6 +59,41 @@ public unsafe partial class UI_Xaml_Window
     }
 }
 
+/* What a new brush starts with, as Windows 11 says (a new Compositor's brushes read back): the points of a gradient are parts of the painted area, and a surface
+ * is fitted into it, in the middle. Uno starts with pixels, and with a surface as large as it is at the top left. */
+static class NewBrushes
+{
+    internal static T Gradient<T>(T brush) where T : Muc.CompositionGradientBrush { brush.MappingMode = Muc.CompositionMappingMode.Relative; return brush; }
+
+    internal static Muc.CompositionSurfaceBrush Surface(Muc.CompositionSurfaceBrush brush)
+    {
+        brush.Stretch = Muc.CompositionStretch.Uniform;
+        brush.HorizontalAlignmentRatio = brush.VerticalAlignmentRatio = 0.5f;
+        return brush;
+    }
+}
+
+public unsafe partial class UI_Composition_Compositor
+{
+    int IUI_Composition_ICompositor_Abi.CreateSurfaceBrush(IntPtr* result)
+    {
+        *result = Boxing.BoxAs(NewBrushes.Surface(((Muc.Compositor)UnoObject!).CreateSurfaceBrush()), Iids.UI_Composition_ICompositionSurfaceBrush);
+        return 0;
+    }
+
+    int IUI_Composition_ICompositor4_Abi.CreateLinearGradientBrush(IntPtr* result)
+    {
+        *result = Boxing.BoxAs(NewBrushes.Gradient(((Muc.Compositor)UnoObject!).CreateLinearGradientBrush()), Iids.UI_Composition_ICompositionLinearGradientBrush);
+        return 0;
+    }
+
+    int IUI_Composition_ICompositorWithRadialGradient_Abi.CreateRadialGradientBrush(IntPtr* result)
+    {
+        *result = Boxing.BoxAs(NewBrushes.Gradient(((Muc.Compositor)UnoObject!).CreateRadialGradientBrush()), Iids.UI_Composition_ICompositionRadialGradientBrush);
+        return 0;
+    }
+}
+
 /* Uno has the easing function and no public way to make one with an application's control points */
 public unsafe partial class UI_Composition_Compositor
 {

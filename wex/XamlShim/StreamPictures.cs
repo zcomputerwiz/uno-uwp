@@ -147,7 +147,7 @@ public unsafe partial class UI_Composition_Compositor
 {
     int IUI_Composition_ICompositor_Abi.CreateSurfaceBrushWithSurface(IntPtr surface, IntPtr* result)
     {
-        var brush = (Microsoft.UI.Composition.CompositionSurfaceBrush)Reflect.Call(this, "CreateSurfaceBrush", new object?[] { Boxing.Unbox(surface) })!;
+        var brush = NewBrushes.Surface((Microsoft.UI.Composition.CompositionSurfaceBrush)Reflect.Call(this, "CreateSurfaceBrush", new object?[] { Boxing.Unbox(surface) })!);
         LoadedSurfaces.Follow(brush);
         *result = Boxing.BoxAs(brush, Iids.UI_Composition_ICompositionSurfaceBrush);
         return 0;

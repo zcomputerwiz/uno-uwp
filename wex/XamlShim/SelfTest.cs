@@ -695,6 +695,7 @@ static unsafe class SelfTest
         StandInDrawing();
         RelativeSizes();
         ToldAgain();
+        BrushDefaults();
         RootAttributesFindObject();
             ListsOfValues();
             ScrollPositionOfAViewer();
@@ -2855,6 +2856,22 @@ static unsafe class SelfTest
         UI_Composition_CompositionPropertySet.Told(set, () => { set.InsertScalar("x", 7); follower.Size = default; PropagateChanged(); });
         try { UI_Composition_CompositionPropertySet.Told(set, () => throw new ArgumentOutOfRangeException("another")); } catch (ArgumentOutOfRangeException) { other = "stays"; }
         Check(follower.Size.X == 7 && other == "stays", $"a change that Uno fails to tell is told again: {follower.Size.X}, another error {other}");
+    }
+
+    /* new brushes start as Windows' do */
+    static void BrushDefaults()
+    {
+        var c = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        IntPtr abi = Boxing.BoxAs(c, Iids.UI_Composition_ICompositor), abi4 = Boxing.BoxAs(c, Iids.UI_Composition_ICompositor4), abiR = Boxing.BoxAs(c, Iids.UI_Composition_ICompositorWithRadialGradient);
+        IntPtr surface = 0, linear = 0, radial = 0;
+        int hr = UI_Composition_ICompositor_Call.CreateSurfaceBrush(abi, &surface) | UI_Composition_ICompositor4_Call.CreateLinearGradientBrush(abi4, &linear)
+               | UI_Composition_ICompositorWithRadialGradient_Call.CreateRadialGradientBrush(abiR, &radial);
+        var s = Shim.UnoOf(surface) as Microsoft.UI.Composition.CompositionSurfaceBrush;
+        var l = Shim.UnoOf(linear) as Microsoft.UI.Composition.CompositionLinearGradientBrush;
+        var r = Shim.UnoOf(radial) as Microsoft.UI.Composition.CompositionRadialGradientBrush;
+        var got = $"{l?.MappingMode} {l?.StartPoint} {l?.EndPoint} {l?.ExtendMode}; {r?.MappingMode} {r?.EllipseCenter} {r?.EllipseRadius}; {s?.Stretch} {s?.HorizontalAlignmentRatio} {s?.VerticalAlignmentRatio}";
+        Check(hr == 0 && got == "Relative <0, 0> <1, 0> Clamp; Relative <0.5, 0.5> <0.5, 0.5>; Uniform 0.5 0.5", $"what new brushes start with: {hr:x8} {got}");
+        foreach (var p in new[] { abi, abi4, abiR, surface, linear, radial }) if (p != IntPtr.Zero) Ccw.ComRelease(p);
     }
 
     static int drawingsMade;
