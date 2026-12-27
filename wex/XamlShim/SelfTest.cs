@@ -677,6 +677,7 @@ static unsafe class SelfTest
             IconUnderTwoNumbers();
             OverridesOfChanges();
             BindingsOfADictionary();
+            NamedTemplatesOfADictionary();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1311,6 +1312,26 @@ static unsafe class SelfTest
         control.ApplyTemplate();
         Check(marked && string.Join(" ", application.Heard) == "component 3 TextBlock bindings for 2 ContentControl bindings 3 TextBlock",
               $"compiled bindings in the template of a dictionary: {string.Join(" ", application.Heard)}");
+    }
+    /* a dictionary with a class of its own: the templates with a name are its fields, filled by Connect */
+    static void NamedTemplatesOfADictionary()
+    {
+        var top = System.Xml.Linq.XElement.Parse("""
+            <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Own.Layouts">
+              <DataTemplate x:Key="First" x:Name="First" x:ConnectionId="2"><TextBlock/></DataTemplate>
+              <DataTemplate x:Name="Second" x:ConnectionId="3"><Border/></DataTemplate>
+              <DataTemplate x:Key="OnlyAKey"><Grid/></DataTemplate>
+            </ResourceDictionary>
+            """);
+        var application = new ConnectorOfTest();
+        var named = XbfLoader.NamedTemplates(top);
+        XbfLoader.MarkDictionary(top, "Own\\Layouts.xbf");
+        var dictionary = XbfLoader.BuildDictionary(top, top.Elements().Select(e => new System.Xml.Linq.XElement(e)).ToList(), "test");
+        var component = Ccw.Get(application);
+        XbfLoader.ConnectNamed(component, named, dictionary);
+        Ccw.ComRelease(component);
+        Check(string.Join(" ", application.Heard) == "component 2 DataTemplate component 3 DataTemplate",
+              $"the named templates of a dictionary reach its class: {string.Join(" ", application.Heard)}");
     }
     sealed unsafe class ConnectorOfTest(List<string>? heard = null, string who = "component") : ShimObject, IUI_Xaml_Markup_IComponentConnector_Abi, IUI_Xaml_Markup_IComponentConnector2_Abi
     {

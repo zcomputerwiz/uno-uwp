@@ -39,7 +39,8 @@ public static unsafe partial class XbfLoader
         if (top.Name.LocalName == "ResourceDictionary" && target is ShimObject { UnoObject: Mux.ResourceDictionary into })
         {
             var what = Path.GetFileNameWithoutExtension(relative);
-            var connects = MarkDictionary(top, relative);       /* before the files it merges come in, whose ids are not this class's */
+            var layouts = NamedTemplates(top);
+            var connects = MarkDictionary(top, relative) || layouts.Count > 0;    /* before the files it merges come in, whose ids are not this class's */
             InlineMerged(top, PackageFiles(), 0, what, removeMissing: false, FolderOf(named));
             if (connects) XamlConnection.Register(relative, component);
             Mux.ResourceDictionary loaded;
@@ -48,6 +49,7 @@ public static unsafe partial class XbfLoader
             finally { own.Dispose(); }
             /* what is built already; the elements of the templates connect when they are built */
             foreach (var (id, o) in own.Objects) if (o is Mux.DependencyObject d) XamlConnection.ConnectLate(relative, id, d);
+            ConnectNamed(component, layouts, loaded);
             foreach (var kv in loaded) into[kv.Key] = kv.Value;
             foreach (var kv in loaded.ThemeDictionaries) into.ThemeDictionaries[kv.Key] = kv.Value;
             foreach (var m in loaded.MergedDictionaries.ToList()) { loaded.MergedDictionaries.Remove(m); into.MergedDictionaries.Add(m); }
@@ -190,20 +192,7 @@ public static unsafe partial class XbfLoader
             if (found == null) { Ccw.Log($"connection {id}: {n} not found"); continue; }
             /* a connected setter (x:ConnectionId, an x:Bind target) keeps a mutable Value after its style is sealed */
             if (found is Mux.Setter connectedSetter) MutableSetters.Add(connectedSetter, shim.UnoObject as Mux.FrameworkElement);
-            /* an object of the application's own type (a converter) is its native object */
-            IntPtr p; string className;
-            if (NativeControls.SeparateNative(found) is var nativeObject && nativeObject != IntPtr.Zero)
-            {
-                p = nativeObject;
-                Ccw.ComAddRef(p);
-                className = found.GetType().FullName ?? "native object";
-            }
-            else
-            {
-                var wrapper = Shim.For(found);
-                p = Ccw.Get(wrapper);
-                className = wrapper.RuntimeClassName;
-            }
+            var p = NativeOf(found, out var className);
             int hr = UI_Xaml_Markup_IComponentConnector_Call.Connect(connector, id, p);
             int hb = bindings != IntPtr.Zero ? UI_Xaml_Markup_IComponentConnector_Call.Connect(bindings, id, p) : 0;
             Ccw.Log($"Connect {id} {n} ({className}): {hr:x8}" + (bindings != IntPtr.Zero ? $", bindings {hb:x8}" : ""));
@@ -789,6 +778,43 @@ public static unsafe partial class XbfLoader
             any = true;
         }
         return any;
+    }
+
+    /* the templates of a dictionary's class that have a name (<DataTemplate x:Key="PageLayout" x:Name="PageLayout">): the class has a field for
+     * each, which its Connect fills; the application builds its pages from the fields and does not ask the dictionary for the keys */
+    internal static List<(string Key, int Id)> NamedTemplates(XElement top) =>
+        top.Elements().Where(e => e.Name.LocalName.EndsWith("Template", StringComparison.Ordinal) && !e.Name.LocalName.Contains('.') &&
+                                  e.Attribute(X + "Name") != null && e.Attribute(X + "ConnectionId") != null)
+           .Select(e => ((e.Attribute(X + "Key") ?? e.Attribute(X + "Name"))!.Value,
+                         int.Parse(e.Attribute(X + "ConnectionId")!.Value, System.Globalization.CultureInfo.InvariantCulture))).ToList();
+
+    internal static void ConnectNamed(IntPtr component, List<(string Key, int Id)> named, Mux.ResourceDictionary loaded)
+    {
+        if (named.Count == 0 || Ccw.QueryInterface(component, Iids.UI_Xaml_Markup_IComponentConnector, out var connector) < 0) return;
+        var failed = 0;
+        foreach (var (key, id) in named)
+        {
+            if (!loaded.TryGetValue(key, out var o) || o == null) { Ccw.Log($"connection {id}: template {key} not found"); continue; }
+            var p = NativeOf(o, out _);
+            if (UI_Xaml_Markup_IComponentConnector_Call.Connect(connector, id, p) < 0) failed++;
+            Ccw.ComRelease(p);
+        }
+        Ccw.ComRelease(connector);
+        Ccw.Log($"{named.Count} named templates connected, {failed} refused");
+    }
+
+    /* the object as the application gets it (AddRef'd): one of the application's own type (a converter) is its native object */
+    static IntPtr NativeOf(object o, out string className)
+    {
+        if (NativeControls.SeparateNative(o) is var native && native != IntPtr.Zero)
+        {
+            Ccw.ComAddRef(native);
+            className = o.GetType().FullName ?? "native object";
+            return native;
+        }
+        var wrapper = Shim.For(o);
+        className = wrapper.RuntimeClassName;
+        return Ccw.Get(wrapper);
     }
 
     /* a resource dictionary from the entries of a compiled XAML file's root (its X.Resources) */
