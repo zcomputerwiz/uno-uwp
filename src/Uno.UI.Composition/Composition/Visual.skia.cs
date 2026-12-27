@@ -216,7 +216,27 @@ public partial class Visual : global::Microsoft.UI.Composition.CompositionObject
 	/// Nothing this visual or its subtree paints may reach the frame. Kept in one place so the paint
 	/// walks below cannot drift apart on which suppression reasons they honor.
 	/// </summary>
-	private bool IsRenderSuppressed => Opacity == 0f || !IsVisible || IsArrangePending;
+	private bool IsRenderSuppressed => (Opacity == 0f && !_isSurfaceSource) || !IsVisible || IsArrangePending;
+
+	/// <summary>
+	/// Set while a <see cref="CompositionVisualSurface"/> takes its picture of this visual: the picture is of the visual without its own
+	/// opacity. Hiding the original and drawing the picture through a mask is how the Windows Community Toolkit's OpacityMaskView works.
+	/// </summary>
+	private bool _isSurfaceSource;
+
+	internal void RenderAsSurfaceSource(IDrawingSession drawingSession, Vector2 offset)
+	{
+		var wasSurfaceSource = _isSurfaceSource;
+		_isSurfaceSource = true;
+		try
+		{
+			RenderRootVisual(drawingSession, offset);
+		}
+		finally
+		{
+			_isSurfaceSource = wasSurfaceSource;
+		}
+	}
 
 	/// <summary>
 	/// When true, this visual guarantees that everything <em>it itself</em> paints stays inside
@@ -1334,7 +1354,7 @@ public partial class Visual : global::Microsoft.UI.Composition.CompositionObject
 	/// </summary>
 	private void CreateLocalSession(in PaintingSession parentSession, out PaintingSession session)
 	{
-		var opacity = Opacity == 1.0f ? parentSession.Opacity : parentSession.Opacity * Opacity;
+		var opacity = Opacity == 1.0f || _isSurfaceSource ? parentSession.Opacity : parentSession.Opacity * Opacity;
 
 		// MUX Reference hwwalk.cpp, ShouldOverrideRenderOpacity.
 		if (IsHighContrastOpacityOverrideActive && opacity > 0 && opacity < 1.0f)

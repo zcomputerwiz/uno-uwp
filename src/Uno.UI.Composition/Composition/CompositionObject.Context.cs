@@ -124,6 +124,12 @@ namespace Microsoft.UI.Composition
 			{
 				for (int i = contextEntries.Count - 1; i >= 0; i--)
 				{
+					// A context told before may have changed this object again, or removed contexts of it: the list is shorter then.
+					if (i >= contextEntries.Count)
+					{
+						continue;
+					}
+
 					var contextEntry = contextEntries[i];
 
 					if (!contextEntry.Context.TryGetTarget(out var context))
