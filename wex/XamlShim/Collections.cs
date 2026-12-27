@@ -92,6 +92,17 @@ public static unsafe class Boxing
         return origin.Pointer;
     }
 
+    static readonly Guid vectorOfObjects = PInterface.Iid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};cinterface(IInspectable))");
+
+    /* a list for a property that promises an IVector<Object>, where the list's class has another default interface (ItemCollection) */
+    internal static IntPtr VectorOfObjects(object? list)
+    {
+        var given = Box(list);
+        if (given == IntPtr.Zero || Ccw.QueryInterface(given, vectorOfObjects, out var vector) < 0) return given;
+        Ccw.ComRelease(given);
+        return vector;
+    }
+
     /* Box for a result that is an Object: never for an IReference<T> (AsReference) */
     public static IntPtr BoxObject(object? value) => OriginOf(value) is var p && p != IntPtr.Zero ? p : Box(value);
 
@@ -179,10 +190,15 @@ public static unsafe class Boxing
     static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (Type List, string Class, Guid Iid)?> frameworkListTypes = new();
 
     internal static VectorShim? ListOf(object value) => FrameworkList(value);
+    const string itemCollection = "Windows.UI.Xaml.Controls.ItemCollection";
 
     /* the vector over a value that is an IList<T> of a Uno framework class with a generated default interface, else null */
     static VectorShim? FrameworkList(object value)
     {
+        /* the items of a list, a tab view, a menu: a list of objects, whose changes can be heard. Without its interfaces an application that calls the
+         * first of them without asking, as C++/WinRT does, called past the end of the table: Terminal ended there, or not, by what lay behind it. */
+        if (value is Mux.Controls.ItemCollection items)
+            return frameworkLists.GetValue(items, v => new VectorShim(new AbiList<object>((Mux.Controls.ItemCollection)v), false, itemCollection) { UnoObject = v });
         var known = frameworkListTypes.GetOrAdd(value.GetType(), t =>
         {
             const string uno = "Microsoft.UI.Xaml.";
@@ -430,7 +446,7 @@ public unsafe class VectorShim : ShimObject
         className.StartsWith("Windows.Foundation.Collections.IObservableVector`1", StringComparison.Ordinal) ? table[2].Item1 : table[0].Item1;
 
     /* IVector<T> and IIterable<T>: what a list class has that does not report its changes */
-    internal (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[] ListInterfaces => table[..2];
+    internal (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[] ListInterfaces => className == "Windows.UI.Xaml.Controls.ItemCollection" ? table : table[..2];
 
     /* the Uno collection, for the collection class's own interfaces */
     public object? Source { get; init; }

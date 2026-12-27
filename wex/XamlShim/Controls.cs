@@ -36,7 +36,7 @@ public unsafe partial class UI_Xaml_Controls_ItemsControl
 
     int IUI_Xaml_Controls_IItemsControl_Abi.get_Items(IntPtr* result)
     {
-        items ??= new VectorShim(new AbiList<object>(((UnoControls.ItemsControl)UnoObject!).Items), false, "Windows.UI.Xaml.Controls.ItemCollection");
+        items ??= Boxing.ListOf(((UnoControls.ItemsControl)UnoObject!).Items)!;
         *result = Ccw.GetDefault(items);
         return 0;
     }
@@ -405,6 +405,16 @@ public unsafe partial class UI_Xaml_Controls_InkCanvas
         IntPtr presenter = ((UnoControls.InkCanvas)UnoObject!).NativeInkPresenter;
         if (presenter != IntPtr.Zero) System.Runtime.InteropServices.Marshal.AddRef(presenter);
         *result = presenter;
+        return 0;
+    }
+}
+
+/* TabView.TabItems: with a template the items of the list in it, an ItemCollection */
+public unsafe partial class Microsoft_UI_Xaml_Controls_TabView
+{
+    int IMicrosoft_UI_Xaml_Controls_ITabView_Abi.get_TabItems(IntPtr* result)
+    {
+        *result = Boxing.VectorOfObjects(((UnoControls.TabView)UnoObject!).TabItems);
         return 0;
     }
 }

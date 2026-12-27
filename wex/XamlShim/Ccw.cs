@@ -158,7 +158,7 @@ internal sealed unsafe class CcwState
              * and an application calls that on the pointer it gets without asking */
             if (Table.Length == 0 && managed.UnoObject is System.Collections.IEnumerable list and not string)
             {
-                if ((managed.ListVector = Boxing.ListOf(list)) is { } vector) Table = vector.ListInterfaces;
+                if ((managed.ListVector = Boxing.ListOf(list)) is { } vector) (Table, first) = (vector.ListInterfaces, first ?? vector.DefaultInterface);
                 else Ccw.Log($"{managed.RuntimeClassName} has no list interface");
             }
             foreach (var (iid, vtbl, _) in Table)
