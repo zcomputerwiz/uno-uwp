@@ -27,10 +27,16 @@ public unsafe partial class UI_Xaml_Application
         Ccw.Trace("LeavingBackground before the launch: kept");
     }
 
-    /* OnLaunched has returned */
+    /* OnLaunched has returned (or OnActivated in its place) */
     internal static void Launched()
     {
         launched = true;
+        while (waiting.Count > 0)
+        {
+            var args = waiting.Dequeue();
+            Current?.Activate(args);
+            Ccw.ComRelease(args);
+        }
         if (early is not { } e) return;
         early = null;
         Raise(leaving, e.Sender, e.Args, "LeavingBackground");
