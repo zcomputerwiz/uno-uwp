@@ -8,6 +8,7 @@
 #   TERMS.txt                     the Apache License 2.0 and the third-party licences, the text WineExplorer setup shows
 #   LICENSE.txt, NOTICE.txt
 #   SHA256SUMS, notes.md          hashes, and the release description (NOTES_FILE, if given, then sizes and hashes)
+# The managed libraries carry machine code beside their IL (ReadyToRun, the SDK's own compiler): an application starts faster.
 # usage: build-release.ps1 -Version 0.2.0 -OutDir DIR [-Commit SHA] [-NotesFile FILE] [-WinMd PATH] [-IcuSourceZip FILE]
 # Used by .github/workflows/wex-xamlshim-release.yml; runs the same on a developer's machine (Windows, .NET 10 SDK,
 # Windows SDK 10.0.26100, Visual Studio 2022 C++ build tools for ICU, Python 3). Needs the modified Uno.UI.dll of
@@ -57,19 +58,28 @@ else { & (Join-Path $PSScriptRoot 'build-icu.ps1') -OutDir $icu }
 $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
 # the modified Uno.UI.dll (build-uno-ui.ps1): XamlShim.csproj takes it from the cache and checks it against the pin
 $unoUi = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'uno-ui.pin.props'))).Project.PropertyGroup
+$unoUiCache = Join-Path $(if ($env:WexUnoUiCache) { $env:WexUnoUiCache } elseif ($env:WEX_UNO_UI_CACHE) { $env:WEX_UNO_UI_CACHE } else { 'D:\WSL\wex-iso\component-cache\uno-ui' }) $unoUi.WexUnoUiCommit
 $unoUiLine = "Uno.UI.dll is modified: Uno Platform $($unoUi.WexUnoUiVersion) with WineExplorer's changes, built from https://github.com/zcomputerwiz/uno-uwp commit $($unoUi.WexUnoUiCommit) (WINEEXPLORER-CHANGES.md there lists them); the other Uno assemblies are the Uno.WinUI $($unoUi.WexUnoUiVersion) package's."
 $notice = Join-Path $OutDir 'NOTICE.txt'
 foreach ($rid in $rids) {
     $dir = Join-Path $work "$rid\XamlShim"   # zipdir.py names the entries after this directory: XamlShim/...
-    dotnet publish (Join-Path $wex 'XamlShim') -c Release -f net10.0-desktop -r $rid --self-contained -o $dir -nologo -v q
+    $obj = Join-Path $wex "XamlShim\obj\Release\net10.0-desktop\$rid"
+    if (Test-Path "$obj\R2R") { Remove-Item "$obj\R2R" -Recurse -Force }   # none of an earlier build
+    dotnet publish (Join-Path $wex 'XamlShim') -c Release -f net10.0-desktop -r $rid --self-contained -p:WexPrecompile=true -o $dir -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish $rid failed" }
     Get-ChildItem $dir -Recurse -Filter *.pdb | Remove-Item
     # the runtime in the output is the pinned one (the SDK decides it; this reads what was shipped)
     $deps = Get-Content -Raw (Join-Path $dir 'XamlShim.deps.json')
     $pack = "runtimepack.Microsoft.NETCore.App.Runtime.$rid/$($tools.WexDotnetRuntime)`""
     if (-not $deps.Contains($pack)) { throw "the $rid build does not carry the pinned .NET runtime $($tools.WexDotnetRuntime) (XamlShim.deps.json)" }
-    $shipped = (Get-FileHash (Join-Path $dir 'Uno.UI.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($shipped -ne $unoUi.WexUnoUiSha256) { throw "the $rid build ships Uno.UI.dll $shipped, not the pinned modified one $($unoUi.WexUnoUiSha256)" }
+    # Uno.UI.dll: the build took the pinned modified one, the compiler made its output from it now, and that is what is shipped
+    $taken = (Get-FileHash (Join-Path $wex "XamlShim\bin\Release\net10.0-desktop\$rid\Uno.UI.dll") -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($taken -ne $unoUi.WexUnoUiSha256) { throw "the $rid build took Uno.UI.dll $taken, not the pinned modified one $($unoUi.WexUnoUiSha256)" }
+    $compiled = Join-Path $obj 'R2R\Uno.UI.dll'
+    if (-not (Test-Path $compiled)) { throw "no precompiled Uno.UI.dll for $rid" }
+    if ((Get-FileHash $compiled -Algorithm SHA256).Hash -ne (Get-FileHash (Join-Path $dir 'Uno.UI.dll') -Algorithm SHA256).Hash) { throw "the $rid build ships another Uno.UI.dll than the one it compiled" }
+    python -I (Join-Path $PSScriptRoot 'check_precompiled.py') $dir (Join-Path $unoUiCache 'Uno.UI.dll')
+    if ($LASTEXITCODE -ne 0) { throw "the $rid build is not precompiled as a whole" }
     # uno.icu-win has win-x64 and win-arm64 libraries only
     if ($rid -eq 'win-x86') { Copy-Item (Join-Path $icu 'icuuc77.dll'), (Join-Path $icu 'icudt77.dll') $dir }
     # NOTICE.txt from the packages of this build (the same packages for both; written once, from the first restore)
@@ -162,6 +172,7 @@ Write-Text (Join-Path $OutDir 'notes.md') ((@(
     '',
     $unoUiLine,
     '',
+    'The managed libraries are precompiled (ReadyToRun) from the assemblies named here, with the .NET SDK''s compiler; the IL is unchanged.',
     "Built with the .NET SDK $sdk, runtime $($tools.WexDotnetRuntime); generated ABI ``Abi.g.cs`` SHA-256 $($tools.WexAbiSha256)",
     "(``wex/packaging/tools.pin.props``). Self-test of the packed components: win-x64 $($selftests['win-x64']); win-x86 $($selftests['win-x86']).",
     '',

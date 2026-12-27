@@ -48,7 +48,7 @@ per line, `WrapGridLayout` for the virtualizing GridView panel `XamlShim/WrapGri
   release before CI can build it.
 - **The release asset is the canonical artifact:** CI, releases and other machines take it (download it into the
   cache), not a rebuild; `build-uno-ui.ps1` is for making a new pin.
-- **Releases:** `build-release.ps1` checks the shipped dll again, and states in each zip's README and in the release
+- **Releases:** the libraries are precompiled there (`WexPrecompile`, ReadyToRun), so the shipped dll is another file: `build-release.ps1` checks that it was compiled from the pinned one, and states in each zip's README and in the release
   notes that it is modified, with the commit.
 - **A new Uno version:** rebase the changes on that version's release commit into a new branch, build it, and update
   the pin.

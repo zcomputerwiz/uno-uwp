@@ -21,6 +21,9 @@ self-contained; the native proxy (xamlshim.dll) starts it with hostfxr and calls
     <!-- CA1815: ABI structs mirror the native layout and need no equality; CA2211: the framework's process-wide state
          (Application.Current, the main window) is static on purpose -->
     <NoWarn>$(NoWarn);CS1591;CS8981;NETSDK1201;PRI257;CA1815;CA2211</NoWarn>
+    <!-- WexPrecompile=true (build-release.ps1): machine code beside the IL in every library, so that an application's start does not
+         compile it. Not for a lab build: it takes longer. -->
+    <PublishReadyToRun Condition="'$(WexPrecompile)' == 'true'">true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\XbfKit\XbfKit.csproj" />
@@ -90,7 +93,8 @@ self-contained; the native proxy (xamlshim.dll) starts it with hostfxr and calls
     </GetFileHash>
     <Error Condition="'$(_WexUnoUiOutHash.ToLowerInvariant())' != '$(WexUnoUiSha256)'" Text="$(OutDir)Uno.UI.dll has SHA-256 '$(_WexUnoUiOutHash.ToLowerInvariant())', the pin $(WexUnoUiSha256): delete it and build again." />
   </Target>
-  <Target Name="WexUnoUiCheckPublish" AfterTargets="Publish">
+  <!-- a precompiled Uno.UI.dll is another file: build-release.ps1 checks that it was made from the pinned one -->
+  <Target Name="WexUnoUiCheckPublish" AfterTargets="Publish" Condition="'$(PublishReadyToRun)' != 'true'">
     <GetFileHash Files="$(PublishDir)Uno.UI.dll" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(PublishDir)Uno.UI.dll')">
       <Output TaskParameter="Hash" PropertyName="_WexUnoUiPubHash" />
     </GetFileHash>
