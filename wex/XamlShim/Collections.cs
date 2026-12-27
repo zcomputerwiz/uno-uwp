@@ -92,17 +92,6 @@ public static unsafe class Boxing
         return origin.Pointer;
     }
 
-    static readonly Guid vectorOfObjects = PInterface.Iid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};cinterface(IInspectable))");
-
-    /* a list for a property that promises an IVector<Object>, where the list's class has another default interface (ItemCollection) */
-    internal static IntPtr VectorOfObjects(object? list)
-    {
-        var given = Box(list);
-        if (given == IntPtr.Zero || Ccw.QueryInterface(given, vectorOfObjects, out var vector) < 0) return given;
-        Ccw.ComRelease(given);
-        return vector;
-    }
-
     /* Box for a result that is an Object: never for an IReference<T> (AsReference) */
     public static IntPtr BoxObject(object? value) => OriginOf(value) is var p && p != IntPtr.Zero ? p : Box(value);
 
@@ -438,9 +427,9 @@ public unsafe class VectorShim : ShimObject
     public override string RuntimeClassName => className;
     internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => table;
 
-    /* IVector<T> (or IVectorView<T>); IObservableVector<T> for a property of that type and for the two classes that have it
+    /* IVector<T> (or IVectorView<T>); its own interface for a SetterBaseCollection; IObservableVector<T> for a property of that type and for the two classes that have it
      * as their default */
-    internal override Guid? DefaultInterface =>
+    internal override Guid? DefaultInterface => className == "Windows.UI.Xaml.SetterBaseCollection" ? table[3].Item1 :
         className is "Windows.UI.Xaml.Controls.ItemCollection" or "Windows.UI.Xaml.DependencyObjectCollection"
                   or "Windows.UI.Xaml.Controls.CommandBarElementCollection" ||
         className.StartsWith("Windows.Foundation.Collections.IObservableVector`1", StringComparison.Ordinal) ? table[2].Item1 : table[0].Item1;
@@ -466,7 +455,7 @@ public unsafe class VectorShim : ShimObject
         return target.ListVector ?? (target is IVectorOwner owner ? owner.Vector : (VectorShim)target);
     }
 
-    static int Run(string what, Func<int> body)
+    internal static int Run(string what, Func<int> body)
     {
         if (Ccw.Calls) Ccw.Log("call " + what);
         try { return body(); }

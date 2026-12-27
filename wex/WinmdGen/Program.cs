@@ -20,6 +20,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text;
+using XamlShim.Abi;
 
 if (args.Length < 3) { Console.Error.WriteLine("usage: WinmdGen <winmd> <out.cs> <namespace> [--class N] [--interface N] [--delegate N]"); return 2; }
 if (args.Length == 4 && args[3].StartsWith('@')) args = [.. args[..3], .. File.ReadAllLines(args[3][1..]).Where(l => l.Length > 0)];
@@ -298,8 +299,8 @@ sealed class Generator
     }
 
     /* the interface a pointer of the declared type points to: an interface itself, a runtime class its default
-     * interface; null for Object (IInspectable), generic instances and types without one (static classes) */
-    Guid? AbiInterface(string name) => In(name, () =>
+     * interface; null for Object (IInspectable) and types without one (static classes) */
+    Guid? AbiInterface(string projected) => WinRtName(projected) is var name ? In(name, () =>
     {
         if (!types.TryGetValue(name, out var t)) return (Guid?)null;
         var def = md.GetTypeDefinition(t.H);
@@ -309,10 +310,69 @@ sealed class Generator
         {
             var impl = md.GetInterfaceImplementation(ih);
             var iname = FullName(impl.Interface);
-            if (iname != "<generic>" && HasAttribute(impl.GetCustomAttributes(), "DefaultAttribute")) return AbiInterface(iname);
+            if (!HasAttribute(impl.GetCustomAttributes(), "DefaultAttribute")) continue;
+            return iname != "<generic>" ? AbiInterface(iname) : Decode(impl.Interface).Interface;
         }
         return null;
-    });
+    }) : null;
+
+    AbiType Decode(EntityHandle specification) =>
+        md.GetTypeSpecification((TypeSpecificationHandle)specification).DecodeSignature(new SigProvider(this), null);
+
+    /* a type's name in WinRT where metadata read with .NET projections has another */
+    static string WinRtName(string name) => name switch
+    {
+        "System.Uri" => "Windows.Foundation.Uri",
+        "System.Nullable`1" => "Windows.Foundation.IReference`1",
+        "System.EventHandler`1" => "Windows.Foundation.EventHandler`1",
+        "System.Collections.Generic.IEnumerable`1" => "Windows.Foundation.Collections.IIterable`1",
+        "System.Collections.Generic.IList`1" => "Windows.Foundation.Collections.IVector`1",
+        "System.Collections.Generic.IReadOnlyList`1" => "Windows.Foundation.Collections.IVectorView`1",
+        "System.Collections.Generic.IDictionary`2" => "Windows.Foundation.Collections.IMap`2",
+        "System.Collections.Generic.IReadOnlyDictionary`2" => "Windows.Foundation.Collections.IMapView`2",
+        "System.Collections.Generic.KeyValuePair`2" => "Windows.Foundation.Collections.IKeyValuePair`2",
+        _ => name.StartsWith("System.Numerics.", StringComparison.Ordinal) ? "Windows.Foundation.Numerics." + name[16..] : name,
+    };
+
+    /* the signature of a type in the IID of a generic instance (WinRT type system, "Guid generation for parameterized types"); null: not known */
+    readonly Dictionary<string, string?> signatures = new();
+    string? Signature(string projected)
+    {
+        var name = WinRtName(projected);
+        if (signatures.TryGetValue(name, out var known)) return known;
+        return signatures[name] = name switch
+        {
+            "System.Guid" => "g16",
+            "System.TimeSpan" => "struct(Windows.Foundation.TimeSpan;i8)",
+            "System.DateTimeOffset" => "struct(Windows.Foundation.DateTime;i8)",
+            "System.Exception" => "struct(Windows.Foundation.HResult;i4)",
+            "System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken" => "struct(Windows.Foundation.EventRegistrationToken;i8)",
+            "System.Type" => "struct(Windows.UI.Xaml.Interop.TypeName;string;enum(Windows.UI.Xaml.Interop.TypeKind;i4))",
+            _ => types.ContainsKey(name) ? In(name, () => SignatureOf(name)) : null,
+        };
+    }
+
+    string? SignatureOf(string name)
+    {
+        var def = md.GetTypeDefinition(Find(name));
+        if ((def.Attributes & System.Reflection.TypeAttributes.Interface) != 0) return PInterface.Sig(InterfaceGuid(Find(name)));
+        List<string?> Fields() => def.GetFields().Select(f => md.GetFieldDefinition(f)).Where(f => (f.Attributes & System.Reflection.FieldAttributes.Static) == 0)
+            .Select(f => f.DecodeSignature(new SigProvider(this), null).Signature?.Invoke()).ToList();
+        switch (def.BaseType.IsNil ? "" : FullName(def.BaseType))
+        {
+        case "System.MulticastDelegate": return $"delegate({PInterface.Sig(InterfaceGuid(Find(name)))})";
+        case "System.Enum": return Fields() is [{ } underlying] ? $"enum({name};{underlying})" : null;
+        case "System.ValueType": return Fields() is { Count: > 0 } fields && !fields.Contains(null) ? $"struct({name};{string.Join(';', fields)})" : null;
+        }
+        foreach (var ih in def.GetInterfaceImplementations())
+        {
+            var impl = md.GetInterfaceImplementation(ih);
+            if (!HasAttribute(impl.GetCustomAttributes(), "DefaultAttribute")) continue;
+            var face = impl.Interface.Kind == HandleKind.TypeSpecification ? Decode(impl.Interface).Signature?.Invoke() : Signature(FullName(impl.Interface));
+            return face == null ? null : $"rc({name};{face})";
+        }
+        return null;
+    }
 
     // ---- signatures ----
 
@@ -322,6 +382,9 @@ sealed class Generator
         /* an object of a named type: the interface its pointers are (AbiInterface); results are handed out as that
          * interface, as callers use the pointer as one without asking (C++/WinRT) */
         public Guid? Interface { get; init; }
+
+        /* the type in the IID of a generic instance (Generator.Signature) */
+        public Func<string?>? Signature { get; init; }
 
         /* Object itself, not a generic instance (IReference<T>, whose pointer must be that interface): a string or a number is
          * the application's own object where it is known */
@@ -357,9 +420,14 @@ sealed class Generator
             _ => "IntPtr",                       // String (HSTRING), Object (IInspectable*)
         }) with { Kind = c switch { PrimitiveTypeCode.Void => "void", PrimitiveTypeCode.Boolean => "bool",
                                     PrimitiveTypeCode.String => "string", PrimitiveTypeCode.Object => "object",
-                                    PrimitiveTypeCode.Char => "other", _ => "prim" }, Plain = c == PrimitiveTypeCode.Object };
-        public AbiType GetTypeFromDefinition(MetadataReader r, TypeDefinitionHandle h, byte kind) => Named(FullName(r, h), kind);
-        public AbiType GetTypeFromReference(MetadataReader r, TypeReferenceHandle h, byte kind) => Named(FullName(r, h), kind);
+                                    PrimitiveTypeCode.Char => "other", _ => "prim" }, Plain = c == PrimitiveTypeCode.Object, Signature = () => c switch {
+                                    PrimitiveTypeCode.Boolean => "b1", PrimitiveTypeCode.Char => "c2", PrimitiveTypeCode.Byte => "u1", PrimitiveTypeCode.SByte => "i1",
+                                    PrimitiveTypeCode.Int16 => "i2", PrimitiveTypeCode.UInt16 => "u2", PrimitiveTypeCode.Int32 => "i4", PrimitiveTypeCode.UInt32 => "u4",
+                                    PrimitiveTypeCode.Int64 => "i8", PrimitiveTypeCode.UInt64 => "u8", PrimitiveTypeCode.Single => "f4", PrimitiveTypeCode.Double => "f8",
+                                    PrimitiveTypeCode.String => "string", PrimitiveTypeCode.Object => "cinterface(IInspectable)", _ => null } };
+        public AbiType GetTypeFromDefinition(MetadataReader r, TypeDefinitionHandle h, byte kind) => Typed(FullName(r, h), kind);
+        public AbiType GetTypeFromReference(MetadataReader r, TypeReferenceHandle h, byte kind) => Typed(FullName(r, h), kind);
+        AbiType Typed(string name, byte kind) => Named(name, kind) with { Signature = () => g.Signature(name) };
         AbiType Named(string name, byte kind)
         {
             /* the union metadata names some Windows.Foundation types by their .NET projections */
@@ -394,7 +462,15 @@ sealed class Generator
         }
         public AbiType GetSZArrayType(AbiType e) => new(e.Cs, e.Struct, IsArray: true);
         public AbiType GetByReferenceType(AbiType e) => e with { ByRef = true };
-        public AbiType GetGenericInstantiation(AbiType t, ImmutableArray<AbiType> a) => new("IntPtr") { Kind = "object" };
+        public AbiType GetGenericInstantiation(AbiType t, ImmutableArray<AbiType> a)
+        {
+            /* a list, a reference, a delegate of a type: its interface is known by its IID, and a caller uses the pointer as that one as well */
+            string? open = t.Signature?.Invoke();
+            var of = a.Select(x => x.Signature?.Invoke()).ToList();
+            if (open == null || of.Contains(null)) return new("IntPtr") { Kind = "object" };
+            var signature = $"pinterface({open[open.IndexOf('{')..(open.IndexOf('}') + 1)]};{string.Join(';', of)})";
+            return new("IntPtr") { Kind = "object", Interface = PInterface.Iid(signature), Signature = () => signature };
+        }
         public AbiType GetTypeFromSpecification(MetadataReader r, object? c, TypeSpecificationHandle h, byte k) => new("IntPtr");
         public AbiType GetGenericTypeParameter(object? c, int i) => new("IntPtr");
         public AbiType GetGenericMethodParameter(object? c, int i) => new("IntPtr");
@@ -492,6 +568,9 @@ sealed class Generator
                 s.AppendLine("}");
             });
         s.AppendLine();
+        s.AppendLine("/* the interface that a property's result, or an object of a class, is by the metadata, for the self-test */");
+        s.AppendLine("[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, Inherited = false)] public sealed class GivesAttribute(string iid) : Attribute { public Guid Iid => new(iid); }");
+        s.AppendLine();
         s.AppendLine("public static class Iids");
         s.AppendLine("{");
         foreach (var (name, h) in interfaces)
@@ -524,6 +603,7 @@ sealed class Generator
                 ? "=> ShimFactory.ComposeDefault(this, @baseInterface, @innerInterface, result);"
                 : ComposableBody(mname, ps) ?? PropertyBody(mname, ps) ?? EventBody(mname, ps) ?? AttachedBody(mname, ps) ?? MethodBody(mname, md.GetString(m.Name), ps) ??
                   $"{{ Ccw.NotImplemented(\"{name}.{mname}\"); return unchecked((int)0x80004001); }}";
+            if (mname.StartsWith("get_", StringComparison.Ordinal) && ps is [{ Name: "result", Type: { Kind: "object", Interface: { } gives } }]) s.AppendLine($"    [Gives(\"{gives}\")]");
             s.AppendLine($"    int {mname}({string.Join(", ", ps.Select(p => p.Decl))}) {body}");
             var projected = md.GetString(m.Name);
             if (projected != mname && body.Contains("Reflect.Call("))
@@ -785,6 +865,7 @@ sealed class Generator
         {
             var own = info.Interfaces.Where(i => info.Base == null || !classes[info.Base].Interfaces.Contains(i)).Select(i => $"I{Ident(i)}_Abi");
             var bases = new[] { info.Base != null ? Ident(info.Base) : "ShimObject" }.Concat(own);
+            if (AbiInterface(name) is { } gives) s.AppendLine($"[Gives(\"{gives}\")]");
             s.AppendLine($"public partial class {Ident(name)} : {string.Join(", ", bases)}");
             s.AppendLine("{");
             s.AppendLine($"    public override string RuntimeClassName => \"{name}\";");

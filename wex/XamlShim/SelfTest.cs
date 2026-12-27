@@ -683,6 +683,8 @@ static unsafe class SelfTest
         ResourcesOfPlainObjects();
         ItemsAsAnObject();
         ListsOfObjects();
+        PromisedInterfaces();
+        ListsOfValues();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1426,6 +1428,83 @@ static unsafe class SelfTest
         set.InsertScalar("W", 80);
         Check(started && first == new System.Numerics.Vector2(40, 10) && second == new System.Numerics.Vector2(60, 10) && shape.Size == second,
               $"a clip's size follows its expression until it is stopped: {first}, {second}, {shape.Size}");
+    }
+
+    /* points and numbers through the ABI, in the order an application uses: append, read, find, replace, a view, an iterator, past the end */
+    static unsafe void ListsOfValues()
+    {
+        static int Slot(IntPtr p, int slot, uint index, void* item) => ((delegate* unmanaged[Stdcall]<IntPtr, uint, void*, int>)(*(IntPtr**)p)[slot])(p, index, item);
+        var line = new Mux.Shapes.Polyline();
+        IntPtr points, view, iterator;
+        ((IUI_Xaml_Shapes_IPolyline_Abi)Shim.For(line)).get_Points(&points);
+        var table = *(IntPtr**)points;
+        ((delegate* unmanaged[Stdcall]<IntPtr, Foundation_Point, int>)table[13])(points, new() { X = 1.5f, Y = 2 });
+        ((delegate* unmanaged[Stdcall]<IntPtr, Foundation_Point, int>)table[13])(points, new() { X = 3, Y = 4 });
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, Foundation_Point, int>)table[11])(points, 1, new() { X = 9, Y = 8 });
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, Foundation_Point, int>)table[10])(points, 0, new() { X = -1, Y = 0.25f });
+        uint index = 99, count = 0;
+        byte found = 0;
+        ((delegate* unmanaged[Stdcall]<IntPtr, Foundation_Point, uint*, byte*, int>)table[9])(points, new() { X = 3, Y = 4 }, &index, &found);
+        Foundation_Point second;
+        int inside = Slot(points, 6, 1, &second), outside = Slot(points, 6, 3, &second);
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)table[8])(points, &view);
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)(*(IntPtr**)view)[7])(view, &count);
+        Check(string.Join(" ", line.Points.Select(p => FormattableString.Invariant($"{p.X},{p.Y}"))) == "-1,0.25 9,8 3,4" && index == 2 && found == 1 && inside == 0 &&
+              second.X == 9 && outside == unchecked((int)0x8000000B) && count == 3, $"a line's points: {line.Points.Count}, found at {index}, the second {second.X},{second.Y}, past the end {outside:x8}, a view of {count}");
+
+        var dashes = new Mux.Media.DoubleCollection();
+        var numbers = Ccw.GetDefault(Shim.For(dashes));
+        table = *(IntPtr**)numbers;
+        var given = stackalloc double[3] { 4, 2.5, 1 };
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, double*, int>)table[17])(numbers, 3, given);
+        ((delegate* unmanaged[Stdcall]<IntPtr, double, int>)table[13])(numbers, 7);
+        ((delegate* unmanaged[Stdcall]<IntPtr, double, uint*, byte*, int>)table[9])(numbers, 2.5, &index, &found);
+        Ccw.QueryInterface(numbers, PInterface.Iid("pinterface({faa585ea-6214-4217-afda-7f46de5869b3};f8)"), out var iterable);
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)iterable)[6])(iterable, &iterator);
+        double sum = 0, one;
+        for (byte has = 1; has != 0 && ((delegate* unmanaged[Stdcall]<IntPtr, double*, int>)(*(IntPtr**)iterator)[6])(iterator, &one) == 0;
+             ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)(*(IntPtr**)iterator)[8])(iterator, &has)) sum += one;
+        Reflect.Set(Shim.For(line), "StrokeDashArray", Boxing.Unbox(numbers));
+        Check(dashes.SequenceEqual([4, 2.5, 1, 7]) && index == 1 && found == 1 && sum == 14.5 && line.StrokeDashArray?.Count == 4,
+              $"dashes: {string.Join(" ", dashes)}, found at {index}, sum {sum}, the line has {line.StrokeDashArray?.Count}");
+        foreach (var p in new[] { points, view, numbers, iterable, iterator }) Ccw.ComRelease(p);
+    }
+
+    /* Every property of every class that can be made: the pointer it gives is the interface the metadata names, because a caller uses it as that one without
+     * asking. The ones that are not are listed; a new one is a fault. */
+    static unsafe void PromisedInterfaces()
+    {
+        int classes = 0, given = 0;
+        HashSet<string> wrong = [];
+        foreach (var name in ClassTable.DefaultActivatable.Order(StringComparer.Ordinal))
+        {
+            ShimObject? shim;
+            try { shim = ShimFactory.CreateUno(name) is { } uno ? Shim.TryFor(uno) : null; }
+            catch (Exception) { continue; }
+            if (shim == null) continue;
+            classes++;
+            void Compare(IntPtr p, Guid iid, string what)
+            {
+                given++;
+                var answers = Ccw.QueryInterface(p, iid, out var q) >= 0;
+                if (!answers || *(IntPtr*)p != *(IntPtr*)q) wrong.Add($"{what} ({(answers ? "another interface" : $"not there: {Ccw.Unwrap(p)?.RuntimeClassName ?? "not ours"}")})");
+                if (answers) Ccw.ComRelease(q);
+                Ccw.ComRelease(p);
+            }
+            if (shim.GetType().GetCustomAttributes(typeof(GivesAttribute), false) is [GivesAttribute self]) Compare(Ccw.GetDefault(shim), self.Iid, name);
+            foreach (var type in shim.GetType().GetInterfaces())
+                foreach (var method in type.GetMethods())
+                {
+                    if (method.GetCustomAttributes(typeof(GivesAttribute), false) is not [GivesAttribute gives]) continue;
+                    IntPtr p = IntPtr.Zero;
+                    try { if ((int)method.Invoke(shim, [System.Reflection.Pointer.Box(&p, typeof(IntPtr*))])! < 0) continue; }
+                    catch (Exception) { continue; }
+                    if (p == IntPtr.Zero) continue;
+                    Compare(p, gives.Iid, $"{type.Name[1..^4]}.{method.Name[4..]}");
+                }
+        }
+        foreach (var w in wrong.Order(StringComparer.Ordinal)) Console.WriteLine($"     promise not kept: {w}");
+        Check(classes > 100 && given > 200 && wrong.Count == 0, $"the interfaces that properties promise: {classes} classes, {given} results, {wrong.Count} properties give another");
     }
 
     /* Properties that promise an IVector<Object>: C++/WinRT calls its methods on the pointer it gets, without asking. Another interface of the same list has

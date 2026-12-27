@@ -416,13 +416,3 @@ public unsafe partial class UI_Xaml_Controls_InkCanvas
         return 0;
     }
 }
-
-/* TabView.TabItems: with a template the items of the list in it, an ItemCollection */
-public unsafe partial class Microsoft_UI_Xaml_Controls_TabView
-{
-    int IMicrosoft_UI_Xaml_Controls_ITabView_Abi.get_TabItems(IntPtr* result)
-    {
-        *result = Boxing.VectorOfObjects(((UnoControls.TabView)UnoObject!).TabItems);
-        return 0;
-    }
-}
