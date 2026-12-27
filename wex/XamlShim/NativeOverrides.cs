@@ -9,7 +9,6 @@
 // with others, and the application hears of it again, as on Windows.
 //
 // Not here yet: IItemsControlOverrides, whose methods answer something (the container of an item).
-using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Emit;
 using MuxControls = Microsoft.UI.Xaml.Controls;
@@ -32,8 +31,6 @@ public static unsafe class NativeOverrides
 
     /* the application's overrides that run now, innermost last */
     [ThreadStatic] static List<(object Element, string Name, object?[] Arguments)>? running;
-    /* the application's classes without overrides of a group: their objects give our own interface */
-    static readonly ConcurrentDictionary<(Type, Guid), bool> without = new();
     /* the self-test's "application" is made of our own blocks */
     internal static bool TakeOwnBlocks;
 
@@ -53,12 +50,12 @@ public static unsafe class NativeOverrides
         var native = NativeControls.Native(self);
         if (native == IntPtr.Zero) return false;
         var group = groups.First(g => Array.IndexOf(g.Names, name) >= 0);
-        if (without.ContainsKey((self.GetType(), group.Interface))) return false;
+        if (NativeControls.HasNone(self, group.Interface)) return false;
         if (Ccw.QueryInterface(native, group.Interface, out var overrides) < 0) return false;
         if (!TakeOwnBlocks && Ccw.IsOwnBlock(overrides))
         {
             Ccw.ComRelease(overrides);
-            if (without.TryAdd((self.GetType(), group.Interface), true) && Ccw.Tracing) Ccw.Log($"override {name}: {self.GetType().FullName} has none of its kind");
+            if (NativeControls.SetNone(self, group.Interface) && Ccw.Tracing) Ccw.Log($"override {name}: {self.GetType().FullName} has none of its kind");
             return false;
         }
         var method = group.Calls.GetMethod(name)!;

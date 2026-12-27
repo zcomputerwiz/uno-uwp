@@ -4,7 +4,8 @@
 // The application's own collections as .NET lists for Uno (ItemsSource, MenuItemsSource): a .NET Native collection
 // is an IBindableVector (and IBindableObservableVector), a C++/CX one an IVector<Object> (and IObservableVector<Object>);
 // both have the same vtable for what is read here (GetAt 6, get_Size 7, IndexOf 9, SetAt 10, InsertAt 11, RemoveAt 12,
-// Append 13, Clear 15). Changes are reported to Uno item by item, as the application reports them.
+// Append 13, Clear 15). A list of C#/WinRT's (ObservableCollection) is an IBindableVector too and reports with
+// INotifyCollectionChanged. Changes are reported to Uno item by item, as the application reports them.
 using System.Collections;
 using System.Collections.Specialized;
 using System.Runtime.InteropServices;
@@ -19,6 +20,9 @@ public sealed unsafe partial class NativeList : IList, INotifyCollectionChanged
     public static readonly Guid IID_IVectorObject = PInterface.Iid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};cinterface(IInspectable))");
     static readonly Guid IID_IObservableVectorObject = PInterface.Iid("pinterface({5917eb53-50b4-4a0d-b309-65862b3f1dbc};cinterface(IInspectable))");
     static readonly Guid IID_IVectorChangedEventArgs = new("575933df-34fe-4480-af15-07691f3d5d9b");
+    static readonly Guid IID_INotifyCollectionChanged = new("28b167d5-1a31-465b-9b25-d5c3ae686c40");
+    static readonly Guid IID_NotifyCollectionChangedEventHandler = new("ca10b37c-f382-4591-8557-5e24965279b0");
+    static readonly Guid IID_INotifyCollectionChangedEventArgs = new("4cf68d33-e3f2-4964-b85e-945b4f7e2f21");
     static readonly Guid IID_VectorChangedObject = PInterface.Iid("pinterface({0c051752-9fbf-4c70-aa0c-0e4c82d9a761};cinterface(IInspectable))");
 
     public readonly IntPtr Pointer;      /* the vector interface, AddRef'd */
@@ -153,6 +157,15 @@ public sealed unsafe partial class NativeList : IList, INotifyCollectionChanged
                 ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)vtbl[7])(e, &index) < 0) change = 0;
             Ccw.ComRelease(e);
         }
+        else if (args != IntPtr.Zero && Ccw.QueryInterface(args, IID_INotifyCollectionChangedEventArgs, out e) >= 0)
+        {
+            /* Add 0, Remove 1, Replace 2 as the above; a move, several items at once (the size tells) and a reset are a reset */
+            var vtbl = *(IntPtr**)e;
+            int action, at = -1;
+            if (((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)vtbl[6])(e, &action) >= 0 && action is >= 0 and <= 2 &&
+                ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)vtbl[action == 1 ? 10 : 9])(e, &at) >= 0 && at >= 0) (change, index) = (action + 1, (uint)at);
+            Ccw.ComRelease(e);
+        }
         return change switch
         {
             1 when known == before + 1 && index < known =>        /* ItemInserted */
@@ -223,7 +236,11 @@ public sealed unsafe partial class NativeList : IList, INotifyCollectionChanged
             subscribed = true;
             var (observable, handlerIid) = bindable ? (IID_IBindableObservableVector, IID_BindableVectorChangedEventHandler)
                                                     : (IID_IObservableVectorObject, IID_VectorChangedObject);
-            if (Ccw.QueryInterface(Pointer, observable, out var o) < 0) return;
+            if (Ccw.QueryInterface(Pointer, observable, out var o) < 0)
+            {
+                handlerIid = IID_NotifyCollectionChangedEventHandler;
+                if (Ccw.QueryInterface(Pointer, IID_INotifyCollectionChanged, out o) < 0) return;
+            }
             var handler = Ccw.Get(new NativeDelegate(handlerIid, (_, args) => Relay(args)), handlerIid);
             long token;
             int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, long*, int>)(*(IntPtr**)o)[6])(o, handler, &token);

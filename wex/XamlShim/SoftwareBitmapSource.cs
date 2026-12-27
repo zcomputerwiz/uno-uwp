@@ -176,16 +176,26 @@ public unsafe partial class UI_Xaml_Media_Imaging_SoftwareBitmapSource_Factory
     }
 }
 
-/* Windows.Foundation.IAsyncAction that has already completed: Completed handlers run when they are set */
-sealed unsafe class CompletedAction : ShimObject
+/* Windows.Foundation.IAsyncAction of a task; without one it has already completed. A Completed handler that is set after the end runs then. */
+sealed unsafe class CompletedAction(Task? task = null, Action? cancel = null) : ShimObject
 {
     public static readonly Guid IID_IAsyncAction = new("5a648006-843a-4da9-865b-9d26e5dfad7b");
     static readonly Guid IID_IAsyncInfo = new("00000036-0000-0000-c000-000000000046");
-    const int Completed = 1, E_ILLEGAL_DELEGATE_ASSIGNMENT = unchecked((int)0x80000018);
+    const int Started = 0, Completed = 1, Canceled = 2, Error = 3;
+    const int E_ILLEGAL_DELEGATE_ASSIGNMENT = unchecked((int)0x80000018), E_ILLEGAL_METHOD_CALL = unchecked((int)0x8000000E), ERROR_CANCELLED = unchecked((int)0x800704C7);
     static uint ids;
 
     readonly uint id = Interlocked.Increment(ref ids);
     IntPtr handler;
+
+    int Status => task switch
+    {
+        null or { IsCompletedSuccessfully: true } => Completed,
+        { IsCanceled: true } => Canceled,
+        { IsFaulted: true } => Error,
+        _ => Started,
+    };
+    int Code => task?.Exception?.InnerException?.HResult ?? 0;
 
     public override string RuntimeClassName => "Windows.Foundation.IAsyncAction";
 
@@ -212,7 +222,7 @@ sealed unsafe class CompletedAction : ShimObject
         v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&GetId;
         v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int*, int>)&GetStatus;
         v[8] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int*, int>)&GetErrorCode;
-        v[9] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int>)&Nothing;
+        v[9] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int>)&Cancel;
         v[10] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, int>)&Nothing;
         return (IntPtr)v;
     }
@@ -231,14 +241,17 @@ sealed unsafe class CompletedAction : ShimObject
         var action = Ccw.Get(self, IID_IAsyncAction);
         void Run()
         {
-            try { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int>)(*(IntPtr**)value)[3])(value, action, Completed); }
+            try { ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int>)(*(IntPtr**)value)[3])(value, action, self.Status); }
             catch (Exception e) { Ccw.Log($"IAsyncAction completed handler: {e}"); }
             finally { Ccw.ComRelease(action); }
         }
-        if (SynchronizationContext.Current is { } context) context.Post(_ => Run(), null);
-        else Run();
+        var context = SynchronizationContext.Current;
+        void Tell() { if (context != null) context.Post(_ => Run(), null); else Run(); }
+        if (self.Status != Started) Tell();
+        else self.Whole!.ContinueWith(_ => Tell(), TaskScheduler.Default);
         return 0;
     }
+    Task? Whole => task;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int GetCompleted(IntPtr block, IntPtr* value)
     {
@@ -248,13 +261,20 @@ sealed unsafe class CompletedAction : ShimObject
         return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int GetResults(IntPtr block) => 0;
+    static int GetResults(IntPtr block)
+    {
+        var self = Self(block);
+        return self.Status switch { Completed => 0, Canceled => ERROR_CANCELLED, Error => self.Code, _ => E_ILLEGAL_METHOD_CALL };
+    }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int GetId(IntPtr block, uint* id) { *id = Self(block).id; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int GetStatus(IntPtr block, int* status) { *status = Completed; return 0; }
+    static int GetStatus(IntPtr block, int* status) { *status = Self(block).Status; return 0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    static int GetErrorCode(IntPtr block, int* code) { *code = 0; return 0; }
+    static int GetErrorCode(IntPtr block, int* code) { *code = Self(block).Code; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static int Cancel(IntPtr block) { if (Self(block) is { Status: Started } self) self.Stop(); return 0; }
+    void Stop() { try { cancel?.Invoke(); } catch (Exception e) { Ccw.Log($"IAsyncAction.Cancel: {e.Message}"); } }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int Nothing(IntPtr block) => 0;
 }

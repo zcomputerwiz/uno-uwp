@@ -133,14 +133,16 @@ static class NativeTypes
     public static string? NativeName(Type t) => names.TryGetValue(t, out var n) ? n : null;
 }
 
-/* A binding whose target property has a type of the application (Media Player's DurationTextBlock.ViewModel, an interface) asks for a converter to that
- * type, since no .NET object is one: the native object is the value, as it is. Both kinds of stand-in name it: NativeTypes' and those of the types in the
- * application's metadata (NativeStandInObject). */
+/* A binding or an attribute whose target property has a type of the application (Media Player's DurationTextBlock.ViewModel, an interface; an IElementFactory,
+ * which a DataTemplate is; a base class of the application's, which its stand-ins do not derive from) asks for a converter to that type, since no .NET object
+ * is one: the object is the value, as it is, and the application gets its own. A text is not: that is for the type's metadata to read. All kinds of stand-in
+ * name this converter. */
 sealed class NativeValueConverter : System.ComponentModel.TypeConverter
 {
-    public override bool CanConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, Type sourceType) => sourceType == typeof(NativeObject);
+    static bool Is(Type type) => !type.IsValueType && type != typeof(string);
+    public override bool CanConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, Type sourceType) => Is(sourceType);
     public override object? ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value) =>
-        value is NativeObject ? value : base.ConvertFrom(context, culture, value);
+        value != null && Is(value.GetType()) ? value : base.ConvertFrom(context, culture, value!);
 }
 
 /* a native object that is not a shim: kept alive while Uno holds the value */

@@ -31,6 +31,9 @@ public unsafe partial class UI_Xaml_Media_Imaging_BitmapSource
         return hr;
     }
 
+    /* before Uno takes a new picture, for a bitmap with a buffer (PixelBuffers.cs) */
+    internal virtual void Loading(MemoryStream picture) { }
+
     int Load(IntPtr source)
     {
         if (source == IntPtr.Zero) return E_INVALIDARG;
@@ -43,6 +46,7 @@ public unsafe partial class UI_Xaml_Media_Imaging_BitmapSource
         }
         try
         {
+            Loading(data!);
             bitmap.SetSource(data!);
             if (Ccw.Calls) Ccw.Log($"BitmapSource: {data!.Length} bytes, {bitmap.PixelWidth}x{bitmap.PixelHeight}");
             return 0;

@@ -94,3 +94,73 @@ public unsafe partial class UI_Composition_Compositor
         return 0;
     }
 }
+
+/* CompositionPropertySet.TryGet...: the generator leaves out a method that gives a structure and a state */
+public unsafe partial class UI_Composition_CompositionPropertySet
+{
+    Muc.CompositionPropertySet Set => (Muc.CompositionPropertySet)UnoObject!;
+
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetMatrix3x2(IntPtr propertyName, System.Numerics.Matrix3x2* value, int* result)
+    {
+        *result = (int)Set.TryGetMatrix3x2(HString.Read(propertyName), out var found);
+        *value = found;
+        return 0;
+    }
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetMatrix4x4(IntPtr propertyName, System.Numerics.Matrix4x4* value, int* result)
+    {
+        *result = (int)Set.TryGetMatrix4x4(HString.Read(propertyName), out var found);
+        *value = found;
+        return 0;
+    }
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetQuaternion(IntPtr propertyName, System.Numerics.Quaternion* value, int* result)
+    {
+        *result = (int)Set.TryGetQuaternion(HString.Read(propertyName), out var found);
+        *value = found;
+        return 0;
+    }
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetVector2(IntPtr propertyName, System.Numerics.Vector2* value, int* result)
+    {
+        *result = (int)Set.TryGetVector2(HString.Read(propertyName), out var found);
+        *value = found;
+        return 0;
+    }
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetVector3(IntPtr propertyName, System.Numerics.Vector3* value, int* result)
+    {
+        *result = (int)Set.TryGetVector3(HString.Read(propertyName), out var found);
+        *value = found;
+        return 0;
+    }
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetVector4(IntPtr propertyName, System.Numerics.Vector4* value, int* result)
+    {
+        *result = (int)Set.TryGetVector4(HString.Read(propertyName), out var found);
+        *value = found;
+        return 0;
+    }
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetColor(IntPtr propertyName, UI_Color* value, int* result)
+    {
+        *result = (int)Set.TryGetColor(HString.Read(propertyName), out var found);
+        *value = (UI_Color)StructConvert.ToAbi(found, typeof(UI_Color));
+        return 0;
+    }
+}
+
+/* the end of the frame that shows what was changed until now */
+public unsafe partial class UI_Composition_Compositor
+{
+    int IUI_Composition_ICompositor5_Abi.RequestCommitAsync(IntPtr* result)
+    {
+        *result = Ccw.Get(new CompletedAction(((Muc.Compositor)UnoObject!).RequestCommitAsync().AsTask()), CompletedAction.IID_IAsyncAction);
+        return 0;
+    }
+}
+
+/* AnimatedVisualPlayer.PlayAsync ends when the animation has been played, or stopped */
+public unsafe partial class Microsoft_UI_Xaml_Controls_AnimatedVisualPlayer
+{
+    int IMicrosoft_UI_Xaml_Controls_IAnimatedVisualPlayer_Abi.PlayAsync(double fromProgress, double toProgress, byte looped, IntPtr* result)
+    {
+        var player = (Microsoft.UI.Xaml.Controls.AnimatedVisualPlayer)UnoObject!;
+        *result = Ccw.Get(new CompletedAction(player.PlayAsync(fromProgress, toProgress, looped != 0).AsTask(), player.Stop), CompletedAction.IID_IAsyncAction);
+        return 0;
+    }
+}

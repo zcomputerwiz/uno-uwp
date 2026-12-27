@@ -389,6 +389,14 @@ public unsafe partial class UI_Xaml_UIElement
         ((Mux.UIElement)UnoObject!).Translation = value;
         return 0;
     }
+
+    int IUI_Xaml_IUIElement9_Abi.StartAnimation(IntPtr animation)
+    {
+        var uno = Boxing.Unbox(animation);
+        try { Reflect.Call(this, "StartAnimation", [uno]); }
+        catch (Exception e) when (UI_Composition_CompositionAnimation.LeftOut(uno, $"{UnoObject!.GetType().Name}.{(uno == null ? "" : UI_Composition_CompositionAnimation.TargetOf(uno))}", e)) { }
+        return 0;
+    }
 }
 
 /* Uno's ProgressRing is both Windows.UI.Xaml's and WinUI 2's; FindShimType serves WinUI 2's, which then answers for

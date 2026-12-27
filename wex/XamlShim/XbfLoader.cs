@@ -1024,7 +1024,7 @@ public static unsafe partial class XbfLoader
                                                            parent.Name.Namespace != presentation && NativeControls.ApplicationType(parent.Name.Namespace, parent.Name.LocalName) != null ? "" : null)) is { } converter)
             {
                 if (binding.Attributes().All(a => a.Name.Namespace == XNamespace.None && a.Name.LocalName is "Path" or "Mode" or "Converter" or "ConverterParameter") &&
-                    binding.Attribute("Path")?.Value is { Length: > 0 } converted &&
+                    (binding.Attribute("Path")?.Value ?? "") is var converted &&
                     AddConverterBinding(parent, member, converted, converter, binding, relative.Attribute("Mode")!.Value))
                 {
                     element.Remove();

@@ -13,9 +13,9 @@ internal static class Program
     {
         if (args.Length == 2 && args[0] == "--classes")
         {
-            /* only the XAML namespace: other generated classes (activation arguments) belong to Wine */
+            /* only the XAML namespace and what is made from its visuals: other generated classes (activation arguments) belong to Wine */
             File.WriteAllLines(args[1], XamlShim.Abi.FactoryTable.Create.Keys
-                .Where(n => n.StartsWith("Windows.UI.Xaml.", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+                .Where(n => n.StartsWith("Windows.UI.Xaml.", StringComparison.Ordinal) || XamlShim.Abi.CompositionStatics.Activatable(n)).Order(StringComparer.Ordinal));
             return 0;
         }
         /* checks of shim rules without an application (SelfTest.cs) */

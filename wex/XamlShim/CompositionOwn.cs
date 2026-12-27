@@ -9,6 +9,7 @@
 //   ImplicitAnimationCollection   kept with its object; the animations do not start by themselves
 //   CompositionAnimationGroup, CompositionAnimation.Target and StartAnimationGroup   real: the group's animations are started on the
 //                          object, each on the property its Target names
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Muc = Microsoft.UI.Composition;
@@ -84,7 +85,36 @@ public unsafe partial class UI_Composition_CompositionAnimation
     internal static string TargetOf(object animation) => targets.TryGetValue(animation, out var t) ? t : "";
 
     int IUI_Composition_ICompositionAnimation2_Abi.get_Target(IntPtr* result) { *result = HString.Create(TargetOf(UnoObject!)); return 0; }
-    int IUI_Composition_ICompositionAnimation2_Abi.put_Target(IntPtr value) { targets.AddOrUpdate(UnoObject!, HString.Read(value)); return 0; }
+    int IUI_Composition_ICompositionAnimation2_Abi.put_Target(IntPtr value)
+    {
+        var target = HString.Read(value);
+        targets.AddOrUpdate(UnoObject!, target);
+        /* UIElement.StartAnimation of Uno's reads its own */
+        if (UnoObject is Muc.CompositionAnimation animation) animation.Target = target;
+        return 0;
+    }
+
+    /* Uno's method of this name does nothing, and the expression then names something unknown. An element of XAML is read by its place and size. */
+    int IUI_Composition_ICompositionAnimation4_Abi.SetExpressionReferenceParameter(IntPtr parameterName, IntPtr source)
+    {
+        var name = HString.Read(parameterName);
+        var animation = (Muc.CompositionAnimation)UnoObject!;
+        switch (Boxing.Unbox(source))
+        {
+            case Muc.CompositionObject composition: animation.SetReferenceParameter(name, composition); return 0;
+            case Microsoft.UI.Xaml.UIElement element: animation.SetReferenceParameter(name, ElementInExpressions.Of(element)); return 0;
+            case var other: Ccw.Log($"SetExpressionReferenceParameter {name}: {other?.GetType().Name ?? "null"} is left out"); return 0;
+        }
+    }
+
+    /* An expression that Uno's parser does not take is left out: the application, which may start it in a control's constructor, goes on. Whether that was why. */
+    internal static bool LeftOut(object? animation, string target, Exception e)
+    {
+        var why = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+        if (animation is not Muc.ExpressionAnimation expression || why is not (ArgumentException or NotSupportedException or NotImplementedException or InvalidCastException)) return false;
+        Ccw.Log($"StartAnimation {target} \"{expression.Expression}\": left out, {why.Message.Split('\n')[0]}");
+        return true;
+    }
 }
 
 public unsafe partial class UI_Composition_CompositionObject
@@ -176,6 +206,8 @@ public unsafe partial class UI_Composition_CompositionObject
         o.StartAnimation(property, animation);
         Microsoft.UI.Xaml.Media.WaitingAnimations.Add(animation, o);
     }
+
+    int IFoundation_IClosable_Abi.Close() { (UnoObject as IDisposable)?.Dispose(); return 0; }
 
     int IUI_Composition_ICompositionObject_Abi.StartAnimation(IntPtr propertyName, IntPtr animation)
     {
@@ -277,4 +309,26 @@ public unsafe partial class UI_Composition_ImplicitAnimationCollection
     static int Remove(IntPtr b, IntPtr key) => Run("Remove", () => Map(b).Remove(HString.Read(key)) ? 0 : unchecked((int)0x8000000B));
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     static int Clear(IntPtr b) => Run("Clear", () => { Map(b).Clear(); return 0; });
+}
+
+/* what an expression can read of an element of XAML (IAnimationObject): its properties, kept in a property set that follows its layout */
+static class ElementInExpressions
+{
+    static readonly ConditionalWeakTable<Microsoft.UI.Xaml.UIElement, Muc.CompositionPropertySet> sets = new();
+
+    internal static Muc.CompositionPropertySet Of(Microsoft.UI.Xaml.UIElement element) => sets.GetValue(element, static e =>
+    {
+        var set = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(e).Compositor.CreatePropertySet();
+        var known = (Size: new System.Numerics.Vector2(float.NaN), Offset: new System.Numerics.Vector3(float.NaN), Translation: new System.Numerics.Vector3(float.NaN), Opacity: float.NaN);
+        void Read()
+        {
+            if (e.ActualSize != known.Size) set.InsertVector2("ActualSize", known.Size = e.ActualSize);
+            if (e.ActualOffset != known.Offset) set.InsertVector3("ActualOffset", known.Offset = e.ActualOffset);
+            if (e.Translation != known.Translation) set.InsertVector3("Translation", known.Translation = e.Translation);
+            if ((float)e.Opacity != known.Opacity) set.InsertScalar("Opacity", known.Opacity = (float)e.Opacity);
+        }
+        Read();
+        if (e is Microsoft.UI.Xaml.FrameworkElement f) f.LayoutUpdated += (_, _) => Read();
+        return set;
+    });
 }

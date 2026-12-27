@@ -10,7 +10,7 @@
 // the application's. A parameter "@Key" is a resource, too. A fifth field, TemplatedParent or Self, is the binding's relative source
 // (the condition of a state trigger in the template of Media Player's transport controls, which shows all its pages). Uno's
 // reader gives the templated parent to elements only; for other objects it is the control of the template that is being read
-// (TemplateKeyFrames). Without a key the binding has no converter.
+// (TemplateKeyFrames). Without a key the binding has no converter; without a path its value is the source itself.
 using Mux = Microsoft.UI.Xaml;
 
 namespace XamlShim.Abi;
@@ -44,7 +44,10 @@ public static class ConverterBinding
                 else if (TemplateKeyFrames.Current is { } parent) binding.Source = parent;
                 else { Ccw.Log($"converter binding {o.GetType().Name}.{parts[0]}: no templated parent"); continue; }
             }
-            Mux.Data.BindingOperations.SetBinding(o, dp, binding);
+            /* an object of the application that is not over its stand-in (a layout whose base class comes from the package's library) reads its
+             * properties from the object that it is over */
+            var target = NativeControls.SeparateNative(o) is var native && native != IntPtr.Zero && Shim.UnoOf(native) is Mux.DependencyObject own ? own : o;
+            Mux.Data.BindingOperations.SetBinding(target, dp, binding);
             if (Ccw.Tracing && o is Mux.FrameworkElement traced)
             {
                 var (name, path) = (parts[0], f[0]);

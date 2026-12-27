@@ -52,12 +52,14 @@ public abstract class ShimFactory : ShimObject
         var f = (ShimFactory)factory;
         *result = IntPtr.Zero;
         if (inner != null) *inner = IntPtr.Zero;
-        if (CreateUno(f.ClassName) is not { } uno)
+        if (CreateUno(f.ClassName, outer != IntPtr.Zero) is not { } uno)
         {
             Ccw.NotImplemented(f.ClassName + " factory CreateInstance");
             return unchecked((int)0x80004001);
         }
-        return Shim.Compose(Shim.For(uno), outer, inner, result);
+        int hr = Shim.Compose(Shim.For(uno), outer, inner, result);
+        if (hr >= 0 && outer != IntPtr.Zero) NativeControls.ComposedInCode(uno, outer);
+        return hr;
     }
 
     /* and of its CreateInstanceWithX(arguments, outer, inner, instance): the peer of an element (FrameworkElementAutomationPeer(owner)) */
@@ -96,7 +98,8 @@ public abstract class ShimFactory : ShimObject
         });
     }
 
-    public static object? CreateUno(string className)
+    /* derived: a class of the application, made by its own code, is to stand over it */
+    public static object? CreateUno(string className, bool derived = false)
     {
         /* Windows.UI.Xaml.X is Uno's Microsoft.UI.Xaml.X; WinUI 2's Microsoft.UI.Xaml.X is Uno's class of that name */
         const string prefix = "Windows.UI.Xaml.", winui2 = "Microsoft.UI.Xaml.";
@@ -116,6 +119,7 @@ public abstract class ShimFactory : ShimObject
          * may have no public constructor, as Control has not) */
         if (NativeControls.TakePending(type) is { } pending) return pending;
         var made = type == typeof(Microsoft.UI.Xaml.StateTriggerBase) ? new CodeStateTrigger() :   /* derived from in code */
+                   derived && NativeControls.CodeType(type) is { } own ? Activator.CreateInstance(own) :
                    !type.IsAbstract && type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : null;
         if (made != null) NativeControls.Made(made);
         return made;

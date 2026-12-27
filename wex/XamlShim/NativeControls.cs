@@ -108,15 +108,23 @@ public static unsafe partial class NativeControls
 
     /* the layout overrides of the application that run now, innermost last: a call to its base comes back to the stand-in */
     [ThreadStatic] static List<(object Element, bool Arrange)>? inLayout;
-    /* the application's classes without layout overrides: their objects give our own IFrameworkElementOverrides */
-    static readonly ConcurrentDictionary<Type, bool> withoutLayout = new();
+    /* the application's classes without overrides of a kind: their objects give our own interface. By class for the stand-ins; a
+     * code type serves many classes, so its objects remember it themselves. */
+    static readonly ConcurrentDictionary<(Type, Guid), bool> without = new();
+
+    internal static bool HasNone(object self, Guid overrides) =>
+        natives.TryGetValue(self, out var n) && n.FromCode ? n.Without?.Contains(overrides) == true : without.ContainsKey((self.GetType(), overrides));
+
+    /* true the first time */
+    internal static bool SetNone(object self, Guid overrides) =>
+        natives.TryGetValue(self, out var n) && n.FromCode ? (n.Without ??= []).Add(overrides) : without.TryAdd((self.GetType(), overrides), true);
 
     /* the application's MeasureOverride or ArrangeOverride (a panel that places its children itself); false when it has none,
      * when it failed, or when this is its call to the base: Uno's then */
     public static bool CallLayout(object self, bool arrange, Windows.Foundation.Size size, out Windows.Foundation.Size result)
     {
         result = default;
-        if (withoutLayout.ContainsKey(self.GetType())) return false;
+        if (HasNone(self, Iids.UI_Xaml_IFrameworkElementOverrides)) return false;
         var running = inLayout ??= [];
         for (var i = running.Count - 1; i >= 0; i--)
             if (ReferenceEquals(running[i].Element, self) && running[i].Arrange == arrange) return false;
@@ -125,7 +133,7 @@ public static unsafe partial class NativeControls
         if (Ccw.IsOwnBlock(overrides))
         {
             Ccw.ComRelease(overrides);
-            withoutLayout.TryAdd(self.GetType(), true);
+            SetNone(self, Iids.UI_Xaml_IFrameworkElementOverrides);
             return false;
         }
         running.Add((self, arrange));
@@ -244,7 +252,7 @@ public static unsafe partial class NativeControls
             var name = HString.Read(h);
             HString.Delete(h);
             var own = !name.StartsWith("Windows.", StringComparison.Ordinal) && !name.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal) && name != "Object";
-            if (own && !first) found.Add(name);
+            if ((own || PackageBase(name) != null) && !first) found.Add(name);
             if (!own || UI_Xaml_Markup_IXamlType_Call.get_BaseType(t, &next) < 0) next = IntPtr.Zero;
             Ccw.ComRelease(t);
             t = next;
@@ -261,7 +269,8 @@ public static unsafe partial class NativeControls
             for (var t = standIns.TryGetValue(type, out var s) ? s : null; t != null; t = t.BaseType)
                 if (DependencyProperties.Registered.TryGetValue((t, member), out var dp)) return dp;
             foreach (var b in OwnBases(type))
-                if (StandIn(b) is { } owner && DependencyProperties.Registered.TryGetValue((owner, member), out var dp)) return dp;
+                if ((b.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal) ? NativeTypes.StandIn(b) : StandIn(b)) is { } owner &&
+                    DependencyProperties.Registered.TryGetValue((owner, member), out var dp)) return dp;
             return null;
         }
         if (Look() is { } found) return found;
@@ -286,6 +295,8 @@ public static unsafe partial class NativeControls
         public NativeRef(IntPtr pointer) : this(pointer, false) { }
         public readonly IntPtr Pointer = pointer;
         public readonly bool Separate = separate;   /* its base object is another one than the stand-in */
+        public bool FromCode;                       /* made by the application's code, not for markup (CodeType) */
+        public HashSet<Guid>? Without;
     }
     static readonly ConditionalWeakTable<object, NativeRef> natives = new();
 
@@ -400,6 +411,59 @@ public static unsafe partial class NativeControls
         return standIns.GetOrAdd(fullName, Define);
     }
 
+    /* A class of WinUI 2 that the package brings in a library of its own, under a class of the application: the library's object, not one of Uno's class of
+     * that name, is what the application's object is made over, and it is made over a class of Windows (its ItemsRepeater over a Panel). That is the class
+     * to stand in for; one object of the library's tells it. Null for all others: for a control, too, whose template comes from the library and which Uno's
+     * class draws. */
+    static readonly ConcurrentDictionary<string, Type?> packageBases = new();
+
+    internal static Type? PackageBase(string name)
+    {
+        if (!name.StartsWith("Microsoft.UI.Xaml.", StringComparison.Ordinal)) return null;
+        return packageBases.GetOrAdd(name, static name =>
+        {
+            if (ShimFactory.UnoTypeOf(name) is not { } uno || !typeof(Microsoft.UI.Xaml.FrameworkElement).IsAssignableFrom(uno) ||
+                typeof(Microsoft.UI.Xaml.Controls.Control).IsAssignableFrom(uno) || !LibraryOfPackage(name)) return null;
+            var type = XamlType(name);
+            if (type == IntPtr.Zero) return null;
+            var (previous, previousMade, previousSkip) = (pending, made, skip);
+            (pending, made, skip) = (null, null, 0);
+            try
+            {
+                IntPtr instance = IntPtr.Zero;
+                int hr = UI_Xaml_Markup_IXamlType_Call.ActivateInstance(type, &instance);
+                var under = hr >= 0 && instance != IntPtr.Zero ? Shim.UnoOf(instance)?.GetType() : null;
+                if (under != null && codeTypes.TryGetValue(under.BaseType!, out var own) && own == under) under = under.BaseType;
+                Ccw.Log($"native type {name}: the package's library makes it over {under?.FullName ?? "nothing of ours"} ({hr:x8})");
+                if (instance != IntPtr.Zero) Ccw.ComRelease(instance);
+                return under == uno ? null : under;
+            }
+            finally
+            {
+                (pending, made, skip) = (previous, previousMade, previousSkip);
+                Ccw.ComRelease(type);
+            }
+        });
+    }
+
+    /* whether another library than this one serves the class */
+    static bool LibraryOfPackage(string name)
+    {
+        var h = HString.Create(name);
+        try
+        {
+            var iid = Ccw.IID_IActivationFactory;
+            if (RoGetActivationFactory(h, in iid, out var factory) < 0 || factory == IntPtr.Zero) return false;
+            var other = !Ccw.IsOwnBlock(factory);
+            Ccw.ComRelease(factory);
+            return other;
+        }
+        finally { HString.Delete(h); }
+    }
+
+    [DllImport("combase.dll")]
+    static extern int RoGetActivationFactory(IntPtr name, in Guid iid, out IntPtr factory);
+
     static Type? Define(string fullName)
     {
         var xamlType = XamlType(fullName);
@@ -418,7 +482,7 @@ public static unsafe partial class NativeControls
         var unoBase = baseName == null ? typeof(NativeStandInObject)
                     : baseName == "Microsoft.UI.Xaml.Controls.VirtualizingLayout" ? typeof(VirtualizingLayoutStandIn)
                     : baseName == "Microsoft.UI.Xaml.Controls.NonVirtualizingLayout" ? typeof(NonVirtualizingLayoutStandIn)
-                    : NativeTypes.UnoType(baseName) ?? ShimFactory.UnoTypeOf(baseName);
+                    : PackageBase(baseName) ?? NativeTypes.UnoType(baseName) ?? ShimFactory.UnoTypeOf(baseName);
         /* a control of the application with a Content of its own, over a class that has no content property (Control, the transport
          * controls of a player): its metadata does not name it, but its pages have its content as plain children (the decompiler
          * writes Content so) */
@@ -439,6 +503,7 @@ public static unsafe partial class NativeControls
         lock (module)
         {
             var builder = module.DefineType(fullName, TypeAttributes.Public | TypeAttributes.Class, unoBase);
+            builder.SetCustomAttribute(new(typeof(System.ComponentModel.TypeConverterAttribute).GetConstructor([typeof(Type)])!, [typeof(NativeValueConverter)]));
             var ctor = builder.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, Type.EmptyTypes);
             var il = ctor.GetILGenerator();
             il.Emit(OpCodes.Ldarg_0);
@@ -585,160 +650,196 @@ public static unsafe partial class NativeControls
                                                                       [nameField], [text]));
             }
 
-            /* OnApplyTemplate: the application's override (IFrameworkElementOverrides), which finds its template parts;
-             * its call to the base comes back here and runs Uno's */
-            var unoApply = unoBase.GetMethod("OnApplyTemplate", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                                             Type.EmptyTypes);
-            if (unoApply != null && unoApply.IsVirtual && !unoApply.IsFinal && (unoApply.IsFamily || unoApply.IsPublic || unoApply.IsFamilyOrAssembly))
-            {
-                var attributes = (unoApply.IsPublic ? MethodAttributes.Public : MethodAttributes.Family) | MethodAttributes.Virtual | MethodAttributes.HideBySig;
-                var apply = builder.DefineMethod("OnApplyTemplate", attributes, typeof(void), Type.EmptyTypes);
-                var a = apply.GetILGenerator();
-                var runBase = a.DefineLabel();
-                var done = a.DefineLabel();
-                a.Emit(OpCodes.Ldarg_0);
-                a.Emit(OpCodes.Call, applyingTemplate);
-                a.Emit(OpCodes.Brtrue, runBase);          /* the application's base call: Uno's */
-                a.Emit(OpCodes.Ldarg_0);
-                a.Emit(OpCodes.Call, applyTemplate);
-                a.Emit(OpCodes.Brtrue, done);             /* the application's override ran */
-                a.MarkLabel(runBase);
-                a.Emit(OpCodes.Ldarg_0);
-                a.Emit(OpCodes.Call, unoApply);
-                a.MarkLabel(done);
-                a.Emit(OpCodes.Ret);
-                builder.DefineMethodOverride(apply, unoApply);
-            }
-
-            /* MeasureOverride and ArrangeOverride: the application's first */
-            foreach (var arrange in new[] { false, true })
-            {
-                var name = arrange ? "ArrangeOverride" : "MeasureOverride";
-                Type size = typeof(Windows.Foundation.Size);
-                var unoLayout = typeof(Microsoft.UI.Xaml.FrameworkElement).IsAssignableFrom(unoBase)
-                    ? unoBase.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [size], null) : null;
-                if (unoLayout == null || !unoLayout.IsVirtual || unoLayout.IsFinal || !(unoLayout.IsFamily || unoLayout.IsPublic || unoLayout.IsFamilyOrAssembly))
-                    continue;
-                var method = builder.DefineMethod(name, (unoLayout.IsPublic ? MethodAttributes.Public : MethodAttributes.Family) | MethodAttributes.Virtual |
-                                                        MethodAttributes.HideBySig, size, [size]);
-                var l = method.GetILGenerator();
-                var answer = l.DeclareLocal(size);
-                var runBase = l.DefineLabel();
-                l.Emit(OpCodes.Ldarg_0);
-                l.Emit(arrange ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
-                l.Emit(OpCodes.Ldarg_1);
-                l.Emit(OpCodes.Ldloca, answer);
-                l.Emit(OpCodes.Call, callLayout);
-                l.Emit(OpCodes.Brfalse, runBase);
-                l.Emit(OpCodes.Ldloc, answer);
-                l.Emit(OpCodes.Ret);
-                l.MarkLabel(runBase);
-                l.Emit(OpCodes.Ldarg_0);
-                l.Emit(OpCodes.Ldarg_1);
-                l.Emit(OpCodes.Call, unoLayout);
-                l.Emit(OpCodes.Ret);
-                builder.DefineMethodOverride(method, unoLayout);
-            }
-
-            /* the application's input and focus overrides (a toolkit card that is not clickable does not handle the press, but
-             * the base of Uno would) */
-            if (typeof(Microsoft.UI.Xaml.Controls.Control).IsAssignableFrom(unoBase))
-                foreach (var name in controlOverrides)
-                {
-                    var unoMethod = unoBase.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                        .FirstOrDefault(m => m.Name == name && m.IsVirtual && !m.IsFinal && m.GetParameters().Length == 1 &&
-                                             (m.IsFamily || m.IsPublic || m.IsFamilyOrAssembly));
-                    if (unoMethod == null) continue;
-                    var argType = unoMethod.GetParameters()[0].ParameterType;
-                    var attributes = (unoMethod.IsPublic ? MethodAttributes.Public : MethodAttributes.Family) | MethodAttributes.Virtual | MethodAttributes.HideBySig;
-                    var method = builder.DefineMethod(name, attributes, typeof(void), [argType]);
-                    var ov = method.GetILGenerator();
-                    var runBase = ov.DefineLabel();
-                    var done = ov.DefineLabel();
-                    ov.Emit(OpCodes.Ldarg_0);
-                    ov.Emit(OpCodes.Ldstr, name);
-                    ov.Emit(OpCodes.Call, inControlBase);
-                    ov.Emit(OpCodes.Brtrue, runBase);
-                    ov.Emit(OpCodes.Ldarg_0);
-                    ov.Emit(OpCodes.Ldstr, name);
-                    ov.Emit(OpCodes.Ldarg_1);
-                    ov.Emit(OpCodes.Call, callControlOverride);
-                    ov.Emit(OpCodes.Brtrue, done);
-                    ov.MarkLabel(runBase);
-                    ov.Emit(OpCodes.Ldarg_0);
-                    ov.Emit(OpCodes.Ldarg_1);
-                    ov.Emit(OpCodes.Call, unoMethod);
-                    ov.MarkLabel(done);
-                    ov.Emit(OpCodes.Ret);
-                    builder.DefineMethodOverride(method, unoMethod);
-                }
-
-            /* and those that tell it about a change (OnContentChanged, OnValueChanged) */
-            NativeOverrides.Define(builder, unoBase);
-
-            /* a page's OnNavigatedTo, OnNavigatedFrom and OnNavigatingFrom are the application's (Uno's do nothing) */
-            if (typeof(Microsoft.UI.Xaml.Controls.Page).IsAssignableFrom(unoBase)) PageNavigation.DefineOverrides(builder, unoBase);
-
-            /* a template selector's choice comes from the application's SelectTemplateCore */
-            if (typeof(Microsoft.UI.Xaml.Controls.DataTemplateSelector).IsAssignableFrom(unoBase))
-            {
-                foreach (var withContainer in new[] { false, true })
-                {
-                    var parameters = withContainer ? new[] { typeof(object), typeof(Microsoft.UI.Xaml.DependencyObject) } : new[] { typeof(object) };
-                    var unoSelect = unoBase.GetMethod("SelectTemplateCore", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, parameters, null);
-                    if (unoSelect == null || !unoSelect.IsVirtual || unoSelect.IsFinal) continue;
-                    var select = builder.DefineMethod("SelectTemplateCore", MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.HideBySig,
-                                                      typeof(Microsoft.UI.Xaml.DataTemplate), parameters);
-                    var q = select.GetILGenerator();
-                    var useBase = q.DefineLabel();
-                    q.Emit(OpCodes.Ldarg_0);
-                    q.Emit(OpCodes.Ldarg_1);
-                    if (withContainer) q.Emit(OpCodes.Ldarg_2); else q.Emit(OpCodes.Ldnull);
-                    q.Emit(OpCodes.Call, selectTemplateOf);
-                    q.Emit(OpCodes.Dup);
-                    q.Emit(OpCodes.Brfalse, useBase);
-                    q.Emit(OpCodes.Ret);
-                    q.MarkLabel(useBase);
-                    q.Emit(OpCodes.Pop);
-                    q.Emit(OpCodes.Ldarg_0);
-                    q.Emit(OpCodes.Ldarg_1);
-                    if (withContainer) q.Emit(OpCodes.Ldarg_2);
-                    q.Emit(OpCodes.Call, unoSelect);
-                    q.Emit(OpCodes.Ret);
-                    builder.DefineMethodOverride(select, unoSelect);
-                }
-            }
-
-            /* and a style selector's from its SelectStyleCore */
-            if (typeof(Microsoft.UI.Xaml.Controls.StyleSelector).IsAssignableFrom(unoBase) &&
-                unoBase.GetMethod("SelectStyleCore", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is { IsVirtual: true, IsFinal: false } unoStyle)
-            {
-                var select = builder.DefineMethod("SelectStyleCore", MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.HideBySig,
-                                                  unoStyle.ReturnType, unoStyle.GetParameters().Select(p => p.ParameterType).ToArray());
-                var q = select.GetILGenerator();
-                q.Emit(OpCodes.Ldarg_0);
-                q.Emit(OpCodes.Ldarg_1);
-                q.Emit(OpCodes.Ldarg_2);
-                q.Emit(OpCodes.Call, selectStyleOf);
-                q.Emit(OpCodes.Ret);
-                builder.DefineMethodOverride(select, unoStyle);
-            }
-
-            /* a markup extension's value comes from the application's ProvideValue */
-            if (typeof(Microsoft.UI.Xaml.Markup.MarkupExtension).IsAssignableFrom(unoBase))
-            {
-                var provide = builder.DefineMethod("ProvideValue", MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.HideBySig,
-                                                   typeof(object), Type.EmptyTypes);
-                var p = provide.GetILGenerator();
-                p.Emit(OpCodes.Ldarg_0);
-                p.Emit(OpCodes.Call, provideValue);
-                p.Emit(OpCodes.Ret);
-            }
+            DefineOverrides(builder, unoBase);
             var type = builder.CreateType();
             Ccw.Log($"native type {fullName}: stand-in over {unoBase.FullName}" +
                     (forwarded.Count > 0 ? $", members {string.Join(" ", forwarded)}" : "") +
                     (content != null ? $", content {content}" : ""));
             return type;
+        }
+    }
+
+    /* the types under the application's objects that its code makes (new CardPanel()), by the class of Uno they are derived from:
+     * without one the application's overrides would never be called, and an abstract class (Panel) could not be made at all */
+    static readonly ConcurrentDictionary<Type, Type?> codeTypes = new();
+
+    internal static Type? CodeType(Type unoBase) => codeTypes.GetOrAdd(unoBase, static type =>
+    {
+        if (type.IsSealed || !(typeof(Microsoft.UI.Xaml.FrameworkElement).IsAssignableFrom(type) ||
+                               typeof(Microsoft.UI.Xaml.Controls.DataTemplateSelector).IsAssignableFrom(type) ||
+                               typeof(Microsoft.UI.Xaml.Controls.StyleSelector).IsAssignableFrom(type))) return null;
+        var baseCtor = type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
+        if (baseCtor == null || !(baseCtor.IsPublic || baseCtor.IsFamily || baseCtor.IsFamilyOrAssembly)) return null;
+        lock (module)
+        {
+            var builder = module.DefineType("XamlShim.FromCode." + type.FullName, TypeAttributes.Public | TypeAttributes.Class, type);
+            var il = builder.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, Type.EmptyTypes).GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Call, baseCtor);
+            il.Emit(OpCodes.Ret);
+            DefineOverrides(builder, type);
+            return builder.CreateType();
+        }
+    });
+
+    /* the application's object OUTER was composed over UNO by its own code: its overrides are asked from now on */
+    internal static void ComposedInCode(object uno, IntPtr outer)
+    {
+        if (codeTypes.TryGetValue(uno.GetType().BaseType!, out var own) && own == uno.GetType())
+            natives.AddOrUpdate(uno, new NativeRef(outer) { FromCode = true });
+    }
+
+    /* the overrides of a stand-in or code type: the application's first */
+    static void DefineOverrides(TypeBuilder builder, Type unoBase)
+    {
+        /* OnApplyTemplate: the application's override (IFrameworkElementOverrides), which finds its template parts;
+         * its call to the base comes back here and runs Uno's */
+        var unoApply = unoBase.GetMethod("OnApplyTemplate", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                                         Type.EmptyTypes);
+        if (unoApply != null && unoApply.IsVirtual && !unoApply.IsFinal && (unoApply.IsFamily || unoApply.IsPublic || unoApply.IsFamilyOrAssembly))
+        {
+            var attributes = (unoApply.IsPublic ? MethodAttributes.Public : MethodAttributes.Family) | MethodAttributes.Virtual | MethodAttributes.HideBySig;
+            var apply = builder.DefineMethod("OnApplyTemplate", attributes, typeof(void), Type.EmptyTypes);
+            var a = apply.GetILGenerator();
+            var runBase = a.DefineLabel();
+            var done = a.DefineLabel();
+            a.Emit(OpCodes.Ldarg_0);
+            a.Emit(OpCodes.Call, applyingTemplate);
+            a.Emit(OpCodes.Brtrue, runBase);          /* the application's base call: Uno's */
+            a.Emit(OpCodes.Ldarg_0);
+            a.Emit(OpCodes.Call, applyTemplate);
+            a.Emit(OpCodes.Brtrue, done);             /* the application's override ran */
+            a.MarkLabel(runBase);
+            a.Emit(OpCodes.Ldarg_0);
+            a.Emit(OpCodes.Call, unoApply);
+            a.MarkLabel(done);
+            a.Emit(OpCodes.Ret);
+            builder.DefineMethodOverride(apply, unoApply);
+        }
+
+        /* MeasureOverride and ArrangeOverride: the application's first */
+        foreach (var arrange in new[] { false, true })
+        {
+            var name = arrange ? "ArrangeOverride" : "MeasureOverride";
+            Type size = typeof(Windows.Foundation.Size);
+            var unoLayout = typeof(Microsoft.UI.Xaml.FrameworkElement).IsAssignableFrom(unoBase)
+                ? unoBase.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [size], null) : null;
+            if (unoLayout == null || !unoLayout.IsVirtual || unoLayout.IsFinal || !(unoLayout.IsFamily || unoLayout.IsPublic || unoLayout.IsFamilyOrAssembly))
+                continue;
+            var method = builder.DefineMethod(name, (unoLayout.IsPublic ? MethodAttributes.Public : MethodAttributes.Family) | MethodAttributes.Virtual |
+                                                    MethodAttributes.HideBySig, size, [size]);
+            var l = method.GetILGenerator();
+            var answer = l.DeclareLocal(size);
+            var runBase = l.DefineLabel();
+            l.Emit(OpCodes.Ldarg_0);
+            l.Emit(arrange ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+            l.Emit(OpCodes.Ldarg_1);
+            l.Emit(OpCodes.Ldloca, answer);
+            l.Emit(OpCodes.Call, callLayout);
+            l.Emit(OpCodes.Brfalse, runBase);
+            l.Emit(OpCodes.Ldloc, answer);
+            l.Emit(OpCodes.Ret);
+            l.MarkLabel(runBase);
+            l.Emit(OpCodes.Ldarg_0);
+            l.Emit(OpCodes.Ldarg_1);
+            l.Emit(OpCodes.Call, unoLayout);
+            l.Emit(OpCodes.Ret);
+            builder.DefineMethodOverride(method, unoLayout);
+        }
+
+        /* the application's input and focus overrides (a toolkit card that is not clickable does not handle the press, but
+         * the base of Uno would) */
+        if (typeof(Microsoft.UI.Xaml.Controls.Control).IsAssignableFrom(unoBase))
+            foreach (var name in controlOverrides)
+            {
+                var unoMethod = unoBase.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .FirstOrDefault(m => m.Name == name && m.IsVirtual && !m.IsFinal && m.GetParameters().Length == 1 &&
+                                         (m.IsFamily || m.IsPublic || m.IsFamilyOrAssembly));
+                if (unoMethod == null) continue;
+                var argType = unoMethod.GetParameters()[0].ParameterType;
+                var attributes = (unoMethod.IsPublic ? MethodAttributes.Public : MethodAttributes.Family) | MethodAttributes.Virtual | MethodAttributes.HideBySig;
+                var method = builder.DefineMethod(name, attributes, typeof(void), [argType]);
+                var ov = method.GetILGenerator();
+                var runBase = ov.DefineLabel();
+                var done = ov.DefineLabel();
+                ov.Emit(OpCodes.Ldarg_0);
+                ov.Emit(OpCodes.Ldstr, name);
+                ov.Emit(OpCodes.Call, inControlBase);
+                ov.Emit(OpCodes.Brtrue, runBase);
+                ov.Emit(OpCodes.Ldarg_0);
+                ov.Emit(OpCodes.Ldstr, name);
+                ov.Emit(OpCodes.Ldarg_1);
+                ov.Emit(OpCodes.Call, callControlOverride);
+                ov.Emit(OpCodes.Brtrue, done);
+                ov.MarkLabel(runBase);
+                ov.Emit(OpCodes.Ldarg_0);
+                ov.Emit(OpCodes.Ldarg_1);
+                ov.Emit(OpCodes.Call, unoMethod);
+                ov.MarkLabel(done);
+                ov.Emit(OpCodes.Ret);
+                builder.DefineMethodOverride(method, unoMethod);
+            }
+
+        /* and those that tell it about a change (OnContentChanged, OnValueChanged) */
+        NativeOverrides.Define(builder, unoBase);
+
+        /* a page's OnNavigatedTo, OnNavigatedFrom and OnNavigatingFrom are the application's (Uno's do nothing) */
+        if (typeof(Microsoft.UI.Xaml.Controls.Page).IsAssignableFrom(unoBase)) PageNavigation.DefineOverrides(builder, unoBase);
+
+        /* a template selector's choice comes from the application's SelectTemplateCore */
+        if (typeof(Microsoft.UI.Xaml.Controls.DataTemplateSelector).IsAssignableFrom(unoBase))
+        {
+            foreach (var withContainer in new[] { false, true })
+            {
+                var parameters = withContainer ? new[] { typeof(object), typeof(Microsoft.UI.Xaml.DependencyObject) } : new[] { typeof(object) };
+                var unoSelect = unoBase.GetMethod("SelectTemplateCore", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, parameters, null);
+                if (unoSelect == null || !unoSelect.IsVirtual || unoSelect.IsFinal) continue;
+                var select = builder.DefineMethod("SelectTemplateCore", MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.HideBySig,
+                                                  typeof(Microsoft.UI.Xaml.DataTemplate), parameters);
+                var q = select.GetILGenerator();
+                var useBase = q.DefineLabel();
+                q.Emit(OpCodes.Ldarg_0);
+                q.Emit(OpCodes.Ldarg_1);
+                if (withContainer) q.Emit(OpCodes.Ldarg_2); else q.Emit(OpCodes.Ldnull);
+                q.Emit(OpCodes.Call, selectTemplateOf);
+                q.Emit(OpCodes.Dup);
+                q.Emit(OpCodes.Brfalse, useBase);
+                q.Emit(OpCodes.Ret);
+                q.MarkLabel(useBase);
+                q.Emit(OpCodes.Pop);
+                q.Emit(OpCodes.Ldarg_0);
+                q.Emit(OpCodes.Ldarg_1);
+                if (withContainer) q.Emit(OpCodes.Ldarg_2);
+                q.Emit(OpCodes.Call, unoSelect);
+                q.Emit(OpCodes.Ret);
+                builder.DefineMethodOverride(select, unoSelect);
+            }
+        }
+
+        /* and a style selector's from its SelectStyleCore */
+        if (typeof(Microsoft.UI.Xaml.Controls.StyleSelector).IsAssignableFrom(unoBase) &&
+            unoBase.GetMethod("SelectStyleCore", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is { IsVirtual: true, IsFinal: false } unoStyle)
+        {
+            var select = builder.DefineMethod("SelectStyleCore", MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.HideBySig,
+                                              unoStyle.ReturnType, unoStyle.GetParameters().Select(p => p.ParameterType).ToArray());
+            var q = select.GetILGenerator();
+            q.Emit(OpCodes.Ldarg_0);
+            q.Emit(OpCodes.Ldarg_1);
+            q.Emit(OpCodes.Ldarg_2);
+            q.Emit(OpCodes.Call, selectStyleOf);
+            q.Emit(OpCodes.Ret);
+            builder.DefineMethodOverride(select, unoStyle);
+        }
+
+        /* a markup extension's value comes from the application's ProvideValue */
+        if (typeof(Microsoft.UI.Xaml.Markup.MarkupExtension).IsAssignableFrom(unoBase))
+        {
+            var provide = builder.DefineMethod("ProvideValue", MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.HideBySig,
+                                               typeof(object), Type.EmptyTypes);
+            var p = provide.GetILGenerator();
+            p.Emit(OpCodes.Ldarg_0);
+            p.Emit(OpCodes.Call, provideValue);
+            p.Emit(OpCodes.Ret);
         }
     }
 
