@@ -678,6 +678,7 @@ static unsafe class SelfTest
             OverridesOfChanges();
             BindingsOfADictionary();
             NamedTemplatesOfADictionary();
+            PageWithoutContent();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1313,6 +1314,23 @@ static unsafe class SelfTest
         Check(marked && string.Join(" ", application.Heard) == "component 3 TextBlock bindings for 2 ContentControl bindings 3 TextBlock",
               $"compiled bindings in the template of a dictionary: {string.Join(" ", application.Heard)}");
     }
+    /* a page whose file has no content element: its code sets the content later, but its attributes, resources and bindings are there */
+    static void PageWithoutContent()
+    {
+        var top = System.Xml.Linq.XElement.Parse("""
+            <UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Own.Slot" x:ConnectionId="1" IsTabStop="False">
+              <UserControl.Resources><SolidColorBrush x:Key="Ink" Color="#FF102030"/></UserControl.Resources>
+            </UserControl>
+            """);
+        var application = new ConnectorOfTest();
+        var control = new Microsoft.UI.Xaml.Controls.UserControl();
+        var component = Ccw.Get(application);
+        int hr = XbfLoader.LoadRoot(top, Shim.For(control), component, "Own\\Slot.xbf", "Own/Slot.xaml");
+        Ccw.ComRelease(component);
+        Check(hr == 0 && !control.IsTabStop && control.Resources.ContainsKey("Ink") && control.Content == null && string.Join(", ", application.Heard) == "bindings for 1 NativeObject, component 1 NativeObject, bindings 1 NativeObject",
+              $"a page without content elements: {hr:x8}, tab stop {control.IsTabStop}, {control.Resources.Count} resources, heard {string.Join(", ", application.Heard)}");
+    }
+
     /* a dictionary with a class of its own: the templates with a name are its fields, filled by Connect */
     static void NamedTemplatesOfADictionary()
     {

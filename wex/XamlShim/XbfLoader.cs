@@ -34,7 +34,12 @@ public static unsafe partial class XbfLoader
         var top = Decompile(xbf).Root!;
         RelativePictures(top, FolderOf(named));
         if (Ccw.Calls) File.WriteAllText(Path.Combine(Path.GetTempPath(), "xamlshim-" + Path.GetFileNameWithoutExtension(relative) + ".xaml"), top.ToString());
+        return LoadRoot(top, target, component, relative, named);
+    }
 
+    /* the file's root into the application's object; named: the file's name in the package, relative: that of its compiled form */
+    internal static int LoadRoot(XElement top, ShimObject? target, IntPtr component, string relative, string named)
+    {
         /* a dictionary with code of its own (<ResourceDictionary x:Class="App.Templates">): its entries go into the application's object */
         if (top.Name.LocalName == "ResourceDictionary" && target is ShimObject { UnoObject: Mux.ResourceDictionary into })
         {
