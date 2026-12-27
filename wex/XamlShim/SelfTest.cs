@@ -1466,8 +1466,16 @@ static unsafe class SelfTest
             ("Lerp(a.X, b, Abs(c.D))", "((a.X) + ((b) - (a.X)) * (Abs(c.D)))"),
             ("a.X > 0 && a.Y > 0 ? a : b", "((a.X > 0 ? a.Y > 0 : False) ? a : b)"),
             ("a || !b ? 1 : 0.5", "((a ? True : (b ? False : True)) ? 1 : 0.5)"),
-            ("Vector3(Lerp(0, 1, t), -x, .5f).X", "Vector3(((0) + ((1) - (0)) * (t)), -x, .5f).X"),
+            ("Vector3(Lerp(0, 1, t), -x, .5f).X", "(((0) + ((1) - (0)) * (t)))"),
             ("a && (b", "a && (b"),
+            /* a member of what stands in parentheses */
+            ("((a.Offset + b.Translation).X + 1) - 77", "((a.Offset.X + b.Translation.X) + 1) - 77"),
+            ("round(clamp(((a.Offset + b.Offset).Y + -20),min(8,(a.Size.Y - 8)),9))", "round(clamp(((a.Offset.Y + b.Offset.Y) + -20), min(8, (a.Size.Y - 8)), 9))"),
+            ("(-(a.Offset - Vector3(1, p.T, 3)) * 2 * a.Scale).y", "(-(a.Offset.y - (p.T)) * 2 * a.Scale.y)"),
+            ("(a > 1 ? a.Offset : b.Offset).X", "((a > 1 ? a.Offset.X : b.Offset.X))"),
+            ("(a + b.Offset).X", "(a.X + b.Offset.X)"),
+            ("(a * b.Offset).X", "(a * b.Offset).X"),       /* a number or a vector: it is not known */
+            ("(a.X + 1).X", "(a.X + 1).X"),
         })
             Check(Expressions.ForUno(given) == wanted, $"expression {given}: {Expressions.ForUno(given)}");
         var compositor = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
@@ -1475,10 +1483,14 @@ static unsafe class SelfTest
         set.InsertScalar("T", 0.25f);
         set.InsertScalar("Y", 0);
         set.InsertBoolean("On", false);
-        foreach (var (text, value) in new[] { ("Lerp(10, 20, p.T)", 12.5f), ("p.T > 0 && p.T < 1 ? 3 : 4", 3f), ("p.On || !p.On ? 5 : 6", 5f) })
+        var places = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid());
+        places.Offset = new(3, 4, 5);
+        places.Size = new(20, 10);
+        foreach (var (text, value) in new[] { ("((v.Offset + v.Offset).Y + 1) - 2", 7f), ("round(clamp((v.Offset * 2).X, 0, (v.Size + v.Size).Y))", 6f), ("Lerp(10, 20, p.T)", 12.5f), ("p.T > 0 && p.T < 1 ? 3 : 4", 3f), ("p.On || !p.On ? 5 : 6", 5f) })
         {
             var animation = compositor.CreateExpressionAnimation(Expressions.ForUno(text));
             animation.SetReferenceParameter("p", set);
+            animation.SetReferenceParameter("v", places);
             set.StartAnimation("Y", animation);
             set.TryGetScalar("Y", out var found);
             Check(found == value, $"expression {text} is {found}");

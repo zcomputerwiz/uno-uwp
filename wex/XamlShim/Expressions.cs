@@ -2,7 +2,8 @@
 // Copyright 2026 WineExplorer contributors
 //
 // Expression animations of Windows.UI.Composition that Uno's compositor does not take as they are:
-//   Expressions        a text with Lerp, &&, || or ! is written with what Uno's parser knows (a + (b - a) * t; a ? b : False), the rest as it was
+//   Expressions        a text with Lerp, &&, || or ! is written with what Uno's parser knows (a + (b - a) * t; a ? b : False), and so is a member of what stands
+//                      in parentheses, ((a.Offset + b.Offset).X becomes a.Offset.X + b.Offset.X); the rest as it was
 //   AnimatedProperties an animation of a property that Uno has, but does not animate (the size of a rounded rectangle that clips a visual), runs on a
 //                      property set of its own, and each value goes to the object
 using System.Reflection;
@@ -19,9 +20,10 @@ static class Expressions
 
     internal static string ForUno(string text)
     {
-        if (!text.Contains("&&") && !text.Contains("||") && !text.Contains('!') && !text.Contains("lerp", StringComparison.OrdinalIgnoreCase)) return text;
-        var parser = new Parser(text);
-        return parser.Whole() ?? text;
+        if (!text.Contains("&&") && !text.Contains("||") && !text.Contains('!') && !text.Contains(").") && !text.Contains("lerp", StringComparison.OrdinalIgnoreCase)) return text;
+        if (new Parser(text).Whole() is { } known) return known;
+        Ccw.Log($"expression not read: \"{text}\"");
+        return text;
     }
 
     internal static void Remember(object animation, string text) => given.AddOrUpdate(animation, text);
@@ -55,86 +57,144 @@ static class Expressions
         bool Take(string token) { if (Next != token) return false; at++; return true; }
         void Need(string token) { if (!Take(token)) throw new FormatException(); }
 
+        /* A piece of the text. Component gives the text of one component (X, Y, Z, W) of a piece that is a vector, null for a number; what is not known to be
+         * either (a parameter by its name, a function that may give both) is taken for a vector where one is added to it, and for nothing where it is multiplied. */
+        readonly record struct Piece(string Text, bool? Vector, Func<string, string>? Component)
+        {
+            internal static Piece Number(string text) => new(text, false, null);
+            internal string Of(string component) => Component?.Invoke(component) ?? throw new FormatException();
+        }
+
         /* null: not an expression this reads */
         internal string? Whole()
         {
-            try { var all = Choice(); return at == tokens.Count ? all : null; }
+            try { var all = Choice(); return at == tokens.Count ? all.Text : null; }
             catch (FormatException) { return null; }
         }
 
-        string Choice()
+        Piece Choice()
         {
             var condition = Or();
             if (!Take("?")) return condition;
             var yes = Choice();
             Need(":");
-            return $"({condition} ? {yes} : {Choice()})";
+            var no = Choice();
+            return new($"({condition.Text} ? {yes.Text} : {no.Text})", yes.Vector ?? no.Vector, c => $"({condition.Text} ? {yes.Of(c)} : {no.Of(c)})");
         }
 
-        string Or()
+        Piece Or()
         {
             var left = And();
-            while (Take("||")) left = $"({left} ? True : {And()})";
+            while (Take("||")) left = Piece.Number($"({left.Text} ? True : {And().Text})");
             return left;
         }
 
-        string And()
+        Piece And()
         {
             var left = Operators();
-            while (Take("&&")) left = $"({left} ? {Operators()} : False)";
+            while (Take("&&")) left = Piece.Number($"({left.Text} ? {Operators().Text} : False)");
             return left;
         }
 
         /* arithmetic and comparisons keep their order */
-        string Operators()
+        Piece Operators()
         {
-            var all = new StringBuilder(One());
+            var pieces = new List<Piece> { One() };
+            var operations = new List<string>();
             while (Next is "+" or "-" or "*" or "/" or "%" or "<" or ">" or "<=" or ">=" or "==" or "!=")
             {
-                var operation = tokens[at++];
-                all.Append(' ').Append(operation).Append(' ').Append(One());
+                operations.Add(tokens[at++]);
+                pieces.Add(One());
             }
-            return all.ToString();
+            if (operations.Count == 0) return pieces[0];
+            string Join(Func<int, string> text)
+            {
+                var all = new StringBuilder(text(0));
+                for (var i = 0; i < operations.Count; i++) all.Append(' ').Append(operations[i]).Append(' ').Append(text(i + 1));
+                return all.ToString();
+            }
+            var written = Join(i => pieces[i].Text);
+            if (operations.Any(o => o is not ("+" or "-" or "*" or "/"))) return Piece.Number(written);
+            var vector = pieces.Any(q => q.Vector == true) ? true : pieces.All(q => q.Vector == false) ? false : (bool?)null;
+            /* each number of a product stays one, each vector gives its component */
+            return new(written, vector, vector == false ? null : c => Join(i =>
+            {
+                var factor = i > 0 && operations[i - 1] is "*" or "/" || i < operations.Count && operations[i] is "*" or "/";
+                return pieces[i].Vector == false ? factor ? pieces[i].Text : throw new FormatException()
+                    : pieces[i].Vector == null && factor ? throw new FormatException() : pieces[i].Of(c);
+            }));
         }
 
-        string One()
+        Piece One()
         {
-            if (Take("!")) return $"({One()} ? False : True)";
-            if (Take("-")) return "-" + One();
+            if (Take("!")) return Piece.Number($"({One().Text} ? False : True)");
+            if (Take("-")) { var of = One(); return new("-" + of.Text, of.Vector, of.Component == null ? null : c => "-" + of.Of(c)); }
             if (Take("+")) return One();
-            if (Take("(")) { var inner = Choice(); Need(")"); return Members($"({inner})"); }
+            if (Take("("))
+            {
+                var inner = Choice();
+                Need(")");
+                return Members(new($"({inner.Text})", inner.Vector, inner.Component == null ? null : c => $"({inner.Of(c)})"), false);
+            }
             var token = Next;
             if (token.Length == 0 || !(char.IsLetterOrDigit(token[0]) || token[0] is '_' or '.')) throw new FormatException();
             at++;
-            return char.IsDigit(token[0]) || token[0] == '.' ? token : Members(token);
+            return char.IsDigit(token[0]) || token[0] == '.' ? Piece.Number(token) : Members(new(token, null, c => token + "." + c), true);
         }
 
-        /* .X, and calls */
-        string Members(string value)
+        /* properties of composition objects that are vectors */
+        static readonly HashSet<string> vectors = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "AnchorPoint", "CenterPoint", "MaxPosition", "MinPosition", "NaturalRestingPosition", "Offset", "Position", "PositionInertiaDecayRate", "PositionVelocityInPixelsPerSecond",
+            "RelativeOffsetAdjustment", "RelativeSizeAdjustment", "RotationAxis", "Scale", "Size", "Translation",
+        };
+
+        /* .X, and calls. NAME: a name so far, or members of one, which Uno's parser reads itself */
+        Piece Members(Piece value, bool name)
         {
             while (true)
             {
                 if (Take("."))
                 {
-                    var name = Next;
-                    if (name.Length == 0 || !(char.IsLetter(name[0]) || name[0] == '_')) throw new FormatException();
+                    var member = Next;
+                    if (member.Length == 0 || !(char.IsLetter(member[0]) || member[0] == '_')) throw new FormatException();
                     at++;
-                    value += "." + name;
+                    var component = member.Length == 1 && member[0] is 'X' or 'Y' or 'Z' or 'W' or 'x' or 'y' or 'z' or 'w';
+                    if (name)
+                    {
+                        var text = value.Text + "." + member;
+                        value = component ? Piece.Number(text) : new(text, vectors.Contains(member) ? true : null, c => text + "." + c);
+                    }
+                    else value = component && value.Vector != false ? Piece.Number(value.Of(member)) : throw new FormatException();
                 }
                 else if (Take("("))
                 {
-                    var arguments = new List<string>();
+                    var arguments = new List<Piece>();
                     if (!Take(")"))
                     {
                         do arguments.Add(Choice()); while (Take(","));
                         Need(")");
                     }
-                    value = value.Equals("Lerp", StringComparison.OrdinalIgnoreCase) && arguments.Count == 3
-                        ? $"(({arguments[0]}) + (({arguments[1]}) - ({arguments[0]})) * ({arguments[2]}))"
-                        : $"{value}({string.Join(", ", arguments)})";
+                    value = Call(value.Text, arguments);
+                    name = false;
                 }
                 else return value;
             }
+        }
+
+        static Piece Call(string function, List<Piece> arguments)
+        {
+            if (function.Equals("Lerp", StringComparison.OrdinalIgnoreCase) && arguments.Count == 3)
+            {
+                Piece from = arguments[0], to = arguments[1], by = arguments[2];
+                string Between(string a, string b) => $"(({a}) + (({b}) - ({a})) * ({by.Text}))";
+                return new(Between(from.Text, to.Text), from.Vector ?? to.Vector, c => Between(from.Of(c), to.Of(c)));
+            }
+            var text = $"{function}({string.Join(", ", arguments.Select(a => a.Text))})";
+            /* a vector made of its components */
+            if (function.Length == 7 && function.StartsWith("Vector", StringComparison.OrdinalIgnoreCase) && function[6] - '0' == arguments.Count)
+                return new(text, true, c => "XYZW".IndexOf(char.ToUpperInvariant(c[0])) is var i && i < arguments.Count ? $"({arguments[i].Text})" : throw new FormatException());
+            return new(text, null, null);
         }
     }
 }
@@ -232,6 +292,18 @@ static class AnimatedProperties
     internal static void Stop(Muc.CompositionObject target, string name)
     {
         if (shown.TryGetValue(target, out _)) target.Properties.StopAnimation(name);
+    }
+}
+
+public unsafe partial class UI_Composition_Compositor
+{
+    int IUI_Composition_ICompositor_Abi.CreateExpressionAnimationWithExpression(IntPtr expression, IntPtr* result)
+    {
+        var text = HString.Read(expression);
+        var animation = ((Muc.Compositor)UnoObject!).CreateExpressionAnimation(Expressions.ForUno(text));
+        Expressions.Remember(animation, text);
+        *result = Boxing.BoxAs(animation, Iids.UI_Composition_IExpressionAnimation);
+        return 0;
     }
 }
 
