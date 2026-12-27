@@ -680,14 +680,14 @@ static unsafe class SelfTest
             OverridesOfChanges();
             BindingsOfADictionary();
             NamedTemplatesOfADictionary();
-        ExpressionTexts();
-        AnimatedClipSize();
-        ResourcesOfPlainObjects();
-        ItemsAsAnObject();
-        ListsOfObjects();
-        PromisedInterfaces();
-        ListsOfValues();
-        ScrollPositionOfAViewer();
+            ExpressionTexts();
+            AnimatedClipSize();
+            ResourcesOfPlainObjects();
+            ItemsAsAnObject();
+            ListsOfObjects();
+            PromisedInterfaces();
+            ListsOfValues();
+            ScrollPositionOfAViewer();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1576,6 +1576,10 @@ static unsafe class SelfTest
                 }
         }
         foreach (var w in wrong.Order(StringComparer.Ordinal)) Console.WriteLine($"     promise not kept: {w}");
+        var refused = "handed out";
+        try { Boxing.BoxAs(new Mux.Controls.Grid(), new Guid("5f3b7a10-6d0e-4d0b-8f0e-2f1c7a9b3d42")); }
+        catch (InvalidCastException e) { refused = $"{e.HResult:x8}"; }
+        Check(refused == "80004002", $"an object without the promised interface: {refused}");
         Check(classes > 100 && given > 200 && wrong.Count == 0, $"the interfaces that properties promise: {classes} classes, {given} results, {wrong.Count} properties give another");
     }
 

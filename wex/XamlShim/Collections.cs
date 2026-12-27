@@ -35,29 +35,21 @@ public static unsafe class Boxing
     /* a result of a declared object type (a UIElement, an interface): the pointer is that type's interface, as the caller
      * uses it without asking (C++/WinRT calls IUIElement members on the XamlRoot.Content it gets; the object's
      * IInspectable is the default interface of its own class, a Grid's IGrid). An object that does not answer for the
-     * interface is handed out as before, and logged. */
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<(Type, Guid), bool> missingInterfaces = new();
+     * interface is not handed out: its table may be shorter than the caller's, and what lies behind it decides what a call does then (Terminal). The caller gets
+     * E_NOINTERFACE, and the log says which member it was. */
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, Type, Guid), bool> otherInterfaces = new();
 
-    public static IntPtr BoxAs(object? value, Guid iid)
+    public static IntPtr BoxAs(object? value, Guid iid, [CallerMemberName] string member = "")
     {
         var p = Box(value);
         if (p == IntPtr.Zero) return p;
-        if (Ccw.QueryInterface(p, iid, out var q) >= 0)
-        {
-            Ccw.ComRelease(p);
-            return q;
-        }
-        /* a composition object (Uno's compositor) is never handed out under another interface's vtable: the caller
-         * gets E_NOINTERFACE (InvalidCastException), logged, until the class is generated */
-        if (value!.GetType().FullName?.StartsWith("Microsoft.UI.Composition.", StringComparison.Ordinal) == true)
-        {
-            Ccw.ComRelease(p);
-            Ccw.Log($"BoxAs: composition {value.GetType().Name} does not answer for {iid}: E_NOINTERFACE");
-            throw new InvalidCastException($"{value.GetType().Name} does not implement {iid}");
-        }
-        if (missingInterfaces.TryAdd((value.GetType(), iid), true))
-            Ccw.Log($"BoxAs: {value.GetType().Name} does not answer for {iid}; handed out as its IInspectable");
-        return p;
+        int hr = Ccw.QueryInterface(p, iid, out var q);
+        /* for the log: the members whose object has another default interface than their type promises; a self-test sees only new objects, a page the others */
+        if (Ccw.Tracing && hr >= 0 && p != q && otherInterfaces.TryAdd((member, value!.GetType(), iid), true)) Ccw.Log($"BoxAs: {member} promises {iid}, asked of {value.GetType().Name}");
+        Ccw.ComRelease(p);
+        if (hr >= 0) return q;
+        Ccw.Log($"BoxAs: {member}: {value!.GetType().Name} does not answer for {iid}: E_NOINTERFACE");
+        throw new InvalidCastException($"{value.GetType().Name} does not implement {iid}");
     }
 
     /* The application's object behind a string or a number it gave, by the .NET object (not its value): an equal value

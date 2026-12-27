@@ -795,7 +795,12 @@ public static unsafe partial class XbfLoader
 
     internal static void ConnectNamed(IntPtr component, List<(string Key, int Id)> named, Mux.ResourceDictionary loaded)
     {
-        if (named.Count == 0 || Ccw.QueryInterface(component, Iids.UI_Xaml_Markup_IComponentConnector, out var connector) < 0) return;
+        if (named.Count == 0) return;
+        if (Ccw.QueryInterface(component, Iids.UI_Xaml_Markup_IComponentConnector, out var connector) < 0)
+        {
+            Ccw.Log($"{named.Count} named templates not connected: the dictionary's class has no IComponentConnector");
+            return;
+        }
         var failed = 0;
         foreach (var (key, id) in named)
         {
