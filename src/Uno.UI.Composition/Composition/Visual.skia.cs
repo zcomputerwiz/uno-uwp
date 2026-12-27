@@ -216,25 +216,96 @@ public partial class Visual : global::Microsoft.UI.Composition.CompositionObject
 	/// Nothing this visual or its subtree paints may reach the frame. Kept in one place so the paint
 	/// walks below cannot drift apart on which suppression reasons they honor.
 	/// </summary>
-	private bool IsRenderSuppressed => (Opacity == 0f && !_isSurfaceSource) || !IsVisible || IsArrangePending;
+	private bool IsRenderSuppressed => Opacity == 0f || !IsVisible || IsArrangePending;
 
-	/// <summary>
-	/// Set while a <see cref="CompositionVisualSurface"/> takes its picture of this visual: the picture is of the visual without its own
-	/// opacity. Hiding the original and drawing the picture through a mask is how the Windows Community Toolkit's OpacityMaskView works.
-	/// </summary>
+	// The opacity that _content was recorded with.
+	private float _contentOpacity;
+
+	// Set while a CompositionVisualSurface takes its picture of this visual.
 	private bool _isSurfaceSource;
 
-	internal void RenderAsSurfaceSource(IDrawingSession drawingSession, Vector2 offset)
+	/// <summary>
+	/// Draws this visual for a <see cref="CompositionVisualSurface"/>. As on Windows (measured on Windows 10 22H2) the picture counts neither
+	/// this visual's own opacity and visibility nor those of its ancestors: hiding the original and drawing the picture through a mask is how
+	/// the Windows Community Toolkit's OpacityMaskView works. A picture inside its own source is left out.
+	/// </summary>
+	/// <remarks>
+	/// A walk of its own, which leaves everything that belongs to the frame as it is (recorded contents, which have the opacity of the frame in
+	/// them, invalidation flags, damage), because the frame may draw the same visual with another opacity before or after.
+	/// </remarks>
+	internal void RenderAsSurfaceSource(IDrawingSession drawingSession, Vector2 offset, float opacity)
 	{
-		var wasSurfaceSource = _isSurfaceSource;
+		if (_isSurfaceSource)
+		{
+			return;
+		}
+
 		_isSurfaceSource = true;
 		try
 		{
-			RenderRootVisual(drawingSession, offset);
+			_factory.CreateInstance(this, drawingSession, opacity, damage: null, out var session);
+			using (session)
+			{
+				drawingSession.Concat(GetOffsetOverrideTranslation(offset));
+				RenderApartFromFrame(session, isSurfaceSource: true);
+			}
 		}
 		finally
 		{
-			_isSurfaceSource = wasSurfaceSource;
+			_isSurfaceSource = false;
+		}
+	}
+
+	private void RenderApartFromFrame(in PaintingSession parentSession, bool isSurfaceSource)
+	{
+		if (isSurfaceSource ? IsArrangePending : IsRenderSuppressed)
+		{
+			return;
+		}
+
+		CreateLocalSession(in parentSession, out var session, ignoreOwnOpacity: isSurfaceSource);
+		using (session)
+		{
+			ApplyPrePaintingClipping(session.Session);
+
+			if (ShadowState is null)
+			{
+				Content(this, session);
+				return;
+			}
+
+			var recording = CreateRecording(session.Session.Factory);
+			_factory.CreateInstance(this, recording, session.Opacity, damage: null, out var recordingSession);
+			using (recordingSession)
+			{
+				Content(this, recordingSession);
+			}
+
+			var content = recording.Finish();
+			session.Session.SaveLayer(ShadowState.GetShadowFilter(session.Session.Factory));
+			content.Replay(session.Session);
+			session.Session.Restore();
+			content.Replay(session.Session);
+			content.Dispose();
+		}
+
+		static void Content(Visual visual, in PaintingSession session)
+		{
+			if (visual._content is { } recorded && visual._contentOpacity == session.Opacity && (visual._flags & VisualFlags.PaintDirty) == 0
+				&& !visual.RequiresRepaintOnEveryFrame)
+			{
+				recorded.Replay(session.Session);
+			}
+			else
+			{
+				visual.Paint(session);
+			}
+
+			visual.ApplyPostPaintingClipping(session.Session);
+			foreach (var child in visual.GetChildrenInRenderOrder())
+			{
+				child.RenderApartFromFrame(session, isSurfaceSource: false);
+			}
 		}
 	}
 
@@ -725,6 +796,7 @@ public partial class Visual : global::Microsoft.UI.Composition.CompositionObject
 
 					visual._content?.Dispose();
 					visual._content = recording.Finish();
+					visual._contentOpacity = session.Opacity;
 				}
 
 				// Contribute damage whether or not the content was re-recorded: a moved-but-unchanged visual keeps its
@@ -1352,9 +1424,9 @@ public partial class Visual : global::Microsoft.UI.Composition.CompositionObject
 	/// <summary>
 	/// Creates a new <see cref="PaintingSession"/> set up with the local coordinates and opacity.
 	/// </summary>
-	private void CreateLocalSession(in PaintingSession parentSession, out PaintingSession session)
+	private void CreateLocalSession(in PaintingSession parentSession, out PaintingSession session, bool ignoreOwnOpacity = false)
 	{
-		var opacity = Opacity == 1.0f || _isSurfaceSource ? parentSession.Opacity : parentSession.Opacity * Opacity;
+		var opacity = Opacity == 1.0f || ignoreOwnOpacity ? parentSession.Opacity : parentSession.Opacity * Opacity;
 
 		// MUX Reference hwwalk.cpp, ShouldOverrideRenderOpacity.
 		if (IsHighContrastOpacityOverrideActive && opacity > 0 && opacity < 1.0f)

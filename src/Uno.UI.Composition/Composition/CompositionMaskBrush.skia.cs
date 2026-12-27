@@ -26,7 +26,8 @@ namespace Microsoft.UI.Composition
 			session.Clear(global::Microsoft.UI.Colors.Transparent);
 			Source.TryPaint(session, opacity, bounds);
 			session.SaveLayerMask();
-			Mask.TryPaint(session, opacity, bounds);
+			// The opacity is in the source already.
+			Mask.TryPaint(session, 1.0f, bounds);
 			session.Restore();
 			session.Restore();
 			return true;
