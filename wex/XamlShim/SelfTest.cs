@@ -675,6 +675,7 @@ static unsafe class SelfTest
             OrderOfHeldBack();
             ValueOfOwnType();
             TextOfOwnObjects();
+            ContainersOfThePackage();
             TimesOfOwnProperties();
             LinkToPlayer();
             IconUnderTwoNumbers();
@@ -1311,6 +1312,32 @@ static unsafe class SelfTest
         }
     }
     sealed class OwnTypeInMetadata : NativeStandInObject;
+
+    /* the shim's TabView is no TabView to the code of the WinUI 2 package, which would take it for its own object in memory; everything else it answers, and
+     * other code gets all */
+    static void ContainersOfThePackage()
+    {
+        IntPtr caller = IntPtr.Zero;
+        var before = WinUi2.InPackage;
+        var tabs = Boxing.BoxAs(new Mux.Controls.TabView(), Iids.UI_Xaml_IUIElement);
+        try
+        {
+            string Ask(Guid iid)
+            {
+                int hr = Ccw.QueryInterface(tabs, iid, out var p);
+                if (hr >= 0) Ccw.ComRelease(p);
+                return $"{hr:x}";
+            }
+            var plain = Ask(Iids.Microsoft_UI_Xaml_Controls_ITabView);
+            WinUi2.InPackage = a => { caller = a; return true; };
+            var package = $"{Ask(Iids.Microsoft_UI_Xaml_Controls_ITabView)} {Ask(Iids.UI_Xaml_IUIElement)} {Ask(Ccw.IID_IInspectable)}";
+            WinUi2.InPackage = a => false;
+            var other = Ask(Iids.Microsoft_UI_Xaml_Controls_ITabView);
+            Check(plain == "0" && package == "80004002 0 0" && other == "0" && caller != IntPtr.Zero && Ccw.IsOwnBlock(tabs),
+                  $"a container asked by the WinUI 2 package: {plain}, {package}, {other}, caller {(caller == IntPtr.Zero ? "unknown" : "known")}");
+        }
+        finally { WinUi2.InPackage = before; Ccw.ComRelease(tabs); }
+    }
 
     /* an application's object shown without a template: its own text (ICustomPropertyProvider, then IStringable), else its class name, never the
      * name of the shim's wrapper */

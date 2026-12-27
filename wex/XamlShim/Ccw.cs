@@ -311,6 +311,7 @@ public static unsafe class Ccw
 
     /* before the vtables, which take them (static fields are set in order) */
     static readonly (IntPtr AddRef, IntPtr Release, IntPtr One) nativeRefs = NativeRefThunks();
+    static readonly IntPtr queryStub = QueryStub();
     public static readonly IntPtr InspectableVtbl = MakeVtbl(0);
     public static readonly IntPtr ActivationFactoryVtbl = MakeVtbl(1);
     static readonly IntPtr innerVtbl = MakeInner();
@@ -364,7 +365,38 @@ public static unsafe class Ccw
         if (s.Outer != IntPtr.Zero) return ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(IntPtr**)s.Outer)[0])(s.Outer, iid, result);
         return s.LocalQuery(*iid, result);
     }
-    public static IntPtr QueryThunk => (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&Query;
+    public static IntPtr QueryThunk => queryStub != IntPtr.Zero ? queryStub : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&Query;
+
+    /* QueryInterface in machine code: QueryFrom with one argument more, the address the call came from (WinUi2.Foreign). Zero on a processor it is not
+     * written for: Query then. */
+    static IntPtr QueryStub()
+    {
+        var target = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, IntPtr, int>)&QueryFrom;
+        byte[]? code = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => [
+                0x4C, 0x8B, 0x0C, 0x24,                              /* mov r9, [rsp]       the return address */
+                0x48, 0xB8, .. BitConverter.GetBytes((long)target),  /* mov rax, target */
+                0xFF, 0xE0 ],                                        /* jmp rax */
+            Architecture.X86 => [
+                0xFF, 0x34, 0x24,                                    /* push [esp]          the return address */
+                0xFF, 0x74, 0x24, 0x10,                              /* push [esp+16]       result */
+                0xFF, 0x74, 0x24, 0x10,                              /* push [esp+16]       iid */
+                0xFF, 0x74, 0x24, 0x10,                              /* push [esp+16]       this */
+                0xB8, .. BitConverter.GetBytes((int)target),         /* mov eax, target */
+                0xFF, 0xD0,                                          /* call eax            takes its four arguments off */
+                0xC2, 0x0C, 0x00 ],                                  /* ret 12 */
+            _ => null
+        };
+        if (code == null) return IntPtr.Zero;
+        var page = VirtualAlloc(IntPtr.Zero, 4096, 0x3000 /* MEM_COMMIT | MEM_RESERVE */, 0x04 /* PAGE_READWRITE */);
+        if (page == IntPtr.Zero) return IntPtr.Zero;
+        Marshal.Copy(code, 0, page, code.Length);
+        uint old;
+        if (VirtualProtect(page, 4096, 0x20 /* PAGE_EXECUTE_READ */, &old) == 0) return IntPtr.Zero;
+        _ = FlushInstructionCache(-1, page, 4096);
+        return page;
+    }
 
     static IntPtr MakeVtbl(int extra)
     {
@@ -421,7 +453,7 @@ public static unsafe class Ccw
 
     public static void FillInspectable(IntPtr* v)
     {
-        v[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&Query;
+        v[0] = QueryThunk;
         v[1] = nativeRefs.AddRef != IntPtr.Zero ? nativeRefs.AddRef : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&AddRef;
         v[2] = nativeRefs.Release != IntPtr.Zero ? nativeRefs.Release : (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&Release;
         v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, Guid**, int>)&GetIids;
@@ -437,6 +469,18 @@ public static unsafe class Ccw
     {
         var s = State(block);
         if (s.Outer != IntPtr.Zero) return ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(IntPtr**)s.Outer)[0])(s.Outer, iid, result);
+        return s.LocalQuery(*iid, result);
+    }
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    static int QueryFrom(IntPtr block, Guid* iid, IntPtr* result, IntPtr caller)
+    {
+        var s = State(block);
+        if (s.Outer != IntPtr.Zero) return ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(IntPtr**)s.Outer)[0])(s.Outer, iid, result);
+        if (WinUi2.Foreign(*iid, caller))
+        {
+            *result = IntPtr.Zero;
+            return unchecked((int)0x80004002);
+        }
         return s.LocalQuery(*iid, result);
     }
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
