@@ -674,6 +674,7 @@ static unsafe class SelfTest
             SetterOfHeldBack();
             OrderOfHeldBack();
             ValueOfOwnType();
+            TextOfOwnObjects();
             TimesOfOwnProperties();
             LinkToPlayer();
             IconUnderTwoNumbers();
@@ -1310,6 +1311,34 @@ static unsafe class SelfTest
         }
     }
     sealed class OwnTypeInMetadata : NativeStandInObject;
+
+    /* an application's object shown without a template: its own text (ICustomPropertyProvider, then IStringable), else its class name, never the
+     * name of the shim's wrapper */
+    static void TextOfOwnObjects()
+    {
+        var got = new List<string>();
+        foreach (var (custom, own) in new (string?, string?)[] { ("custom", "own"), (null, "own"), (null, null), ("", "own") })
+        {
+            var pointer = Ccw.Get(new TextOfTest(custom, own));
+            var native = Boxing.UnboxObject(pointer);
+            Ccw.ComRelease(pointer);
+            var text = new Microsoft.UI.Xaml.Controls.TextBlock();
+            Microsoft.UI.Xaml.Data.BindingOperations.SetBinding(text, Microsoft.UI.Xaml.Controls.TextBlock.TextProperty, new Microsoft.UI.Xaml.Data.Binding { Source = native });
+            got.Add($"{native}/{text.Text}");
+        }
+        Check(string.Join(" ", got) == "custom/custom own/own Own.Contact/Own.Contact /", $"the text of an application's objects: {string.Join(" ", got)}");
+    }
+    sealed unsafe class TextOfTest(string? custom, string? own) : ShimObject, IUI_Xaml_Data_ICustomPropertyProvider_Abi, IFoundation_IStringable_Abi
+    {
+        public override string RuntimeClassName => "Own.Contact";
+        internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+        [
+            .. custom == null ? [] : new[] { (UI_Xaml_Data_ICustomPropertyProvider_Vtbl.Iid, UI_Xaml_Data_ICustomPropertyProvider_Vtbl.Vtbl, (Func<object, bool>)UI_Xaml_Data_ICustomPropertyProvider_Vtbl.Implements) },
+            .. own == null ? [] : new[] { (Foundation_IStringable_Vtbl.Iid, Foundation_IStringable_Vtbl.Vtbl, (Func<object, bool>)Foundation_IStringable_Vtbl.Implements) },
+        ];
+        int IUI_Xaml_Data_ICustomPropertyProvider_Abi.GetStringRepresentation(IntPtr* result) { *result = HString.Create(custom!); return 0; }
+        int IFoundation_IStringable_Abi.ToString(IntPtr* result) { *result = HString.Create(own!); return 0; }
+    }
 
     /* a dictionary with a class of its own whose control template has compiled bindings: the elements reach the application's connector and the bindings
      * of the control the template is applied to */

@@ -32,6 +32,7 @@ public sealed unsafe class NativeCommand : System.Windows.Input.ICommand, IDispo
     public NativeCommand(IntPtr command) { Pointer = command; }
     ~NativeCommand() { Ccw.ComRelease(Pointer); }
     public void Dispose() { GC.SuppressFinalize(this); Ccw.ComRelease(Pointer); }   /* for one that was made for a single call */
+    public override string ToString() => NativeObjects.Text(Pointer);
 
     public event EventHandler? CanExecuteChanged
     {
@@ -95,20 +96,30 @@ public static unsafe class NativeObjects
 
     static readonly Guid IID_IStringable = new("96369f54-8eb6-48f0-abce-c1b211e627c3");
 
+    /* what the method at SLOT (no arguments, one string) of the object's interface IID says; null without the interface, "" when it fails */
+    static string? Said(IntPtr p, Guid iid, int slot)
+    {
+        if (Ccw.QueryInterface(p, iid, out var asked) < 0) return null;
+        IntPtr h = IntPtr.Zero;
+        int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)asked)[slot])(asked, &h);
+        Ccw.ComRelease(asked);
+        var text = hr < 0 ? "" : HString.Read(h);
+        if (h != IntPtr.Zero) HString.Delete(h);
+        return text;
+    }
+
+    /* the text of an application's object where it is shown without a template or named for a screen reader, in the order of WinUI's public source
+     * (StringValueConverter::Convert and FrameworkElement::GetStringFromObject): its ICustomPropertyProvider's, its IStringable's, its runtime class
+     * name. Uno has one ToString for both, WinUI asks IStringable for names only. Never the name of the shim's wrapper. */
+    public static string Text(IntPtr p) => p == IntPtr.Zero ? ""
+        : Said(p, Iids.UI_Xaml_Data_ICustomPropertyProvider, 8) ?? Said(p, IID_IStringable, 6) ?? Said(p, Ccw.IID_IInspectable, 4) ?? "";
+
     /* for the log: the text of an application's object (IStringable, as .NET has it), or the number of a boxed enumeration
      * (IReference<Enum>) with its type, or nothing */
     static string Number(IntPtr boxed)
     {
         IntPtr h;
-        if (boxed != IntPtr.Zero && Ccw.QueryInterface(boxed, IID_IStringable, out var stringable) >= 0)
-        {
-            int got = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)stringable)[6])(stringable, &h);
-            Ccw.ComRelease(stringable);
-            if (got < 0) return "";
-            var text = HString.Read(h);
-            HString.Delete(h);
-            return $" \"{(text.Length > 60 ? text[..60] : text)}\"";
-        }
+        if (boxed != IntPtr.Zero && Said(boxed, IID_IStringable, 6) is { } text) return text.Length == 0 ? "" : $" \"{(text.Length > 60 ? text[..60] : text)}\"";
         if (boxed == IntPtr.Zero || Ccw.QueryInterface(boxed, Ccw.IID_IInspectable, out var inspectable) < 0) return "";
         int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)(*(IntPtr**)inspectable)[4])(inspectable, &h);
         Ccw.ComRelease(inspectable);

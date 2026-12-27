@@ -36,6 +36,7 @@ public sealed unsafe partial class NativeList : IList, INotifyCollectionChanged
 
     NativeList(IntPtr vector, bool bindable) { Pointer = vector; this.bindable = bindable; }
     ~NativeList() { Ccw.ComRelease(Pointer); }
+    public override string ToString() => NativeObjects.Text(Pointer);
 
     /* a list over p when it is one of the application's vectors, or null */
     public static NativeList? From(IntPtr p)

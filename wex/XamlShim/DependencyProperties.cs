@@ -206,6 +206,7 @@ sealed unsafe class NativeObject : System.Dynamic.DynamicObject, System.Componen
     }
     public override bool Equals(object? obj) => obj is NativeObject o && o.identity == identity;
     public override int GetHashCode() => identity.GetHashCode();
+    public override string ToString() => NativeObjects.Text(Pointer);
 
     IntPtr Property(string name)
     {
