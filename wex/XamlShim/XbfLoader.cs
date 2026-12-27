@@ -90,11 +90,14 @@ public static unsafe partial class XbfLoader
         }
 
         var content = top.Elements().Where(e => !e.Name.LocalName.Contains('.')).ToList();
-        if (target is not UI_Xaml_DependencyObject shim || content.Count == 0)
+        if (target is not UI_Xaml_DependencyObject shim)
         {
             Ccw.Log($"nothing loaded ({content.Count} content elements)");
             return 0;
         }
+        /* a root without content of its own (<local:SlotBase x:Class="App.Slot" ... Tag="{x:Bind ...}"/>) still has attributes,
+         * resources, handlers and bindings; its code sets the content later */
+        if (content.Count == 0) Ccw.Log("no content elements: only the root is loaded");
         /* a panel (Windows Terminal's TitlebarControl is a Grid): its children are read together, in one name scope, and moved */
         var panel = shim.UnoObject as UnoControls.Panel;
         if (content.Count > 1 && panel == null) Ccw.Log($"{content.Count} content elements: only the first is loaded");
@@ -102,7 +105,7 @@ public static unsafe partial class XbfLoader
         /* the connected objects of the root's resources and of its content (a menu flyout in the resources) */
         var scope = XamlConnection.Begin();
         var connected = scope.Objects;
-        Mux.UIElement built;
+        Mux.UIElement? built = null;
         try
         {
             /* the root's own resources (<Page.Resources>): the element's Resources, before its content is read, so
@@ -125,18 +128,21 @@ public static unsafe partial class XbfLoader
                 if (e.Descendants().Any(d => d.Name.LocalName == "ResourceDictionary" && d.Attribute("Source") != null))
                     InlineMerged(e, PackageFiles(), 0, Path.GetFileNameWithoutExtension(relative), removeMissing: false, FolderOf(named));
 
-            var element = Prepared(panel == null ? content[0] : new XElement(presentation + "Grid", content.Select(e => new XElement(e))), top);
-            using (var setters = SetterTargets.Begin())
-            using (RootBinding.Begin(shim.UnoObject))
+            if (content.Count > 0)
             {
-                built = (Mux.UIElement)Mux.Markup.XamlReader.Load(element.ToString());
-                setters.Join(top.Attribute(X + "Name")?.Value, shim.UnoObject,
-                             (top.Attribute(X + "Class")?.Value ?? Path.GetFileNameWithoutExtension(relative)).Split('.').Last(), deferred.Select(d => d.Name));
+                var element = Prepared(panel == null ? content[0] : new XElement(presentation + "Grid", content.Select(e => new XElement(e))), top);
+                using (var setters = SetterTargets.Begin())
+                using (RootBinding.Begin(shim.UnoObject))
+                {
+                    built = (Mux.UIElement)Mux.Markup.XamlReader.Load(element.ToString());
+                    setters.Join(top.Attribute(X + "Name")?.Value, shim.UnoObject,
+                                 (top.Attribute(X + "Class")?.Value ?? Path.GetFileNameWithoutExtension(relative)).Split('.').Last(), deferred.Select(d => d.Name));
+                }
             }
         }
         finally { scope.Dispose(); }
 
-        switch (shim.UnoObject)
+        if (built != null) switch (shim.UnoObject)
         {
         case UnoControls.UserControl user: user.Content = built; break;
         case UnoControls.ContentControl control: control.Content = built; break;
@@ -147,7 +153,7 @@ public static unsafe partial class XbfLoader
             break;
         default: Ccw.Log($"cannot set the content of {shim.UnoObject?.GetType().Name}"); return 0;
         }
-        if (deferred.Count > 0) DeferredLoad.Detach(deferred, built, shim.UnoObject, component, connected);
+        if (deferred.Count > 0 && built != null) DeferredLoad.Detach(deferred, built, shim.UnoObject, component, connected);
 
         if (connections.Count == 0 && rootConnection == null) return 0;
         XamlConnection.Register(relative, component);
