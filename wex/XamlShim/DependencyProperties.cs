@@ -135,14 +135,29 @@ static class NativeTypes
 
 /* A binding or an attribute whose target property has a type of the application (Media Player's DurationTextBlock.ViewModel, an interface; an IElementFactory,
  * which a DataTemplate is; a base class of the application's, which its stand-ins do not derive from) asks for a converter to that type, since no .NET object
- * is one: the object is the value, as it is, and the application gets its own. A text is not: that is for the type's metadata to read. All kinds of stand-in
- * name this converter. */
-sealed class NativeValueConverter : System.ComponentModel.TypeConverter
+ * is one: the object is the value, as it is, and the application gets its own. A text is read by the type's metadata, or becomes an address. All kinds of
+ * stand-in name this converter. */
+sealed class NativeValueConverter(Type type) : System.ComponentModel.TypeConverter
 {
+    /* TypeDescriptor gives the type; Uno's reader makes a converter without */
+    public NativeValueConverter() : this(typeof(object)) { }
+
     static bool Is(Type type) => !type.IsValueType && type != typeof(string);
     public override bool CanConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, Type sourceType) => Is(sourceType);
     public override object? ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value) =>
-        value != null && Is(value.GetType()) ? value : base.ConvertFrom(context, culture, value!);
+        value != null && Is(value.GetType()) ? value
+        : value is string text && FromText(NativeTypes.NativeName(type) ?? type.FullName ?? "", text) is { } read ? read
+        : base.ConvertFrom(context, culture, value!);
+
+    static object? FromText(string name, string text)
+    {
+        var comma = name.IndexOf(',');
+        if (comma > 0) name = name[..comma].Trim();
+        if (name is "System.Uri" or "Windows.Foundation.Uri") return Uri.TryCreate(text, UriKind.Absolute, out var address) ? address : null;
+        var value = NativeControls.FromText(name, text);
+        if (value == null) Ccw.Log($"\"{text}\" is no {name}");
+        return value;
+    }
 }
 
 /* a native object that is not a shim: kept alive while Uno holds the value */

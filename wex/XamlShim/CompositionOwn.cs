@@ -4,8 +4,8 @@
 // Composition classes Uno does not have. The generated members read and write the properties of the object behind a shim by name
 // (Reflect), so a plain object with those properties serves them:
 //   DropShadow             keeps its values and is not drawn; an animation of it is accepted and does nothing
-//   CompositionEffectFactory and CompositionEffectBrush   the brush is a transparent one that keeps its source parameters: the effect
-//                          is not drawn (the application's description of it is not read)
+//   CompositionEffectFactory and CompositionEffectBrush   of an effect that Uno does not draw (NativeEffects.cs): the brush is a transparent one
+//                          that keeps its source parameters
 //   ImplicitAnimationCollection   kept with its object; the animations do not start by themselves
 //   CompositionAnimationGroup, CompositionAnimation.Target and StartAnimationGroup   real: the group's animations are started on the
 //                          object, each on the property its Target names
@@ -156,10 +156,24 @@ public sealed class OwnEffectFactory(Muc.Compositor compositor) : OwnComposition
 
 public unsafe partial class UI_Composition_Compositor
 {
+    static readonly Guid blend = new("81c5b77b-13f8-4cdd-ad20-c890547ac65d");
+
     int EffectFactory(IntPtr effect, IntPtr* result)
     {
         *result = IntPtr.Zero;
         if (effect == IntPtr.Zero) return unchecked((int)0x80070057);
+        try
+        {
+            /* A blend is not given to Uno: with a backdrop brush as one of its sources (a grain over a card) it covers what lies under it, the card's
+             * picture, instead of taking it in. */
+            if (NativeEffect.Of(effect) is { } described && described.GetEffectId() != blend)
+            {
+                *result = Boxing.BoxAs(((Muc.Compositor)UnoObject!).CreateEffectFactory(described), Iids.UI_Composition_ICompositionEffectFactory);
+                if (Ccw.Calls) Ccw.Log($"effect: {described.GetEffectId()}, {described.GetSourceCount()} sources");
+                return 0;
+            }
+        }
+        catch (Exception e) { Ccw.Log($"effect: {e.Message.Split('\n')[0]}"); }
         Ccw.Log("effect: accepted, not drawn");
         return Give<UI_Composition_CompositionEffectFactory>(new OwnEffectFactory((Muc.Compositor)UnoObject!), Iids.UI_Composition_ICompositionEffectFactory, result);
     }
@@ -172,6 +186,11 @@ public unsafe partial class UI_Composition_CompositionEffectFactory
 {
     int IUI_Composition_ICompositionEffectFactory_Abi.CreateBrush(IntPtr* result)
     {
+        if (UnoObject is Muc.CompositionEffectFactory drawn)
+        {
+            *result = Boxing.BoxAs(drawn.CreateBrush(), Iids.UI_Composition_ICompositionEffectBrush);
+            return 0;
+        }
         /* a brush of Uno's, so that a visual takes it */
         var brush = ((OwnEffectFactory)UnoObject!).Compositor.CreateColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         var shim = Ccw.Wrap(brush, () => new UI_Composition_CompositionEffectBrush { UnoObject = brush });
@@ -193,7 +212,13 @@ public unsafe partial class UI_Composition_CompositionEffectBrush
         return 0;
     }
 
-    int IUI_Composition_ICompositionEffectBrush_Abi.SetSourceParameter(IntPtr name, IntPtr source) { sources[HString.Read(name)] = Shim.UnoOf(source); return 0; }
+    int IUI_Composition_ICompositionEffectBrush_Abi.SetSourceParameter(IntPtr name, IntPtr source)
+    {
+        var (place, brush) = (HString.Read(name), Shim.UnoOf(source));
+        sources[place] = brush;
+        if (UnoObject is Muc.CompositionEffectBrush drawn && brush is Muc.CompositionBrush filled) drawn.SetSourceParameter(place, filled);
+        return 0;
+    }
 }
 
 public unsafe partial class UI_Composition_CompositionObject

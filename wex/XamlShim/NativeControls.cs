@@ -1196,6 +1196,22 @@ public static unsafe partial class NativeControls
         finally { Ccw.ComRelease(type); }
     }
 
+    /* a text as a value of an application's type, or null when its metadata cannot read it */
+    internal static object? FromText(string type, string text)
+    {
+        var xamlType = XamlType(type);
+        if (xamlType == IntPtr.Zero) return null;
+        var h = HString.Create(text);
+        IntPtr value = IntPtr.Zero;
+        int hr = UI_Xaml_Markup_IXamlType_Call.CreateFromString(xamlType, h, &value);
+        HString.Delete(h);
+        Ccw.ComRelease(xamlType);
+        if (hr < 0 || value == IntPtr.Zero) return null;
+        var read = Boxing.UnboxObject(value);
+        Ccw.ComRelease(value);
+        return read;
+    }
+
     /* a value stand-in's text: the application's value of its type from that text becomes the native object */
     public static void SetText(object self, string type, string text)
     {

@@ -90,7 +90,7 @@ public static class SourceBinding
         var path = source is not Mux.Data.CollectionViewSource ? f[0] : f[0].Length == 0 ? "View" : "View.CurrentItem." + f[0];
         var binding = new Mux.Data.Binding { Source = source, Path = new Mux.PropertyPath(path) };
         if (Enum.TryParse<Mux.Data.BindingMode>(f[2], out var mode)) binding.Mode = mode;
-        if (f[3].Length > 0) binding.Converter = new ConverterBinding.LazyConverter(o, f[3]);
+        binding.Converter = f[3].Length > 0 ? new ConverterBinding.LazyConverter(o, f[3]) : new UnpackedValue();
         if (f[4].Length > 0) binding.ConverterParameter = f[4];
         Mux.Data.BindingOperations.SetBinding(o, dp, binding);
     }
@@ -141,4 +141,13 @@ public static class SourceBinding
             if (Ccw.Tracing) Ccw.Log($"source binding: {parent.Name.LocalName} {spec}");
         }
     }
+}
+
+/* A colour, a thickness, ... that an application keeps as an object (a property of type Object: IReference<Color>) for a target of that type; every
+ * other value as it is. Unbox leaves such an object alone: it is the application's. */
+sealed class UnpackedValue : Microsoft.UI.Xaml.Data.IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, string language) =>
+        value is NativeObject boxed && StructReference.Read(boxed.Pointer, targetType) is { } structure ? structure : value;
+    public object? ConvertBack(object? value, Type targetType, object? parameter, string language) => value;
 }
