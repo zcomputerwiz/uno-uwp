@@ -21,6 +21,9 @@ public unsafe partial class UI_Xaml_Media_Imaging_BitmapSource
     [DllImport("shcore.dll", ExactSpelling = true)]
     static extern int CreateStreamOverRandomAccessStream(IntPtr source, Guid* iid, IntPtr* stream);
 
+    static readonly System.Reflection.MethodInfo invalidate =
+        typeof(Microsoft.UI.Xaml.Media.ImageSource).GetMethod("InvalidateSource", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
     int IUI_Xaml_Media_Imaging_IBitmapSource_Abi.SetSource(IntPtr streamSource) => Load(streamSource);
 
     int IUI_Xaml_Media_Imaging_IBitmapSource_Abi.SetSourceAsync(IntPtr streamSource, IntPtr* result)
@@ -48,6 +51,9 @@ public unsafe partial class UI_Xaml_Media_Imaging_BitmapSource
         {
             Loading(data!);
             bitmap.SetSource(data!);
+            /* one that is shown already, without a picture so far or with another: Uno opens a source again when it is told that it changed, and tells a
+             * BitmapImage's not. The picture stayed empty, and an application that waits for ImageOpened waited on (the banner of the Store) */
+            if (bitmap is Imaging.BitmapImage) invalidate.Invoke(bitmap, null);
             if (Ccw.Calls) Ccw.Log($"BitmapSource: {data!.Length} bytes, {bitmap.PixelWidth}x{bitmap.PixelHeight}");
             return 0;
         }

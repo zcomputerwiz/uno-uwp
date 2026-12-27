@@ -2755,6 +2755,10 @@ static unsafe class SelfTest
         foreach (var asynchronous in new[] { false, true })
         {
             var image = new Mux.Media.Imaging.BitmapImage();
+            /* something shows it before it has its picture */
+            int opened = 0;
+            image.ImageOpened += (_, _) => opened++;
+            using var viewer = image.Subscribe(_ => { });
             IntPtr native = Ccw.Get(Shim.For(image), Iids.UI_Xaml_Media_Imaging_IBitmapSource), stream, source = IntPtr.Zero, action = IntPtr.Zero;
             fixed (byte* data = bmp) stream = SHCreateMemStream(data, (uint)bmp.Length);
             var iid = new Guid("905a0fe1-bc53-11df-8c49-001e4fc686da");
@@ -2767,6 +2771,8 @@ static unsafe class SelfTest
             }
             Check(hr == 0 && image.PixelWidth == 3 && image.PixelHeight == 2 && status == (asynchronous ? 1 : -1),
                   $"a picture from a native stream, {(asynchronous ? "SetSourceAsync" : "SetSource")}: {hr:x8}, {image.PixelWidth}x{image.PixelHeight}, action {status}");
+            for (int i = 0; i < 100 && opened == 0; i++) Thread.Sleep(20);
+            Check(opened == 1, $"a picture that is shown before it has its stream is opened: {opened} times");
             if (action != IntPtr.Zero) Ccw.ComRelease(action);
             if (source != IntPtr.Zero) Ccw.ComRelease(source);
             Ccw.ComRelease(stream);
