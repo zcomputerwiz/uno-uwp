@@ -1,3 +1,4 @@
+// Modified by WineExplorer contributors, 2026 (Apache License 2.0, section 4(b)); see WINEEXPLORER-CHANGES.md.
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 // MUX Reference SemanticZoomAutomationPeer_Partial.h, tag winui3/release/2.7.2, commit 1b5b1a0cc

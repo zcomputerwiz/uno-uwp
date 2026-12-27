@@ -1,4 +1,5 @@
-﻿#nullable enable
+﻿// Modified by WineExplorer contributors, 2026 (Apache License 2.0, section 4(b)); see WINEEXPLORER-CHANGES.md.
+#nullable enable
 
 // MUX Reference UIElementLayout.cpp (ComputeUnidimensionalMaxViewport, ComputeUnidimensionalBringIntoViewDistance), microsoft-ui-xaml main
 
@@ -14,7 +15,12 @@ namespace Microsoft.UI.Xaml
 		private readonly FrameworkElement? _element;
 		private List<Rect>? _viewports;
 
-		internal EffectiveViewportChangedEventArgs(Rect effectiveViewport, FrameworkElement? element = null)
+		// Uno's own, for the assemblies of the package that this one is used with
+		internal EffectiveViewportChangedEventArgs(Rect effectiveViewport) : this(effectiveViewport, null)
+		{
+		}
+
+		internal EffectiveViewportChangedEventArgs(Rect effectiveViewport, FrameworkElement? element)
 		{
 			EffectiveViewport = effectiveViewport;
 			_element = element;

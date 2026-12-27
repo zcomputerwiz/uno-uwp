@@ -1,4 +1,5 @@
-﻿namespace Microsoft.UI.Xaml.Controls.Primitives;
+﻿// Modified by WineExplorer contributors, 2026 (Apache License 2.0, section 4(b)); see WINEEXPLORER-CHANGES.md.
+namespace Microsoft.UI.Xaml.Controls.Primitives;
 
 partial class Selector
 {

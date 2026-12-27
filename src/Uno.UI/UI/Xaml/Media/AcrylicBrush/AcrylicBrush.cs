@@ -1,4 +1,5 @@
-﻿using Color = Windows.UI.Color;
+﻿// Modified by WineExplorer contributors, 2026 (Apache License 2.0, section 4(b)); see WINEEXPLORER-CHANGES.md.
+using Color = Windows.UI.Color;
 using System;
 using System.IO;
 using Windows.UI;

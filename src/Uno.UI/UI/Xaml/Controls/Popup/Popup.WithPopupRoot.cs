@@ -1,4 +1,5 @@
-﻿using Uno.Extensions;
+﻿// Modified by WineExplorer contributors, 2026 (Apache License 2.0, section 4(b)); see WINEEXPLORER-CHANGES.md.
+using Uno.Extensions;
 using Uno.Disposables;
 using Uno.Foundation.Logging;
 using Microsoft.UI.Xaml.Controls.Primitives;

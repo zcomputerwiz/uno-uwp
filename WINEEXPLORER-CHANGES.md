@@ -1,13 +1,14 @@
-# WineExplorer changes to Uno.UI 7.0.65
+# WineExplorer changes to Uno.UI and Uno.UI.Composition 7.0.65
 
 This branch, `wex/uno-ui-7.0.65`, is Uno Platform's `release/stable/7.0` at commit
 30034eefe42ecf5f3e3fff7d49a05340aaa0152e, the commit the Uno.WinUI 7.0.65 NuGet package was built from, with the
 changes below. Uno Platform is licensed under the Apache License 2.0 (`License.md`); these are the changes required
-by its section 4(b). Each changed file carries a notice at its top, and the changed lines are marked
-`WINEEXPLORER CHANGE`.
+by its section 4(b). Each changed file carries a notice at its top (`build-uno-ui.ps1` checks it); lines changed for one of the
+earlier points are marked `WINEEXPLORER CHANGE`.
 
-WineExplorer builds only `Uno.UI.dll` (net10.0) from this branch and ships it in place of the package's `Uno.UI.dll`;
-every other Uno assembly is the unchanged 7.0.65 package.
+WineExplorer builds `Uno.UI.dll` and `Uno.UI.Composition.dll` (net10.0) from this branch and ships them in place of the package's;
+every other Uno assembly is the unchanged 7.0.65 package. Their members that other assemblies can use are all kept
+(`check-members.ps1`).
 
 ## Changes
 
@@ -288,3 +289,9 @@ every other Uno assembly is the unchanged 7.0.65 package.
     `Setter.cs`, `Media/Animation/Timeline.cs`), and objects without a `Name` property: a template is one name scope. `FindName`
     does not look into submenus, so such a setter did nothing.
 34. The focus frame is hidden until an element has the focus by the keyboard (`Controls/FocusVisual/SystemFocusVisual.cs`).
+35. `CompositionVisualSurface` draws its source without the source's own opacity and visibility and those of its ancestors, and with the opacity
+    of the sprite that shows it (`src/Uno.UI.Composition/Composition/Visual.skia.cs`, `CompositionVisualSurface.skia.cs`), as measured on
+    Windows 10 22H2. The toolkit's `OpacityMaskView` hides its content so and shows the picture: nothing was seen. The walk for it leaves the state of
+    the frame alone; a source that contains its own picture is drawn once in it and no longer ends the program.
+36. `CompositionMaskBrush` counts the opacity once (`CompositionMaskBrush.skia.cs`), not in the source and in the mask.
+37. `CompositionObject.PropagateChanged` goes on when a listener made the list of listeners shorter (`CompositionObject.Context.cs`).
