@@ -686,6 +686,7 @@ static unsafe class SelfTest
             ItemsAsAnObject();
             ListsOfObjects();
             PromisedInterfaces();
+        CompositorAsDevice();
             ListsOfValues();
             ScrollPositionOfAViewer();
             DatesAndTimes();
@@ -2627,6 +2628,31 @@ static unsafe class SelfTest
         Check(p != IntPtr.Zero && Boxing.Unbox(p) == Mux.UIElement.PointerPressedEvent,
               $"UIElement.PointerPressedEvent boxes as IRoutedEvent and back {error}");
         if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* the compositor is a DirectComposition device too, the same object, and is still a Compositor first */
+    static void CompositorAsDevice()
+    {
+        var abi = Boxing.BoxAs(Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor, Iids.UI_Composition_ICompositor);
+        int hr = Ccw.QueryInterface(abi, UI_Composition_Compositor.IID_IDCompositionDevice, out var device);
+        Check(abi != IntPtr.Zero && hr == 0 && device != IntPtr.Zero, $"the compositor as IDCompositionDevice: {hr:x8}");
+        if (hr < 0) return;
+        var v = *(IntPtr**)device;
+        int commit = ((delegate* unmanaged[Stdcall]<IntPtr, int>)v[3])(device), wait = ((delegate* unmanaged[Stdcall]<IntPtr, int>)v[4])(device), valid = 0;
+        UI_Composition_Compositor.FrameStatistics s = default;
+        int frames = ((delegate* unmanaged[Stdcall]<IntPtr, UI_Composition_Compositor.FrameStatistics*, int>)v[5])(device, &s);
+        int state = ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)v[26])(device, &valid);
+        IntPtr visual = 1, surface = 1;
+        int none = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)v[7])(device, &visual);
+        int none5 = ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int, int, IntPtr*, int>)v[8])(device, 1, 1, 87, 1, &surface);
+        Check(commit == 0 && wait == 0 && frames == 0 && s.TimeFrequency > 0 && s.NextEstimatedFrameTime > s.LastFrameTime && state == 0 && valid == 1
+              && none == unchecked((int)0x80004001) && none5 == none && visual == IntPtr.Zero && surface == IntPtr.Zero,
+              $"the device: commit {commit:x8}, wait {wait:x8}, statistics {frames:x8}, state {state:x8} {valid}, a visual {none:x8}, a surface {none5:x8}");
+        hr = Ccw.QueryInterface(device, Iids.UI_Composition_ICompositor, out var back);
+        Check(hr == 0 && back == abi, $"and back to the Compositor: {hr:x8}, the same {back == abi}");
+        if (hr == 0) Ccw.ComRelease(back);
+        Ccw.ComRelease(device);
+        Ccw.ComRelease(abi);
     }
 
     /* an image brush over a SurfaceImageSource larger than its backing bitmap places the backing at the source's top
