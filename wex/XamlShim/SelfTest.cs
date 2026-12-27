@@ -4,6 +4,7 @@
 // "XamlShim.exe --selftest FILE": checks of shim rules that need no application, through the native vtables an
 // application calls. One line per check ("ok" or "FAIL"), then a summary; the exit code is the number of failures.
 
+using Muc = Microsoft.UI.Composition;
 using Mux = Microsoft.UI.Xaml;
 
 namespace XamlShim.Abi;
@@ -1428,6 +1429,60 @@ static unsafe class SelfTest
         set.InsertScalar("W", 80);
         Check(started && first == new System.Numerics.Vector2(40, 10) && second == new System.Numerics.Vector2(60, 10) && shape.Size == second,
               $"a clip's size follows its expression until it is stopped: {first}, {second}, {shape.Size}");
+
+        /* the values back, the state of one that is not there (2) and of one of another type (1) */
+        set.InsertColor("C", Windows.UI.Color.FromArgb(1, 2, 3, 4));
+        set.InsertBoolean("On", true);
+        var asked = (IUI_Composition_ICompositionPropertySet_Abi)Shim.For(set);
+        unsafe
+        {
+            float number; UI_Color color; byte on; int s1, s2, s3, s4, s5;
+            var keys = new[] { HString.Create("W"), HString.Create("C"), HString.Create("On"), HString.Create("None") };
+            asked.TryGetScalar(keys[0], &number, &s1);
+            asked.TryGetColor(keys[1], &color, &s2);
+            ((IUI_Composition_ICompositionPropertySet2_Abi)Shim.For(set)).TryGetBoolean(keys[2], &on, &s3);
+            float none; System.Numerics.Vector2 other2;
+            asked.TryGetScalar(keys[3], &none, &s4);
+            asked.TryGetVector2(keys[0], &other2, &s5);
+            Check(number == 80 && color is { A: 1, R: 2, G: 3, B: 4 } && on == 1 && (s1, s2, s3, s4, s5) == (0, 0, 0, 2, 1), $"values of a property set: {number}, {color.R}, {on}, states {s1} {s2} {s3} {s4} {s5}");
+            foreach (var k in keys) HString.Delete(k);
+        }
+
+        /* every kind of object can be referred to, also one with properties that Uno cannot even read */
+        var refused = new List<string>();
+        foreach (var o in new Muc.CompositionObject[] { compositor.CreateSpriteVisual(), compositor.CreateShapeVisual(), compositor.CreateSpriteShape(), compositor.CreateInsetClip(), compositor.CreateColorBrush(),
+                 compositor.CreateEllipseGeometry(), compositor.CreateRectangleGeometry(), compositor.CreateLinearGradientBrush(), compositor.CreateColorGradientStop(), set, shape })
+            try { AnimatedProperties.Show(o); } catch (Exception e) { refused.Add(o.GetType().Name + ": " + (e.InnerException ?? e).Message); }
+        Check(refused.Count == 0, $"objects that an expression can refer to: {string.Join("; ", refused)}");
+
+        /* as an application does it: a part of the offset from the shape's own size, which it then writes; and a value of the set that both follow. Uno dropped the
+         * first error, and InsertScalar or put_Size failed (the Store's banner: its measure ended there, and the items were arranged at NaN) */
+        var other = compositor.CreateRoundedRectangleGeometry();
+        var face = (IUI_Composition_ICompositionRoundedRectangleGeometry_Abi)Shim.For(other);
+        var half = compositor.CreateExpressionAnimation("shape.Size.X / 2 + p.W");
+        var shim = Ccw.GetDefault(Shim.For(other));
+        var values = Ccw.GetDefault(Shim.For(set));
+        var native = Ccw.GetDefault(Shim.For(half));
+        int hr = 0;
+        void Do(int result) { if (hr >= 0) hr = result; }
+        var names = new[] { HString.Create("shape"), HString.Create("p"), HString.Create("Offset.X"), HString.Create("W") };
+        Do(((IUI_Composition_ICompositionAnimation_Abi)Shim.For(half)).SetReferenceParameter(names[0], shim));
+        Do(((IUI_Composition_ICompositionAnimation_Abi)Shim.For(half)).SetReferenceParameter(names[1], values));
+        Do(((IUI_Composition_ICompositionObject_Abi)Shim.For(other)).StartAnimation(names[2], native));
+        string after = $"{other.Offset}";
+        string error = "";
+        try
+        {
+            Do(face.put_Size(new() { X = 100, Y = 20 }));
+            after += $", {other.Offset}";
+            Do(((IUI_Composition_ICompositionPropertySet_Abi)Shim.For(set)).InsertScalar(names[3], 5));
+            after += $", {other.Offset}";
+        }
+        catch (Exception e) { error = (e.InnerException ?? e).Message; }
+        Check(hr == 0 && error == "" && after == "<80, 0>, <130, 0>, <55, 0>" && other.Size.X == 100,
+              $"an offset that follows the shape's own size and another value: {hr:x8} {error} {after}");
+        foreach (var n in names) HString.Delete(n);
+        foreach (var p in new[] { shim, values, native }) Ccw.ComRelease(p);
     }
 
     /* points and numbers through the ABI, in the order an application uses: append, read, find, replace, a view, an iterator, past the end */

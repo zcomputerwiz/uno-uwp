@@ -101,7 +101,7 @@ public unsafe partial class UI_Composition_CompositionAnimation
         var animation = (Muc.CompositionAnimation)UnoObject!;
         switch (Boxing.Unbox(source))
         {
-            case Muc.CompositionObject composition: animation.SetReferenceParameter(name, composition); return 0;
+            case Muc.CompositionObject composition: AnimatedProperties.Show(composition); animation.SetReferenceParameter(name, composition); return 0;
             case Microsoft.UI.Xaml.UIElement element: animation.SetReferenceParameter(name, ElementInExpressions.Of(element)); return 0;
             case var other: Ccw.Log($"SetExpressionReferenceParameter {name}: {other?.GetType().Name ?? "null"} is left out"); return 0;
         }
@@ -238,19 +238,14 @@ public unsafe partial class UI_Composition_CompositionObject
     {
         var name = HString.Read(propertyName);
         if (Shim.UnoOf(animation) is not Muc.CompositionAnimation a) return unchecked((int)0x80070057);
-        try { Start(name, a); }
+        try
+        {
+            /* a property that Uno does not animate (Expressions.cs) */
+            if (UnoObject is Muc.CompositionObject o && AnimatedProperties.Start(o, name, a)) return 0;
+            Start(name, a);
+        }
         catch (Exception e)
         {
-            try
-            {
-                /* a property that Uno does not animate (Expressions.cs) */
-                if (UnoObject is Muc.CompositionObject o)
-                {
-                    o.StopAnimation(name);
-                    if (AnimatedProperties.Start(o, name, a)) return 0;
-                }
-            }
-            catch (Exception again) { e = again; }
             Ccw.Log($"StartAnimation: {UnoObject?.GetType().Name}.{name}: {e.Message.Split('\n')[0]}");
         }
         return 0;

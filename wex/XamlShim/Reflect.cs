@@ -271,7 +271,9 @@ public static class Reflect
         var (target, property) = Find(shim, name);
         var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
         LocalValues.Replace(target, name);
-        property.SetValue(target, StructConvert.ToUno(value, type));
+        var structure = StructConvert.ToUno(value, type);
+        if (target is Microsoft.UI.Composition.CompositionObject composition) AnimatedProperties.Written(composition, name, structure);
+        property.SetValue(target, structure);
     }
 
     public static void Set(object shim, string name, object? value)

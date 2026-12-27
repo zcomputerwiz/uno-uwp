@@ -138,43 +138,70 @@ static class Expressions
         }
     }
 }
-
 static class AnimatedProperties
 {
     const BindingFlags inside = BindingFlags.Instance | BindingFlags.NonPublic;
     static readonly FieldInfo? animations = typeof(Muc.CompositionObject).GetField("_animations", inside);
     static readonly EventInfo? frame = typeof(Muc.CompositionAnimation).GetEvent("AnimationFrame", inside);
-    static readonly ConditionalWeakTable<Muc.CompositionObject, Dictionary<string, Muc.CompositionPropertySet>> sets = new();
+    static readonly MethodInfo? animatable = typeof(Muc.CompositionObject).GetMethod("GetAnimatableProperty", inside, [typeof(string), typeof(string)]);
+    /* for a class, the properties that Uno neither animates nor reads in an expression (all of a rounded rectangle's) */
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, PropertyInfo[]> missing = new();
+    static readonly ConditionalWeakTable<Muc.CompositionObject, object> shown = new();
 
-    /* the animation on a property set with the object's value; false when the object has no such property */
+    static PropertyInfo[] Missing(Muc.CompositionObject target) => animatable == null || target is Muc.CompositionPropertySet ? [] : missing.GetOrAdd(target.GetType(), type =>
+        [.. type.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0 &&
+            (p.PropertyType == typeof(float) || p.PropertyType == typeof(System.Numerics.Vector2) || p.PropertyType == typeof(System.Numerics.Vector3) || p.PropertyType == typeof(Windows.UI.Color))).Where(p =>
+        {
+            try { p.GetValue(target); }
+            catch (TargetInvocationException) { return false; }   /* not implemented at all (Visual.RelativeOffsetAdjustment) */
+            try { animatable.Invoke(target, [p.Name, ""]); return false; }
+            catch (TargetInvocationException) { return true; }
+        })]);
+
+    /* Uno looks a property that it does not know up in the object's own property set: the missing ones are put there with their values, before an animation is started
+     * on the object or refers to it. */
+    internal static void Show(Muc.CompositionObject target)
+    {
+        if (Missing(target) is not { Length: > 0 } properties || !shown.TryAdd(target, target)) return;
+        foreach (var p in properties) Put(target.Properties, p.Name, p.GetValue(target));
+    }
+
+    /* a value that the application sets; an animation of the whole property ends with it (Uno's set does that) */
+    internal static void Written(Muc.CompositionObject target, string name, object? value)
+    {
+        if (shown.TryGetValue(target, out _) && Missing(target).Any(p => p.Name == name)) Put(target.Properties, name, value);
+    }
+
+    static void Put(Muc.CompositionPropertySet set, string name, object? value)
+    {
+        switch (value)
+        {
+            case float v: set.InsertScalar(name, v); break;
+            case System.Numerics.Vector2 v: set.InsertVector2(name, v); break;
+            case System.Numerics.Vector3 v: set.InsertVector3(name, v); break;
+            case Windows.UI.Color v: set.InsertColor(name, v); break;
+        }
+    }
+
+    static object? Get(Muc.CompositionPropertySet set, string name, Type type)
+    {
+        if (type == typeof(float)) return set.TryGetScalar(name, out var v) == Muc.CompositionGetValueStatus.Succeeded ? v : null;
+        if (type == typeof(System.Numerics.Vector2)) return set.TryGetVector2(name, out var v) == Muc.CompositionGetValueStatus.Succeeded ? v : null;
+        if (type == typeof(System.Numerics.Vector3)) return set.TryGetVector3(name, out var v) == Muc.CompositionGetValueStatus.Succeeded ? v : null;
+        return set.TryGetColor(name, out var c) == Muc.CompositionGetValueStatus.Succeeded ? c : null;
+    }
+
+    /* the animation on the property set, each value of it given to the object; false when Uno animates the property itself. Asked before Uno's own start, which
+     * drops the error of the first value: the next change of what the animation refers to then failed in the application's call. */
     internal static bool Start(Muc.CompositionObject target, string name, Muc.CompositionAnimation animation)
     {
         var whole = name.Split('.')[0];
-        if (animations == null || frame == null || target.GetType().GetProperty(whole, BindingFlags.Instance | BindingFlags.Public) is not { CanWrite: true, CanRead: true } property) return false;
-        Stop(target, name);
-        /* one set for a property, whose parts may have animations of their own (Size.X, Size.Y) */
-        var own = sets.GetOrCreateValue(target);
-        if (!own.TryGetValue(whole, out var set))
-        {
-            set = target.Compositor.CreatePropertySet();
-            switch (property.GetValue(target))
-            {
-                case float v: set.InsertScalar(whole, v); break;
-                case System.Numerics.Vector2 v: set.InsertVector2(whole, v); break;
-                case System.Numerics.Vector3 v: set.InsertVector3(whole, v); break;
-                case Windows.UI.Color v: set.InsertColor(whole, v); break;
-                default: return false;
-            }
-            own[whole] = set;
-        }
+        if (animations == null || frame == null || Missing(target).FirstOrDefault(p => p.Name.Equals(whole, StringComparison.OrdinalIgnoreCase)) is not { } property) return false;
+        Show(target);
+        var set = target.Properties;
         void Copy()
         {
-            object? value = null;
-            if (property.PropertyType == typeof(float)) { if (set.TryGetScalar(whole, out var v) == Muc.CompositionGetValueStatus.Succeeded) value = v; }
-            else if (property.PropertyType == typeof(System.Numerics.Vector2)) { if (set.TryGetVector2(whole, out var v) == Muc.CompositionGetValueStatus.Succeeded) value = v; }
-            else if (property.PropertyType == typeof(System.Numerics.Vector3)) { if (set.TryGetVector3(whole, out var v) == Muc.CompositionGetValueStatus.Succeeded) value = v; }
-            else if (set.TryGetColor(whole, out var v) == Muc.CompositionGetValueStatus.Succeeded) value = v;
-            if (value != null && !value.Equals(property.GetValue(target))) property.SetValue(target, value);
+            if (Get(set, whole, property.PropertyType) is { } value && !value.Equals(property.GetValue(target))) property.SetValue(target, value);
         }
         set.StartAnimation(name, animation);
         Copy();
@@ -186,7 +213,7 @@ static class AnimatedProperties
 
     internal static void Stop(Muc.CompositionObject target, string name)
     {
-        if (sets.TryGetValue(target, out var own) && own.TryGetValue(name.Split('.')[0], out var set)) set.StopAnimation(name);
+        if (shown.TryGetValue(target, out _)) target.Properties.StopAnimation(name);
     }
 }
 

@@ -101,6 +101,18 @@ public unsafe partial class UI_Composition_CompositionPropertySet
 {
     Muc.CompositionPropertySet Set => (Muc.CompositionPropertySet)UnoObject!;
 
+    int IUI_Composition_ICompositionPropertySet_Abi.TryGetScalar(IntPtr propertyName, float* value, int* result)
+    {
+        *result = (int)Set.TryGetScalar(HString.Read(propertyName), out var found);
+        *value = found;
+        return 0;
+    }
+    int IUI_Composition_ICompositionPropertySet2_Abi.TryGetBoolean(IntPtr propertyName, byte* value, int* result)
+    {
+        *result = (int)Set.TryGetBoolean(HString.Read(propertyName), out var found);
+        *value = found ? (byte)1 : (byte)0;
+        return 0;
+    }
     int IUI_Composition_ICompositionPropertySet_Abi.TryGetMatrix3x2(IntPtr propertyName, System.Numerics.Matrix3x2* value, int* result)
     {
         *result = (int)Set.TryGetMatrix3x2(HString.Read(propertyName), out var found);
