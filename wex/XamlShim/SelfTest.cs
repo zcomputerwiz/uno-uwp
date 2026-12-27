@@ -679,6 +679,7 @@ static unsafe class SelfTest
             BindingsOfADictionary();
             NamedTemplatesOfADictionary();
             PageWithoutContent();
+            QuestionsToMetadata();
             SettersOfWinUi2();
             PropertyOfWinUi2Library();
             MergedClassOneByOne();
@@ -1314,6 +1315,36 @@ static unsafe class SelfTest
         Check(marked && string.Join(" ", application.Heard) == "component 3 TextBlock bindings for 2 ContentControl bindings 3 TextBlock",
               $"compiled bindings in the template of a dictionary: {string.Join(" ", application.Heard)}");
     }
+    /* what an application's metadata is not asked for: to make a value that cannot be made without its text (an enumeration), and the base type of the
+     * root; it answers both with an exception */
+    static void QuestionsToMetadata()
+    {
+        var asked = new List<string>();
+        NativeControls.Construct(new OwnTypeInMetadata(), "Own.Colour", Ccw.Get(new XamlTypeOfTest("Own.Colour", asked), Iids.UI_Xaml_Markup_IXamlType));
+        var plain = Ccw.Get(new XamlTypeOfTest("Own.Model", asked, "Object"), Iids.UI_Xaml_Markup_IXamlType);
+        var found = NativeControls.WindowsBase(plain);
+        var button = Ccw.Get(new XamlTypeOfTest("Own.Button", asked, "Windows.UI.Xaml.Controls.Button"), Iids.UI_Xaml_Markup_IXamlType);
+        var framework = NativeControls.WindowsBase(button);
+        Ccw.ComRelease(plain);
+        Ccw.ComRelease(button);
+        Check(string.Join(" ", asked) == "base:Own.Model base:Own.Button" && found == null && framework == "Windows.UI.Xaml.Controls.Button",
+              $"questions to an application's metadata: {string.Join(" ", asked)}, bases {found ?? "none"} and {framework ?? "none"}");
+    }
+    sealed unsafe class XamlTypeOfTest(string name, List<string> asked, string? parent = null) : ShimObject, IUI_Xaml_Markup_IXamlType_Abi
+    {
+        internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces =>
+            [(UI_Xaml_Markup_IXamlType_Vtbl.Iid, UI_Xaml_Markup_IXamlType_Vtbl.Vtbl, UI_Xaml_Markup_IXamlType_Vtbl.Implements)];
+        int IUI_Xaml_Markup_IXamlType_Abi.get_FullName(IntPtr* result) { *result = HString.Create(name); return 0; }
+        int IUI_Xaml_Markup_IXamlType_Abi.get_IsConstructible(byte* result) { *result = 0; return 0; }
+        int IUI_Xaml_Markup_IXamlType_Abi.ActivateInstance(IntPtr* result) { asked.Add("make:" + name); *result = IntPtr.Zero; return unchecked((int)0x80004001); }
+        int IUI_Xaml_Markup_IXamlType_Abi.get_BaseType(IntPtr* result)
+        {
+            asked.Add("base:" + name);
+            *result = parent == null ? IntPtr.Zero : Ccw.Get(new XamlTypeOfTest(parent, asked), Iids.UI_Xaml_Markup_IXamlType);
+            return parent == null ? unchecked((int)0x80004001) : 0;
+        }
+    }
+
     /* a page whose file has no content element: its code sets the content later, but its attributes, resources and bindings are there */
     static void PageWithoutContent()
     {

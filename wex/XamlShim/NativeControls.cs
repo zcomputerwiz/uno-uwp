@@ -1158,7 +1158,12 @@ public static unsafe partial class NativeControls
     public static void Construct(object self, string fullName)
     {
         var xamlType = XamlType(fullName);
-        if (xamlType == IntPtr.Zero) return;
+        if (xamlType != IntPtr.Zero) Construct(self, fullName, xamlType);
+    }
+
+    /* takes the reference on xamlType */
+    internal static void Construct(object self, string fullName, IntPtr xamlType)
+    {
         /* a value written as an element (an enumeration): its text makes it (SetText), it cannot be made without */
         byte constructible;
         if (UI_Xaml_Markup_IXamlType_Call.get_IsConstructible(xamlType, &constructible) >= 0 && constructible == 0)
@@ -1252,7 +1257,7 @@ public static unsafe partial class NativeControls
 
     /* the full name of the nearest framework base of a XAML type, or null: Windows.UI.Xaml's, or a class of WinUI 2 the shim
      * serves (VirtualizingLayout, NavigationView) */
-    static string? WindowsBase(IntPtr xamlType)
+    internal static string? WindowsBase(IntPtr xamlType)
     {
         Ccw.ComAddRef(xamlType);
         for (var t = xamlType; t != IntPtr.Zero;)
