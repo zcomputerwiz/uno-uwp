@@ -210,6 +210,40 @@ static class Expressions
         }
     }
 }
+/* this.Target in a formula: Uno finds the object, but does not hear when a value of it changes, and the formula keeps the result of its start. It gets the
+ * object under a name while the animation is started, as an application would refer to it; Uno takes a copy of an expression at its start. A formula that reads
+ * the property it is for stays as it is: hearing of its own result, it would never end. */
+readonly ref partial struct OwnTarget
+{
+    internal const string Reference = "this__target";
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bthis\s*\.\s*target\b(?:\s*\.\s*(\w+))?",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex Pattern();
+    readonly Muc.ExpressionAnimation? animation;
+    readonly string text;
+
+    OwnTarget(Muc.ExpressionAnimation animation, string text) { this.animation = animation; this.text = text; }
+
+    internal static OwnTarget Name(Muc.CompositionAnimation started, Muc.CompositionObject target, string property)
+    {
+        if (started is not Muc.ExpressionAnimation animation || animation.Expression is not { } text || !text.Contains("target", StringComparison.OrdinalIgnoreCase)) return default;
+        var uses = Pattern().Matches(text);
+        var own = property.Split('.')[0];
+        if (uses.Count == 0 || uses.Any(m => m.Groups[1].Value.Equals(own, StringComparison.OrdinalIgnoreCase))) return default;
+        var result = new OwnTarget(animation, text);
+        animation.SetReferenceParameter(Reference, target);
+        animation.Expression = Pattern().Replace(text, m => m.Groups[1].Success ? $"{Reference}.{m.Groups[1].Value}" : Reference);
+        return result;
+    }
+
+    public void Dispose()
+    {
+        if (animation == null) return;
+        animation.Expression = text;
+        animation.SetReferenceParameter(Reference, animation);     /* Uno cannot take a name back: something that does not keep the target alive */
+    }
+}
+
 static class AnimatedProperties
 {
     const BindingFlags inside = BindingFlags.Instance | BindingFlags.NonPublic;

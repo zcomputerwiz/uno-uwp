@@ -206,6 +206,7 @@ sealed unsafe class NativeTrackerOwner : Interactions.IInteractionTrackerOwner
         if (args is Interactions.InteractionTrackerInertiaStateEnteredArgs inertia) Rests(tracker, inertia.NaturalRestingPosition, inertia.NaturalRestingScale);
         else if (args is not Interactions.InteractionTrackerValuesChangedArgs || !running) Rests(tracker, tracker.Position, tracker.Scale);
         if (args is not Interactions.InteractionTrackerValuesChangedArgs) running = args is Interactions.InteractionTrackerInertiaStateEnteredArgs;
+        if (Ccw.Calls) Ccw.Log($"tracker {args.GetType().Name}: position {tracker.Position}, up to {tracker.MaxPosition}");
         if (Pointer == IntPtr.Zero) return;
         IntPtr sender = Boxing.BoxAs(tracker, Iids.UI_Composition_Interactions_IInteractionTracker), given = Boxing.BoxAs(args, argsIid);
         try

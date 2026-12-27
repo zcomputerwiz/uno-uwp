@@ -237,6 +237,8 @@ public unsafe partial class UI_Composition_CompositionObject
     void Start(string property, Muc.CompositionAnimation animation)
     {
         if (UnoObject is not Muc.CompositionObject o) return;
+        if (Ccw.Calls && animation is Muc.ExpressionAnimation formula) Ccw.Log($"formula {o.GetType().Name}.{property} = {formula.Expression}");
+        using var target = OwnTarget.Name(animation, o, property);
         /* a value of an effect; a property that Uno does not animate (Expressions.cs) */
         if (o is Muc.CompositionEffectBrush brush && EffectValues.Start(brush, property, animation) || AnimatedProperties.Start(o, property, animation)) return;
         o.StartAnimation(property, animation);

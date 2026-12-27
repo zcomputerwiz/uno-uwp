@@ -676,6 +676,7 @@ static unsafe class SelfTest
             ValueOfOwnType();
             TextOfOwnObjects();
             PlacesOfElements();
+            FormulasOfTheTarget();
             ContainersOfThePackage();
             TimesOfOwnProperties();
             LinkToPlayer();
@@ -1517,6 +1518,28 @@ static unsafe class SelfTest
         set.StartAnimation("At", animation);
         set.TryGetScalar("At", out var first);
         Check(first == 2 * 31 + 42, $"the place of an element in a formula, {animation.Expression}: {first}");
+    }
+
+    /* this.Target: the formula follows a value of the object it runs on, also through another formula of it; one that reads its own property ends */
+    static void FormulasOfTheTarget()
+    {
+        var compositor = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        var set = compositor.CreatePropertySet();
+        foreach (var name in new[] { "Place", "Lerp", "Width", "Count" }) set.InsertScalar(name, 1);
+        void Start(string property, string text)
+        {
+            var animation = compositor.CreateExpressionAnimation(text);
+            using (OwnTarget.Name(animation, set, property)) set.StartAnimation(property, animation);
+            Check(animation.Expression == text, $"the formula of {property} is as it was given: {animation.Expression}");
+        }
+        Start("Lerp", "This.Target.Place / 10");
+        Start("Width", "100 - 50 * this.Target.Lerp");
+        Start("Count", "this.Target.Count + 1");
+        set.InsertScalar("Place", 10);
+        set.TryGetScalar("Lerp", out var lerp);
+        set.TryGetScalar("Width", out var width);
+        set.TryGetScalar("Count", out var count);
+        Check(lerp == 1 && width == 50 && count == 2, $"formulas of the object they run on: {lerp}, {width}, {count}");
     }
 
     /* a plain object of the application that names a number of its own dictionary */
