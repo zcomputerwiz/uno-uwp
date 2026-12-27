@@ -427,7 +427,24 @@ public static unsafe partial class NativeControls
                         StandIn(extension);
         }
         PlainObjectResources(root, type => typeof(NativeStandInObject).IsAssignableFrom(StandIn(type)));
+        /* An application's class registers its attached properties in its static constructor. When the page is the first to use one, nothing has run that yet,
+         * and Uno's reader left the attribute out without a word. FindProperty has it run, as the XAML framework does before it looks a type's properties up. */
+        foreach (var (owner, member) in AttachedUses(root, ApplicationType))
+            if (attachedUsed.Add((owner, member)) && StandIn(owner) != null && IsAttachable(owner, member)) FindProperty(owner, member);
     }
+
+    static readonly HashSet<(string Owner, string Member)> attachedUsed = new();
+
+    /* the attached properties of the application that a page sets as attributes: <Border my:CardPanel.Part="Content"> */
+    internal static IEnumerable<(string Owner, string Member)> AttachedUses(XElement root, Func<XNamespace, string, string?> applicationType) =>
+        from e in root.DescendantsAndSelf()
+        from a in e.Attributes()
+        where !a.IsNamespaceDeclaration && a.Name.Namespace != XNamespace.None
+        let dot = a.Name.LocalName.IndexOf('.')
+        where dot > 0
+        let owner = applicationType(a.Name.Namespace, a.Name.LocalName[..dot])
+        where owner != null
+        select (owner, a.Name.LocalName[(dot + 1)..]);
 
     /* the stand-in of an application control, or null (not a XAML control of the application, or no application yet:
      * then nothing is remembered) */

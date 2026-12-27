@@ -114,7 +114,25 @@ public unsafe partial class UI_Xaml_Hosting_ElementCompositionPreview_Factory
     }
 
     public int GetScrollViewerManipulationPropertySet(IntPtr scrollViewer, IntPtr* result)
-    { *result = IntPtr.Zero; return Probe("GetScrollViewerManipulationPropertySet", Describe(scrollViewer)); }
+    {
+        *result = IntPtr.Zero;
+        if (Boxing.Unbox(scrollViewer) is not Microsoft.UI.Xaml.Controls.ScrollViewer viewer) return unchecked((int)0x80070057);
+        *result = Boxing.BoxAs(Manipulation(viewer), Iids.UI_Composition_ICompositionPropertySet);
+        return 0;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Microsoft.UI.Xaml.Controls.ScrollViewer, Microsoft.UI.Composition.CompositionPropertySet> manipulations = new();
+
+    /* Where the content of a scroll viewer is, for expressions: one value, the vector Translation, 0 at the start and negative after scrolling (the documentation's
+     * "Enhance existing ScrollViewer experiences"). One set for a viewer; it follows ViewChanged, so once for each step that Uno scrolls. */
+    internal static Microsoft.UI.Composition.CompositionPropertySet Manipulation(Microsoft.UI.Xaml.Controls.ScrollViewer viewer) => manipulations.GetValue(viewer, v =>
+    {
+        var set = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(v).Compositor.CreatePropertySet();
+        void Follow() => set.InsertVector3("Translation", new((float)-v.HorizontalOffset, (float)-v.VerticalOffset, 0));
+        Follow();
+        v.ViewChanged += (_, _) => Follow();
+        return set;
+    });
 
     /* The animations with which an element comes and goes (the toolkit's Implicit.ShowAnimations). They are taken and not played: the element
      * appears and disappears at once. An error here would end what the application does for the element beside them, and an animation that

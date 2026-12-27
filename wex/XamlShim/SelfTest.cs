@@ -662,6 +662,7 @@ static unsafe class SelfTest
             SemanticZooms();
             OwnTriggerInTemplate();
             InheritedMembersOfApplication();
+            AttachedPropertiesOfAPage();
             NullableProperties();
             PeerOfOwner();
             BringIntoViewDistance();
@@ -686,6 +687,7 @@ static unsafe class SelfTest
         ListsOfObjects();
         PromisedInterfaces();
         ListsOfValues();
+        ScrollPositionOfAViewer();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1485,6 +1487,21 @@ static unsafe class SelfTest
         foreach (var p in new[] { shim, values, native }) Ccw.ComRelease(p);
     }
 
+    /* the scroll position for expressions: one set for a viewer, with a vector that starts at 0 */
+    static unsafe void ScrollPositionOfAViewer()
+    {
+        var viewer = new Mux.Controls.ScrollViewer { Content = new Mux.Controls.Grid { Height = 900 } };
+        var given = Ccw.Get(Shim.For(viewer));
+        var grid = Ccw.Get(Shim.For(new Mux.Controls.Grid()));
+        var preview = (IUI_Xaml_Hosting_IElementCompositionPreviewStatics_Abi)new UI_Xaml_Hosting_ElementCompositionPreview_Factory();
+        IntPtr first, second, none;
+        int hr = preview.GetScrollViewerManipulationPropertySet(given, &first), again = preview.GetScrollViewerManipulationPropertySet(given, &second), wrong = preview.GetScrollViewerManipulationPropertySet(grid, &none);
+        var state = ((Muc.CompositionPropertySet)Boxing.Unbox(first)!).TryGetVector3("Translation", out var translation);
+        Check(hr == 0 && again == 0 && first == second && state == Muc.CompositionGetValueStatus.Succeeded && translation == default && wrong == unchecked((int)0x80070057) && none == IntPtr.Zero,
+              $"a scroll viewer's position: {hr:x8}, the same set {first == second}, {state} {translation}, for a grid {wrong:x8}");
+        foreach (var p in new[] { given, grid, first, second }) Ccw.ComRelease(p);
+    }
+
     /* points and numbers through the ABI, in the order an application uses: append, read, find, replace, a view, an iterator, past the end */
     static unsafe void ListsOfValues()
     {
@@ -1992,6 +2009,15 @@ static unsafe class SelfTest
         var got = string.Join(" ", fade.Attributes().Select(a => $"{a.Name.LocalName}={a.Value}").Concat(fade.Elements().Select(e => $"{e.Name.LocalName}:{e.Name.NamespaceName}"))) +
                   " / " + string.Join(" ", x.Elements().Last().Attributes().Select(a => a.Name.LocalName));
         Check(got == "Grid.Row=1 Duration=5 From=0 Count=7 Trigger.Part=p Own=x Fade.Value:using:App.Anim Other.Value:using:App.Base / Grid.Row", $"inherited members: {got}");
+    }
+
+    /* the attached properties whose classes have to register them before the page is read: the application's, with a prefix; not the framework's */
+    static void AttachedPropertiesOfAPage()
+    {
+        var x = System.Xml.Linq.XElement.Parse("<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:a='using:App.Lists' xmlns:m='using:Microsoft.UI.Xaml.Controls'>" +
+            "<Border x:Name='B' Grid.Row='1' a:Safe.Items='{StaticResource All}' m:TeachingTip.Kind='1'/><TextBlock a:Panel.Part='Head' Text='a.b'/></Grid>");
+        var got = string.Join(" ", NativeControls.AttachedUses(x, (ns, name) => ns.NamespaceName.StartsWith("using:App", StringComparison.Ordinal) ? ns.NamespaceName[6..] + "." + name : null).Select(u => $"{u.Owner}/{u.Member}"));
+        Check(got == "App.Lists.Safe/Items App.Lists.Panel/Part", $"attached properties of a page: {got}");
     }
 
     static readonly string[] nullableNames = ["System.Nullable`1[[System.Double, System.Private.CoreLib]], System.Private.CoreLib", "Windows.Foundation.IReference`1<Boolean>",
