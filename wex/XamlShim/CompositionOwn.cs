@@ -214,7 +214,29 @@ public unsafe partial class UI_Composition_CompositionObject
         var name = HString.Read(propertyName);
         if (Shim.UnoOf(animation) is not Muc.CompositionAnimation a) return unchecked((int)0x80070057);
         try { Start(name, a); }
-        catch (Exception e) { Ccw.Log($"StartAnimation: {UnoObject?.GetType().Name}.{name}: {e.Message.Split('\n')[0]}"); }
+        catch (Exception e)
+        {
+            try
+            {
+                /* a property that Uno does not animate (Expressions.cs) */
+                if (UnoObject is Muc.CompositionObject o)
+                {
+                    o.StopAnimation(name);
+                    if (AnimatedProperties.Start(o, name, a)) return 0;
+                }
+            }
+            catch (Exception again) { e = again; }
+            Ccw.Log($"StartAnimation: {UnoObject?.GetType().Name}.{name}: {e.Message.Split('\n')[0]}");
+        }
+        return 0;
+    }
+
+    int IUI_Composition_ICompositionObject_Abi.StopAnimation(IntPtr propertyName)
+    {
+        if (UnoObject is not Muc.CompositionObject o) return 0;     /* one of ours: nothing runs */
+        var name = HString.Read(propertyName);
+        o.StopAnimation(name);
+        AnimatedProperties.Stop(o, name);
         return 0;
     }
 }

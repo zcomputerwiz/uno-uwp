@@ -18,7 +18,7 @@ public unsafe partial class UI_Composition_KeyFrameAnimation
     public int put_DelayTime(long value) { Animation.DelayTime = TimeSpan.FromTicks(value); return 0; }
 }
 
-/* A key frame whose value is an expression Uno's parser does not take ("a && b", as the Store's buttons have it): it is left out,
+/* A key frame whose value is an expression Uno's parser does not take (what Expressions.cs cannot write differently): it is left out,
  * and the application, which may make it in a control's constructor, goes on. */
 public unsafe partial class UI_Composition_KeyFrameAnimation
 {
@@ -33,8 +33,9 @@ public unsafe partial class UI_Composition_KeyFrameAnimation
         var text = HString.Read(value);
         try
         {
-            if (easing == null) Animation.InsertExpressionKeyFrame(key, text);
-            else Animation.InsertExpressionKeyFrame(key, text, easing);
+            var known = Expressions.ForUno(text);
+            if (easing == null) Animation.InsertExpressionKeyFrame(key, known);
+            else Animation.InsertExpressionKeyFrame(key, known, easing);
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException or NotImplementedException)
         {

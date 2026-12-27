@@ -967,6 +967,9 @@ public static unsafe partial class XbfLoader
         }
     }
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\((\w+):(\w+)\.(\w+)\)$")]
+    private static partial System.Text.RegularExpressions.Regex AttachedPath();
+
     /* the key of a {StaticResource Key}, or null */
     static string? StaticKey(string text)
     {
@@ -1017,10 +1020,16 @@ public static unsafe partial class XbfLoader
                 relative.Attributes().Any(a => a.Name.Namespace != XNamespace.None || a.Name.LocalName != "Mode") ||
                 relative.Attribute("Mode")?.Value is not ("TemplatedParent" or "Self"))
                 continue;
+            /* an attached property of the application's as the path, (my:Badge.Value): Uno's reader has no names for the binding, whose source then
+             * reads the property itself (ConverterBinding, AttachedValue) */
+            var own = binding.Attribute("Path")?.Value is { } given && AttachedPath().Match(given) is { Success: true } attached &&
+                      binding.GetNamespaceOfPrefix(attached.Groups[1].Value) is { } space && NativeControls.ApplicationType(space, attached.Groups[2].Value) is { } type
+                          ? $"@{type}.{attached.Groups[3].Value}" : null;
+            if (own != null) binding.SetAttributeValue("Path", own);
             /* with a converter, the way of BindingAttributes, and the relative source with it; for a state trigger always, the application's own
              * included (IsNullOrEmptyStateTrigger), since it is no element and Uno's reader gives it no templated parent; for the application's own
              * controls, whose properties the reader does not know as such (Media Player's DurationSlider.Duration kept its default) */
-            if ((binding.Attribute("Converter")?.Value ?? (parent.Name.LocalName == "StateTrigger" || parent.Parent?.Name.LocalName == "VisualState.StateTriggers" ||
+            if ((binding.Attribute("Converter")?.Value ?? (own != null || parent.Name.LocalName == "StateTrigger" || parent.Parent?.Name.LocalName == "VisualState.StateTriggers" ||
                                                            parent.Name.Namespace != presentation && NativeControls.ApplicationType(parent.Name.Namespace, parent.Name.LocalName) != null ? "" : null)) is { } converter)
             {
                 if (binding.Attributes().All(a => a.Name.Namespace == XNamespace.None && a.Name.LocalName is "Path" or "Mode" or "Converter" or "ConverterParameter") &&
@@ -1081,8 +1090,10 @@ public static unsafe partial class XbfLoader
             var member = element.Name.LocalName[(dot + 1)..];
             var parent = element.Parent!;
             var property = ((XElement)element.FirstNode!).Attribute("Property")?.Value;
-            if (property == null || parent.Name.LocalName != owner || member.Contains('.') || parent.Attribute(member) != null) continue;
-            parent.SetAttributeValue(member, "{TemplateBinding " + property + "}");
+            /* an attached one keeps its owner's name (<my:Tips.Content><TemplateBinding .../></my:Tips.Content>) */
+            var name = parent.Name.LocalName == owner ? member : element.Name.Namespace == presentation ? (XName)element.Name.LocalName : element.Name;
+            if (property == null || parent.Name.LocalName is "Setter" || member.Contains('.') || parent.Attribute(name) != null) continue;
+            parent.SetAttributeValue(name, "{TemplateBinding " + property + "}");
             element.Remove();
         }
     }

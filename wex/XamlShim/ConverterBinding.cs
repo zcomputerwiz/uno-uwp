@@ -10,7 +10,8 @@
 // the application's. A parameter "@Key" is a resource, too. A fifth field, TemplatedParent or Self, is the binding's relative source
 // (the condition of a state trigger in the template of Media Player's transport controls, which shows all its pages). Uno's
 // reader gives the templated parent to elements only; for other objects it is the control of the template that is being read
-// (TemplateKeyFrames). Without a key the binding has no converter; without a path its value is the source itself.
+// (TemplateKeyFrames). Without a key the binding has no converter; without a path its value is the source itself; the path
+// "@Type.Member" is an attached property of the application's on the source.
 using Mux = Microsoft.UI.Xaml;
 
 namespace XamlShim.Abi;
@@ -38,7 +39,19 @@ public static class ConverterBinding
             if (f[1].Length > 0) binding.Converter = new LazyConverter(o, f[1], f.Length > 3 && f[3].StartsWith('@') ? f[3][1..] : null);
             if (f.Length > 2 && f[2].Length > 0 && Enum.TryParse<Mux.Data.BindingMode>(f[2], out var mode)) binding.Mode = mode;
             if (f.Length > 3 && f[3].Length > 0 && f[3][0] != '@') binding.ConverterParameter = f[3];
-            if (f.Length > 4 && Enum.TryParse<Mux.Data.RelativeSourceMode>(f[4], out var relative))
+            if (f[0].StartsWith('@'))
+            {
+                var dot = f[0].LastIndexOf('.');
+                var of = f.Length > 4 && f[4] == "TemplatedParent" ? TemplateKeyFrames.Current : o;
+                if (of == null || NativeControls.FindProperty(f[0][1..dot], f[0][(dot + 1)..]) is not { } attached)
+                {
+                    Ccw.Log($"converter binding {o.GetType().Name}.{parts[0]} = {f[0]}: no {(of == null ? "templated parent" : "such property")}");
+                    continue;
+                }
+                binding.Source = new AttachedValue(of, attached);
+                binding.Path = new Mux.PropertyPath(nameof(AttachedValue.Value));
+            }
+            else if (f.Length > 4 && Enum.TryParse<Mux.Data.RelativeSourceMode>(f[4], out var relative))
             {
                 if (relative != Mux.Data.RelativeSourceMode.TemplatedParent || o is Mux.FrameworkElement) binding.RelativeSource = new Mux.Data.RelativeSource(relative);
                 else if (TemplateKeyFrames.Current is { } parent) binding.Source = parent;
@@ -97,4 +110,21 @@ public static class ConverterBinding
         public object? ConvertBack(object? value, Type targetType, object? parameter, string language) =>
             Find() is { } c ? c.ConvertBack(value, targetType, Parameter(parameter), language) : Mux.DependencyProperty.UnsetValue;
     }
+}
+
+/* one property of one object, as the source of a binding */
+public sealed class AttachedValue : System.ComponentModel.INotifyPropertyChanged
+{
+    readonly WeakReference<Mux.DependencyObject> owner;
+    readonly Mux.DependencyProperty property;
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    internal AttachedValue(Mux.DependencyObject owner, Mux.DependencyProperty property)
+    {
+        (this.owner, this.property) = (new(owner), property);
+        owner.RegisterPropertyChangedCallback(property, (_, _) => PropertyChanged?.Invoke(this, new(nameof(Value))));
+    }
+
+    public object? Value => owner.TryGetTarget(out var o) ? o.GetValue(property) : null;
 }

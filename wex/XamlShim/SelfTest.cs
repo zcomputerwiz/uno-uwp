@@ -678,6 +678,8 @@ static unsafe class SelfTest
             OverridesOfChanges();
             BindingsOfADictionary();
             NamedTemplatesOfADictionary();
+        ExpressionTexts();
+        AnimatedClipSize();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1360,6 +1362,53 @@ static unsafe class SelfTest
         Ccw.ComRelease(component);
         Check(hr == 0 && !control.IsTabStop && control.Resources.ContainsKey("Ink") && control.Content == null && string.Join(", ", application.Heard) == "bindings for 1 NativeObject, component 1 NativeObject, bindings 1 NativeObject",
               $"a page without content elements: {hr:x8}, tab stop {control.IsTabStop}, {control.Resources.Count} resources, heard {string.Join(", ", application.Heard)}");
+    }
+
+    /* Lerp, &&, || and ! in what Uno's parser knows; a text without them stays as it is */
+    static void ExpressionTexts()
+    {
+        foreach (var (given, wanted) in new[]
+        {
+            ("a.X + 1", "a.X + 1"),
+            ("Lerp(a.X, b, Abs(c.D))", "((a.X) + ((b) - (a.X)) * (Abs(c.D)))"),
+            ("a.X > 0 && a.Y > 0 ? a : b", "((a.X > 0 ? a.Y > 0 : False) ? a : b)"),
+            ("a || !b ? 1 : 0.5", "((a ? True : (b ? False : True)) ? 1 : 0.5)"),
+            ("Vector3(Lerp(0, 1, t), -x, .5f).X", "Vector3(((0) + ((1) - (0)) * (t)), -x, .5f).X"),
+            ("a && (b", "a && (b"),
+        })
+            Check(Expressions.ForUno(given) == wanted, $"expression {given}: {Expressions.ForUno(given)}");
+        var compositor = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        var set = compositor.CreatePropertySet();
+        set.InsertScalar("T", 0.25f);
+        set.InsertScalar("Y", 0);
+        set.InsertBoolean("On", false);
+        foreach (var (text, value) in new[] { ("Lerp(10, 20, p.T)", 12.5f), ("p.T > 0 && p.T < 1 ? 3 : 4", 3f), ("p.On || !p.On ? 5 : 6", 5f) })
+        {
+            var animation = compositor.CreateExpressionAnimation(Expressions.ForUno(text));
+            animation.SetReferenceParameter("p", set);
+            set.StartAnimation("Y", animation);
+            set.TryGetScalar("Y", out var found);
+            Check(found == value, $"expression {text} is {found}");
+        }
+    }
+
+    /* a rounded rectangle whose size follows a value: Uno has no animation of it */
+    static void AnimatedClipSize()
+    {
+        var compositor = Mux.Hosting.ElementCompositionPreview.GetElementVisual(new Mux.Controls.Grid()).Compositor;
+        var set = compositor.CreatePropertySet();
+        set.InsertScalar("W", 40);
+        var shape = compositor.CreateRoundedRectangleGeometry();
+        var animation = compositor.CreateExpressionAnimation("Vector2(p.W, 10)");
+        animation.SetReferenceParameter("p", set);
+        var started = AnimatedProperties.Start(shape, "Size", animation);
+        var first = shape.Size;
+        set.InsertScalar("W", 60);
+        var second = shape.Size;
+        AnimatedProperties.Stop(shape, "Size");
+        set.InsertScalar("W", 80);
+        Check(started && first == new System.Numerics.Vector2(40, 10) && second == new System.Numerics.Vector2(60, 10) && shape.Size == second,
+              $"a clip's size follows its expression until it is stopped: {first}, {second}, {shape.Size}");
     }
 
     /* a dictionary with a class of its own: the templates with a name are its fields, filled by Connect */

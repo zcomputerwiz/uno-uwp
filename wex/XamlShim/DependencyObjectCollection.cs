@@ -87,6 +87,17 @@ public unsafe partial class UI_Composition_CompositionColorGradientStopCollectio
     public int RemoveVectorChanged(long token) => 0;
 }
 
+/* The children of a visual can also be gone through (IIterable<Visual>), as they are when the iterator is made */
+public unsafe partial class UI_Composition_VisualCollection : IVectorOwner
+{
+    public VectorShim Vector => new(new AbiList<Microsoft.UI.Composition.Visual>(((IEnumerable<Microsoft.UI.Composition.Visual>)UnoObject!).ToList()),
+        ("Windows.UI.Composition.Visual", Iids.UI_Composition_IVisual), "Windows.Foundation.Collections.IIterable`1<Windows.UI.Composition.Visual>");
+
+    internal override (Guid Iid, IntPtr Vtbl, Func<object, bool> Implements)[]? CustomInterfaces => Vector.ListInterfaces[1..];
+    public int AddVectorChanged(IntPtr handler, long* token) { *token = Shim.Token(); return 0; }
+    public int RemoveVectorChanged(long token) => 0;
+}
+
 /* IVectorChangedEventArgs */
 sealed unsafe class VectorChangedArgs(int change, uint index) : ShimObject
 {
