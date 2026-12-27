@@ -687,6 +687,7 @@ static unsafe class SelfTest
             ListsOfObjects();
             PromisedInterfaces();
         CompositorAsDevice();
+        StandInCommand();
             ListsOfValues();
             ScrollPositionOfAViewer();
             DatesAndTimes();
@@ -2627,6 +2628,19 @@ static unsafe class SelfTest
         Check(p != IntPtr.Zero && Boxing.Unbox(p) == Mux.UIElement.PointerPressedEvent,
               $"UIElement.PointerPressedEvent boxes as IRoutedEvent and back {error}");
         if (p != IntPtr.Zero) Ccw.ComRelease(p);
+    }
+
+    /* the stand-in of an application's object is a command for Uno's Command properties; without a native object it does nothing */
+    static void StandInCommand()
+    {
+        var builder = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(new("StandInCommand"), System.Reflection.Emit.AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("m").DefineType("My.ScrollCommand", System.Reflection.TypeAttributes.Public, typeof(NativeStandInObject));
+        NativeCommands.Define(builder);
+        var command = Activator.CreateInstance(builder.CreateType()) as System.Windows.Input.ICommand;
+        var button = new Mux.Controls.Button { Command = command };
+        string error = "";
+        try { command!.Execute(null); button.Command = null; } catch (Exception e) { error = e.Message; }
+        Check(command != null && !command.CanExecute(null) && error == "", $"the stand-in of an application's object is a command: {command != null} {error}");
     }
 
     /* the compositor is a DirectComposition device too, the same object, and is still a Compositor first */

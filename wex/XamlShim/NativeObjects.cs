@@ -23,7 +23,7 @@ public class NativeStandInObject : Microsoft.UI.Xaml.Data.IValueConverter
 
 /* the application's Windows.UI.Xaml.Input.ICommand as the .NET ICommand Uno's Command properties take;
  * CanExecuteChanged is relayed from the application's event once something listens */
-public sealed unsafe class NativeCommand : System.Windows.Input.ICommand
+public sealed unsafe class NativeCommand : System.Windows.Input.ICommand, IDisposable
 {
     public readonly IntPtr Pointer;       /* the application's ICommand, AddRef'd */
     EventHandler? changed;
@@ -31,6 +31,7 @@ public sealed unsafe class NativeCommand : System.Windows.Input.ICommand
 
     public NativeCommand(IntPtr command) { Pointer = command; }
     ~NativeCommand() { Ccw.ComRelease(Pointer); }
+    public void Dispose() { GC.SuppressFinalize(this); Ccw.ComRelease(Pointer); }   /* for one that was made for a single call */
 
     public event EventHandler? CanExecuteChanged
     {
