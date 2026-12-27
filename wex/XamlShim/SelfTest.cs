@@ -1076,12 +1076,11 @@ static unsafe class SelfTest
     }
 
     /* the extended title bar: what moves the window, the colours the application sets, and the overlay's layout */
+    /* who gets a press where something lies over the title bar element: only in a window (LayersProbe.cpp of WineExplorer) */
     static void TitleBarButtons()
     {
-        var strip = new Windows.Foundation.Rect(0, 0, 300, 32);
-        Check(TitleBarHost.InDragArea(100, 10, 800, strip) && !TitleBarHost.InDragArea(400, 10, 800, strip), "only the title bar element moves the window");
-        Check(TitleBarHost.InDragArea(400, 10, 800, null) && !TitleBarHost.InDragArea(700, 10, 800, null), "without one all of the strip but the buttons does");
-        Check(TitleBarHost.InDragArea(620, 10, 800, strip) && !TitleBarHost.InDragArea(662, 10, 800, strip), "the gap beside the buttons always does");
+        Check(TitleBarHost.InDragArea(400, 800, () => true) && !TitleBarHost.InDragArea(400, 800, () => false), "the title bar element decides in the strip");
+        Check(TitleBarHost.InDragArea(620, 800, () => false) && !TitleBarHost.InDragArea(662, 800, () => true), "the gap beside the buttons always moves the window, the buttons never");
 
         TitleBarHost.Handle((IntPtr)(0x100 + 3), unchecked((IntPtr)(int)0x80102030), out _);
         var set = TitleBarHost.Colors(false, false, false, true, true).back;

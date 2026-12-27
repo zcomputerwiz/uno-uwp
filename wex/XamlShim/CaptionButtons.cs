@@ -234,24 +234,23 @@ public static unsafe class TitleBarHost
         var content = Mux.Window.Current?.Content;
         if (content?.XamlRoot is not { } root) return HTCLIENT;
         var scale = root.RasterizationScale > 0 ? root.RasterizationScale : 1;
-        return InDragArea(p[0] / scale, p[1] / scale, root.Size.Width, ElementArea()) ? HTTRANSPARENT : HTCLIENT;
+        var at = new Windows.Foundation.Point(p[0] / scale, p[1] / scale);
+        return InDragArea(at.X, root.Size.Width, () => Element is not { } e || OnTitleBar(root.VisualTree.RootElement, e, at)) ? HTTRANSPARENT : HTCLIENT;
     }
 
-    static Windows.Foundation.Rect? ElementArea()
+    /* Whether a press belongs to the title bar element: the ordinary hit test finds it or something in it. So what lies over it
+     * (a button, a border, a text) gets its own presses, what lies under it none, and an element without a fill moves nothing.
+     * Measured on Windows 10 (WineExplorer tests/uwp/xaml/cx-probe/LayersProbe.cpp). */
+    internal static bool OnTitleBar(Mux.UIElement? root, Mux.UIElement element, Windows.Foundation.Point at)
     {
-        if (Element is not Mux.FrameworkElement e) return null;
-        if (!e.IsLoaded || e.Visibility != Mux.Visibility.Visible) return new Windows.Foundation.Rect(0, 0, 0, 0);
-        return e.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight));
+        for (Mux.DependencyObject? hit = Mux.Media.VisualTreeHelper.HitTest(at, root).element; hit != null; hit = Mux.Media.VisualTreeHelper.GetParent(hit))
+            if (ReferenceEquals(hit, element)) return true;
+        return false;
     }
 
-    /* x, y inside the strip: never the buttons; the gap beside them always; else the title bar element, or everything
-     * without one */
-    internal static bool InDragArea(double x, double y, double width, Windows.Foundation.Rect? element)
-    {
-        if (x >= width - 3 * ButtonWidth) return false;
-        if (x >= width - RightInset) return true;
-        return element is not { } r || x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height;
-    }
+    /* x inside the strip: never the buttons; the gap beside them always; else what titleBar says */
+    internal static bool InDragArea(double x, double width, Func<bool> titleBar) =>
+        x < width - 3 * ButtonWidth && (x >= width - RightInset || titleBar());
 
     static bool LightTheme()
     {
