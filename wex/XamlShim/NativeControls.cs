@@ -346,6 +346,10 @@ public static unsafe partial class NativeControls
                     foreach (var a in e.Attributes())
                         if (!a.IsNamespaceDeclaration && a.Name.Namespace == XNamespace.None && !a.Name.LocalName.Contains('.'))
                             Add(type, a.Name.LocalName);
+                /* attached properties as attributes: <Border my:CardPanel.Part="Content"> */
+                foreach (var a in e.Attributes())
+                    if (a.Name.Namespace != XNamespace.None && a.Name.LocalName.IndexOf('.') is var at and > 0 && ApplicationType(a.Name.Namespace, a.Name.LocalName[..at]) is { } attaching)
+                        Add(attaching, a.Name.LocalName[(at + 1)..]);
                 var dot = e.Name.LocalName.IndexOf('.');
                 if (dot > 0 && ApplicationType(e.Name.Namespace, e.Name.LocalName[..dot]) is { } owner)
                     Add(owner, e.Name.LocalName[(dot + 1)..],
@@ -381,6 +385,28 @@ public static unsafe partial class NativeControls
     /* the stand-in under construction, taken by the base class's factory */
     [ThreadStatic] static object? pending;
 
+    /* <x:Double x:Key="Wide">1008</x:Double> ... <my:Breakpoint MinWidth="{StaticResource Wide}"/>, in one dictionary: my:Breakpoint is no DependencyObject,
+     * so Uno's reader needs the value at once, and finds none, since the dictionary is still being read. Every breakpoint of the application got null, a
+     * width of 0, and the last one always held. The number or text is written in the place of its name; a key with several values (themes) is left. */
+    internal static void PlainObjectResources(XElement root, Func<string, bool> plain)
+    {
+        Dictionary<string, string?>? values = null;
+        foreach (var e in root.DescendantsAndSelf())
+        {
+            if (!e.Attributes().Any(a => a.Value.StartsWith("{StaticResource ", StringComparison.Ordinal)) || ApplicationType(e.Name.Namespace, e.Name.LocalName) is not { } type || !plain(type)) continue;
+            if (values == null)
+            {
+                values = new();
+                foreach (var r in root.Descendants().Where(r => r.Name.Namespace == xaml && !r.HasElements && r.Name.LocalName is "Double" or "Single" or "Int32" or "Int64" or "Boolean" or "String"))
+                    if (r.Attribute(xaml + "Key")?.Value is { } key) values[key] = values.TryGetValue(key, out var other) && other != r.Value ? null : r.Value;
+            }
+            foreach (var a in e.Attributes().Where(a => !a.IsNamespaceDeclaration && a.Value.StartsWith("{StaticResource ", StringComparison.Ordinal) && a.Value.EndsWith('}')))
+                if (values.TryGetValue(a.Value["{StaticResource ".Length..^1].Trim(), out var value) && value != null && !value.StartsWith('{')) a.Value = value;
+        }
+    }
+
+    static readonly XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
     /* the stand-in types of the application's elements in a XAML document (namespaces using:X outside Windows and
      * Microsoft.UI), defined before Uno reads it */
     public static void Prepare(XElement root)
@@ -400,6 +426,7 @@ public static unsafe partial class NativeControls
                     if (e.GetNamespaceOfPrefix(m.Groups[1].Value) is { } ns && ApplicationType(ns, m.Groups[2].Value) is { } extension)
                         StandIn(extension);
         }
+        PlainObjectResources(root, type => typeof(NativeStandInObject).IsAssignableFrom(StandIn(type)));
     }
 
     /* the stand-in of an application control, or null (not a XAML control of the application, or no application yet:

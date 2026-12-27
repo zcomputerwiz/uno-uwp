@@ -135,8 +135,8 @@ static class NativeTypes
 
 /* A binding or an attribute whose target property has a type of the application (Media Player's DurationTextBlock.ViewModel, an interface; an IElementFactory,
  * which a DataTemplate is; a base class of the application's, which its stand-ins do not derive from) asks for a converter to that type, since no .NET object
- * is one: the object is the value, as it is, and the application gets its own. A text is read by the type's metadata, or becomes an address. All kinds of
- * stand-in name this converter. */
+ * is one: the object is the value, as it is, and the application gets its own. A text is read by the type's metadata, or becomes an address; one that
+ * neither can read leaves the property as it is (a whole control would fail with it). All kinds of stand-in name this converter. */
 sealed class NativeValueConverter(Type type) : System.ComponentModel.TypeConverter
 {
     /* TypeDescriptor gives the type; Uno's reader makes a converter without */
@@ -146,7 +146,7 @@ sealed class NativeValueConverter(Type type) : System.ComponentModel.TypeConvert
     public override bool CanConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, Type sourceType) => Is(sourceType);
     public override object? ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object value) =>
         value != null && Is(value.GetType()) ? value
-        : value is string text && FromText(NativeTypes.NativeName(type) ?? type.FullName ?? "", text) is { } read ? read
+        : value is string text ? FromText(NativeTypes.NativeName(type) ?? type.FullName ?? "", text) ?? Mux.DependencyProperty.UnsetValue
         : base.ConvertFrom(context, culture, value!);
 
     static object? FromText(string name, string text)

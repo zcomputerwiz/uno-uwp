@@ -680,6 +680,7 @@ static unsafe class SelfTest
             NamedTemplatesOfADictionary();
         ExpressionTexts();
         AnimatedClipSize();
+        ResourcesOfPlainObjects();
             PageWithoutContent();
             QuestionsToMetadata();
             SettersOfWinUi2();
@@ -1390,6 +1391,20 @@ static unsafe class SelfTest
             set.TryGetScalar("Y", out var found);
             Check(found == value, $"expression {text} is {found}");
         }
+    }
+
+    /* a plain object of the application that names a number of its own dictionary */
+    static void ResourcesOfPlainObjects()
+    {
+        var dictionary = System.Xml.Linq.XElement.Parse(
+            "<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:my='using:Own'>" +
+            "<x:Double x:Key='Wide'>1008</x:Double><x:Double x:Key='Two'>1</x:Double><x:Double x:Key='Two'>2</x:Double>" +
+            "<my:Step Min='{StaticResource Wide}' Max='{StaticResource Two}' Other='{StaticResource Brush}'/><my:Panel Min='{StaticResource Wide}'/></ResourceDictionary>");
+        NativeControls.PlainObjectResources(dictionary, type => type == "Own.Step");
+        var step = dictionary.Elements().Single(e => e.Name.LocalName == "Step");
+        var panel = dictionary.Elements().Single(e => e.Name.LocalName == "Panel");
+        Check((string?)step.Attribute("Min") == "1008" && (string?)step.Attribute("Max") == "{StaticResource Two}" && (string?)step.Attribute("Other") == "{StaticResource Brush}" &&
+              (string?)panel.Attribute("Min") == "{StaticResource Wide}", $"a number of the same dictionary for a plain object: {step}");
     }
 
     /* a rounded rectangle whose size follows a value: Uno has no animation of it */
