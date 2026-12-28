@@ -56,8 +56,15 @@ $base = $props.WexUnoUiBase
 git -C $repo merge-base --is-ancestor $base $Commit
 if ($LASTEXITCODE -ne 0) { throw "$Commit is not based on Uno $version's commit $base" }
 # the notice in every changed file of Uno's
-$bare = @(git -C $repo diff --name-only --diff-filter=M $base $Commit -- src | Where-Object { $_ -and -not (git -C $repo show "${Commit}:$_" | Select-String -Pattern 'odified by WineExplorer' -Quiet) })
+$changed = @(git -C $repo diff --name-status --diff-filter=MR $base $Commit -- src | ForEach-Object { ($_ -split "`t")[-1] })   # a file that was renamed and changed is an R
+if ($LASTEXITCODE -ne 0 -or -not $changed) { throw "git names no changed files between $base and $Commit" }
+$bare = @(foreach ($f in $changed) {
+    $text = git -C $repo show "${Commit}:$f"
+    if ($LASTEXITCODE -ne 0) { throw "git cannot show $f at $Commit" }
+    if (-not ($text | Select-String -Pattern 'odified by WineExplorer' -Quiet)) { $f }
+})
 if ($bare) { throw "changed files without the notice of it: $($bare -join ', ')" }
+"$($changed.Count) changed files of Uno's, each with the notice"
 $package = Join-Path $(if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }) "uno.winui\$version\lib\net10.0"
 foreach ($n in $names) { if (-not (Test-Path (Join-Path $package $n))) { throw "no $n of the package in $package (restore XamlShim once)" } }
 

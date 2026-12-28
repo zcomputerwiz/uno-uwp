@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 WineExplorer contributors
 # check-members.ps1 -Package DLL -Own DLL: every member of the package's library that another assembly can use (public, protected and internal types,
-# methods and fields, by name and signature) is still in our build of it. The package's other libraries use Uno's internals and stay the package's own:
+# methods and fields, by name and signature) is still in our build of it, and what was public or protected still is. The package's other libraries use Uno's internals and stay the package's own:
 # a member that is gone or has another signature would show only at run time, as a MissingMethodException. Lists what is missing; exit code 1 then.
 # Names that the compiler (anything with '<') and Uno's XAML generator make (they carry a hash of the build's path) are left out: nobody outside refers to
 # them. Needs PowerShell 7.
@@ -36,35 +36,47 @@ public sealed class WexNames : ISignatureTypeProvider<string, object>
     }
     static string Full(string n, string t) => n.Length == 0 ? t : n + "." + t;
 
-    public static HashSet<string> Members(string file)
+    /* a member and whether it is public or protected, its type too */
+    public static Dictionary<string, bool> Members(string file)
     {
-        using var pe = new PEReader(File.OpenRead(file)); var r = pe.GetMetadataReader(); var n = new WexNames(); var all = new HashSet<string>();
+        using var pe = new PEReader(File.OpenRead(file)); var r = pe.GetMetadataReader(); var n = new WexNames(); var all = new Dictionary<string, bool>();
         foreach (var h in r.TypeDefinitions)
         {
             var type = n.GetTypeFromDefinition(r, h, 0); var t = r.GetTypeDefinition(h);
             if (type.Contains('<') || (t.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedPrivate) continue;
-            all.Add("type " + type);
+            var open = Open(r, t);
+            all["type " + type] = open;
             foreach (var m in t.GetMethods())
             {
                 var d = r.GetMethodDefinition(m); var name = r.GetString(d.Name); var access = d.Attributes & MethodAttributes.MemberAccessMask;
                 if (name.Contains('<') || access <= MethodAttributes.Private) continue;
                 var s = d.DecodeSignature(n, null);
-                all.Add((d.Attributes.HasFlag(MethodAttributes.Static) ? "static " : "") + s.ReturnType + " " + type + "::" + name + (s.GenericParameterCount > 0 ? "`" + s.GenericParameterCount : "") + "(" + string.Join(",", s.ParameterTypes) + ")");
+                all[(d.Attributes.HasFlag(MethodAttributes.Static) ? "static " : "") + s.ReturnType + " " + type + "::" + name + (s.GenericParameterCount > 0 ? "`" + s.GenericParameterCount : "") + "(" + string.Join(",", s.ParameterTypes) + ")"]
+                    = open && access is MethodAttributes.Public or MethodAttributes.Family or MethodAttributes.FamORAssem;
             }
             foreach (var f in t.GetFields())
             {
                 var d = r.GetFieldDefinition(f); var name = r.GetString(d.Name); var access = d.Attributes & FieldAttributes.FieldAccessMask;
                 if (name.Contains('<') || access <= FieldAttributes.Private) continue;
-                all.Add((d.Attributes.HasFlag(FieldAttributes.Static) ? "static " : "") + d.DecodeSignature(n, null) + " " + type + "::" + name);
+                all[(d.Attributes.HasFlag(FieldAttributes.Static) ? "static " : "") + d.DecodeSignature(n, null) + " " + type + "::" + name] = open && access is FieldAttributes.Public or FieldAttributes.Family or FieldAttributes.FamORAssem;
             }
         }
         return all;
+    }
+
+    static bool Open(MetadataReader r, TypeDefinition t)
+    {
+        var a = t.Attributes & TypeAttributes.VisibilityMask;
+        if (a == TypeAttributes.Public) return true;
+        return a is TypeAttributes.NestedPublic or TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem && Open(r, r.GetTypeDefinition(t.GetDeclaringType()));
     }
 }
 '@
 $theirs = [WexNames]::Members((Resolve-Path -LiteralPath $Package).Path); $ours = [WexNames]::Members((Resolve-Path -LiteralPath $Own).Path)
 if ($theirs.Count -lt 100) { throw "$Package has only $($theirs.Count) members: it was not read" }
-$missing = @($theirs | Where-Object { -not $ours.Contains($_) -and $_ -notmatch '_[0-9a-f]{32}' } | Sort-Object)
-"$(Split-Path -Leaf $Own): $($theirs.Count) members of the package's library, $($missing.Count) missing in ours, $(@($ours | Where-Object { -not $theirs.Contains($_) }).Count) added"
-if ($missing) { $missing | Select-Object -First 20 | ForEach-Object { "  missing: $($_.Substring(0, [Math]::Min(200, $_.Length)))" }; exit 1 }
-exit 0
+$missing = @($theirs.Keys | Where-Object { -not $ours.ContainsKey($_) -and $_ -notmatch '_[0-9a-f]{32}' } | Sort-Object)
+$closed = @($theirs.Keys | Where-Object { $theirs[$_] -and $ours.ContainsKey($_) -and -not $ours[$_] } | Sort-Object)
+"$(Split-Path -Leaf $Own): $($theirs.Count) members of the package's library ($(@($theirs.Values | Where-Object { $_ }).Count) public or protected), $($missing.Count) missing in ours, $($closed.Count) no longer public, $(@($ours.Keys | Where-Object { -not $theirs.ContainsKey($_) }).Count) added"
+if ($closed) { $closed | Select-Object -First 20 | ForEach-Object { "  no longer public: $($_.Substring(0, [Math]::Min(200, $_.Length)))" } }
+if ($missing) { $missing | Select-Object -First 20 | ForEach-Object { "  missing: $($_.Substring(0, [Math]::Min(200, $_.Length)))" } }
+exit [int][bool]($missing -or $closed)

@@ -2830,6 +2830,15 @@ static unsafe class SelfTest
                           + "element smaller 20,10 at 16,12; none -10,5 at 1,2";
         var got = string.Join("; ", said);
         Check(hr == 0 && got == want, $"a visual with a part of its parent's size: {hr:x8} {(got == want ? "as documented" : got)}");
+        /* only the offset relative: an animation of the size, the application's own, goes on when the visual comes into a parent */
+        var y = c.CreateSpriteVisual(); var ay2 = Boxing.BoxAs(y, Iids.UI_Composition_IVisual2); var ay = Boxing.BoxAs(y, Iids.UI_Composition_IVisual);
+        other.Size = new(10, 20);
+        hr = UI_Composition_IVisual2_Call.put_RelativeOffsetAdjustment(ay2, new(1, 1, 0));
+        var sized = c.CreateExpressionAnimation("o.Size * 2"); sized.SetReferenceParameter("o", other); y.StartAnimation("Size", sized);
+        hr |= UI_Composition_IVisualCollection_Call.InsertAtTop(others, ay);
+        other.Size = new(30, 40);
+        Check(hr == 0 && y.Size == new System.Numerics.Vector2(60, 80) && y.Offset == new System.Numerics.Vector3(30, 40, 0), $"a relative offset beside an animation of the size: {hr:x8} {y.Size} {y.Offset}");
+        Ccw.ComRelease(ay); Ccw.ComRelease(ay2);
         /* aw at the bottom; ax above it, av below it: v w x; and one that is not there */
         hr = statics.SetElementChildVisual(ag, IntPtr.Zero);
         parent.Children.RemoveAll(); other.Children.RemoveAll(); v.Parent?.Children.Remove(v);

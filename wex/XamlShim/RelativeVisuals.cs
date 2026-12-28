@@ -30,12 +30,11 @@ static class RelativeVisuals
     /* a visual got another parent; element: the element's visual when it became the child of an element */
     internal static void Placed(Muc.Visual? visual, Muc.Visual? element = null)
     {
-        if (visual == null) return;
-        if (element != null && Of(visual) == null) return;      /* put_Relative... finds the element itself */
-        if (Of(visual) is not { } rule) return;
+        if (visual == null || Of(visual) is not { } rule) return;      /* put_Relative... finds the element itself */
         rule.Element = element == null ? null : new(element);
-        ApplySize(visual, rule);
-        ApplyOffset(visual, rule);
+        /* only what is relative: the other one is the application's alone, with an animation of its own perhaps */
+        if (rule.RelativeSize != default) ApplySize(visual, rule);
+        if (rule.RelativeOffset != default) ApplyOffset(visual, rule);
     }
 
     static Muc.Visual? Frame(Muc.Visual visual, Rule rule)
@@ -59,10 +58,9 @@ static class RelativeVisuals
 
     internal static void ApplyOffset(Muc.Visual visual, Rule rule)
     {
-        if (rule.RelativeOffset == default) return;
         visual.StopAnimation("Offset");
         visual.Offset = rule.Offset;
-        if (Frame(visual, rule) is not { } frame) return;
+        if (rule.RelativeOffset == default || Frame(visual, rule) is not { } frame) return;
         var sum = visual.Compositor.CreateExpressionAnimation("Vector3(x + frame.Size.X * rx, y + frame.Size.Y * ry, z)");
         Give(sum, frame, rule.Offset.X, rule.Offset.Y, rule.RelativeOffset.X, rule.RelativeOffset.Y);
         sum.SetScalarParameter("z", rule.Offset.Z);
@@ -88,6 +86,7 @@ public unsafe partial class UI_Composition_Visual
     {
         if (value == default && RelativeVisuals.Of(Visual) == null) return 0;
         var rule = RelativeVisuals.For(Visual);
+        if (value == rule.RelativeSize) return 0;
         rule.RelativeSize = value;
         RelativeVisuals.ApplySize(Visual, rule);
         return 0;
@@ -98,9 +97,8 @@ public unsafe partial class UI_Composition_Visual
     {
         if (value == default && RelativeVisuals.Of(Visual) == null) return 0;
         var rule = RelativeVisuals.For(Visual);
-        var was = rule.RelativeOffset;
+        if (value == rule.RelativeOffset) return 0;
         rule.RelativeOffset = value;
-        if (value == default && was != default) { Visual.StopAnimation("Offset"); Visual.Offset = rule.Offset; }
         RelativeVisuals.ApplyOffset(Visual, rule);
         return 0;
     }
@@ -113,9 +111,10 @@ public unsafe partial class UI_Composition_Visual
 
     int IUI_Composition_IVisual_Abi.put_Size(Vector2 value)
     {
-        if (RelativeVisuals.Of(Visual) is not { } rule) { Reflect.SetStruct(this, "Size", value); return 0; }
-        rule.Size = value;
-        RelativeVisuals.ApplySize(Visual, rule);
+        var rule = RelativeVisuals.Of(Visual);
+        if (rule != null) rule.Size = value;
+        if (rule == null || rule.RelativeSize == default) Reflect.SetStruct(this, "Size", value);
+        else RelativeVisuals.ApplySize(Visual, rule);
         return 0;
     }
 
