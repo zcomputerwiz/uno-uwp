@@ -293,5 +293,9 @@ every other Uno assembly is the unchanged 7.0.65 package. Their members that oth
     of the sprite that shows it (`src/Uno.UI.Composition/Composition/Visual.skia.cs`, `CompositionVisualSurface.skia.cs`), as measured on
     Windows 10 22H2. The toolkit's `OpacityMaskView` hides its content so and shows the picture: nothing was seen. The walk for it leaves the state of
     the frame alone; a source that contains its own picture is drawn once in it and no longer ends the program.
-36. `CompositionMaskBrush` counts the opacity once (`CompositionMaskBrush.skia.cs`), not in the source and in the mask.
+36. `CompositionMaskBrush` counts the opacity once (`CompositionMaskBrush.skia.cs`), not in the source and in the mask, and its two layers are as large as
+    its area, not as the window.
 37. `CompositionObject.PropagateChanged` goes on when a listener made the list of listeners shorter (`CompositionObject.Context.cs`).
+38. The XAML reader makes the entries of a theme dictionary for that theme (`src/Uno.UI/UI/Xaml/Markup/Reader/XamlObjectBuilder.cs`): a
+    `{StaticResource}` in them that names a resource of another dictionary was looked up for the theme that was active, so the default text colour
+    of the Microsoft Store was black in its dark parts.

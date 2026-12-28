@@ -911,14 +911,22 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 				{
 					foreach (var child in member.Objects)
 					{
-						var rd = (ResourceDictionary)LoadObject(child, rootInstance)!;
 						if (propertyInfo.Name is nameof(ResourceDictionary.ThemeDictionaries))
 						{
-							((ResourceDictionary)instance).ThemeDictionaries.Add(GetResourceKey(child), rd);
+							// The entries are made here and now: a {StaticResource} in them is looked up for the dictionary's own theme, not for
+							// the one that is active while the page is read ("Default" is the dark one, as in the framework's own dictionaries).
+							var key = GetResourceKey(child);
+							using var themeScope = (key as string) switch
+							{
+								"Light" => global::Uno.UI.Xaml.Core.CoreServices.Instance.ScopeRequestedThemeForSubTree(Theme.Light),
+								"Dark" or "Default" => global::Uno.UI.Xaml.Core.CoreServices.Instance.ScopeRequestedThemeForSubTree(Theme.Dark),
+								_ => default
+							};
+							((ResourceDictionary)instance).ThemeDictionaries.Add(key, (ResourceDictionary)LoadObject(child, rootInstance)!);
 						}
 						else
 						{
-							((ResourceDictionary)instance).MergedDictionaries.Add(rd);
+							((ResourceDictionary)instance).MergedDictionaries.Add((ResourceDictionary)LoadObject(child, rootInstance)!);
 						}
 					}
 				}

@@ -22,13 +22,16 @@ namespace Microsoft.UI.Composition
 			// The first SaveLayer + Clear creates a clean offscreen surface for the source, without having to
 			// manage an SKSurface ourselves. The second layer with DstIn keeps only the source pixels covered
 			// by the mask's alpha, producing the masking effect. Layer paints are opaque (alpha only modulates).
-			session.SaveLayer();
+			// Clipped first: a layer is as large as what the clip leaves of the window, not the window.
+			session.Save();
 			session.ClipRect(bounds);
+			session.SaveLayer();
 			session.Clear(global::Microsoft.UI.Colors.Transparent);
 			Source.TryPaint(session, opacity, bounds);
 			session.SaveLayerMask();
 			// The opacity is in the source already.
 			Mask.TryPaint(session, 1.0f, bounds);
+			session.Restore();
 			session.Restore();
 			session.Restore();
 			return true;
