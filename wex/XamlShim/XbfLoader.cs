@@ -1373,24 +1373,26 @@ public static unsafe partial class XbfLoader
     internal static List<Deferred> TakeDeferred(XElement dict)
     {
         var deferred = new List<Deferred>();
-        void Scan(XElement d, string? theme)
+        /* theme: the key of the theme dictionary; of: the theme whose values it has */
+        void Scan(XElement d, string? theme, string? of)
         {
             foreach (var e in d.Elements().ToList())
             {
                 var key = e.Attribute(X + "Key")?.Value;
                 var local = e.Name.LocalName;
                 if (local == "ResourceDictionary.ThemeDictionaries")
-                    foreach (var t in e.Elements()) Scan(t, t.Attribute(X + "Key")?.Value);
+                    foreach (var t in e.Elements()) Scan(t, t.Attribute(X + "Key")?.Value, ThemeOf(t));
                 else if (local == "ResourceDictionary.MergedDictionaries")
-                    foreach (var m in e.Elements()) Scan(m, theme);
+                    foreach (var m in e.Elements()) Scan(m, theme, of);
                 else if (local == "StaticResource" && key != null && e.Attribute("ResourceKey") is { } target)
                 {
                     e.Remove();
                     /* an alias inside a theme dictionary names the resource of the same theme: Find alone reads it in the
                      * application's theme, and the dark (Default) and light dictionaries would both get the light value */
-                    deferred.Add(new(theme, key, (into, root) => InTheme(theme, () =>
-                        (theme != null ? FindInTheme(into, target.Value, theme) ?? FindInTheme(root, target.Value, theme) ??
-                                         FindInTheme(Mux.Application.Current.Resources, target.Value, theme) : null)
+                    deferred.Add(new(theme, key, (into, root) => InTheme(of, () =>
+                        (theme != of && into.TryGetValue(target.Value, out var beside, shouldCheckSystem: false) ? beside : null) ??
+                        (of != null ? FindInTheme(into, target.Value, of) ?? FindInTheme(root, target.Value, of) ??
+                                      FindInTheme(Mux.Application.Current.Resources, target.Value, of) : null)
                         ?? Find(into, target.Value) ?? Find(root, target.Value))));
                 }
                 else if (key != null && ValueText(e) is { } text)
@@ -1400,8 +1402,18 @@ public static unsafe partial class XbfLoader
                 }
             }
         }
-        Scan(dict, null);
+        Scan(dict, null, null);
         return deferred;
+    }
+
+    /* the theme whose values a theme dictionary has, by its key and those beside it. "Default" is what a theme gets that has none of its own: the dark one beside a
+     * "Light" (and called "Default" here), the light one beside a "Dark"; alone it serves both, and null means the active theme */
+    static string? ThemeOf(XElement dictionary)
+    {
+        var key = dictionary.Attribute(X + "Key")?.Value;
+        if (key != "Default") return key;
+        bool Beside(string name) => dictionary.Parent!.Elements().Any(e => e.Attribute(X + "Key")?.Value == name);
+        return Beside("Light") ? "Default" : Beside("Dark") ? "Light" : null;
     }
 
     /* <StaticResource x:Key ResourceKey/> in the resources of an element inside the content (Uno's reader has no type
@@ -1463,7 +1475,7 @@ public static unsafe partial class XbfLoader
                 e.ReplaceWith(copy);
                 continue;
             }
-            if (e.Ancestors().FirstOrDefault(a => a.Parent?.Name.LocalName == "ResourceDictionary.ThemeDictionaries")?.Attribute(X + "Key")?.Value is { } theme)
+            if (e.Ancestors().FirstOrDefault(a => a.Parent?.Name.LocalName == "ResourceDictionary.ThemeDictionaries") is { } themed && ThemeOf(themed) is { } theme)
                 e.SetAttributeValue("Theme", theme);
             e.Name = shimNamespace + nameof(ResourceAlias);
             InDictionary(e);
