@@ -9,10 +9,10 @@ with the SHA-256 of the cached build. Imported by XamlShim.csproj; the scripts a
   <PropertyGroup>
     <WexUnoUiVersion>7.0.65</WexUnoUiVersion>
     <WexUnoUiBase>30034eefe42ecf5f3e3fff7d49a05340aaa0152e</WexUnoUiBase>
-    <WexUnoUiCommit>524cfe3d959b798fb1ca92ac74a9b245e12e0783</WexUnoUiCommit>
+    <WexUnoUiCommit>e575930126248575b17fc466575b9bd79f7afeeb</WexUnoUiCommit>
   </PropertyGroup>
   <ItemGroup>
-    <WexUnoDll Include="Uno.UI.dll" Sha256="72a01a486ce65202df0fb7826fb76c776b305815d9d3dcb03f5bb40bc9d7f8a3" />
-    <WexUnoDll Include="Uno.UI.Composition.dll" Sha256="4b64b9083ac27ed5f335116cdaa85e255a5c5643da300f1d820bc3849faa384f" />
+    <WexUnoDll Include="Uno.UI.dll" Sha256="4c8ef54a039669bb5687e1b1fa5a98803cccbbc8f1aa47d094704093369a44d7" />
+    <WexUnoDll Include="Uno.UI.Composition.dll" Sha256="9eb41aff3b80d107e4776fce7f70ac7115ede6565abd2ec0df501c6c63da27a0" />
   </ItemGroup>
 </Project>

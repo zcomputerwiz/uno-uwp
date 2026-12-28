@@ -695,6 +695,7 @@ static unsafe class SelfTest
         StandInDrawing();
         RelativeSizes();
         BrushDefaults();
+        ThemedBrushes();
         ShorterListeners();
         SurfaceSources();
         RootAttributesFindObject();
@@ -2962,6 +2963,35 @@ static unsafe class SelfTest
         }
         catch (Exception e) { error = e.ToString(); }
         Check(said.Count == 0 && error == "" && loop == "full full none", $"pictures of visuals: {(said.Count == 0 ? "as on Windows" : string.Join("; ", said))}, a picture in itself {loop} {error}");
+    }
+
+    /* a dictionary of the application whose theme dictionaries name colours of another one: each brush has the colour of its own theme, whichever is active while it is read */
+    static void ThemedBrushes()
+    {
+        const string ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
+        Mux.ResourceDictionary Read(string light, string dark, string darkKey) => (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load($"<ResourceDictionary {ns}><ResourceDictionary.ThemeDictionaries>" +
+            $"<ResourceDictionary x:Key='Light'>{light}</ResourceDictionary><ResourceDictionary x:Key='{darkKey}'>{dark}</ResourceDictionary></ResourceDictionary.ThemeDictionaries></ResourceDictionary>");
+        var merged = Mux.Application.Current.Resources.MergedDictionaries;
+        var core = Uno.UI.Xaml.Core.CoreServices.Instance;
+        var colours = Read("<Color x:Key='WexInkColour'>#FF000001</Color>", "<Color x:Key='WexInkColour'>#FFFFFFFE</Color>", "Default");
+        merged.Add(colours);
+        var said = new List<string>();
+        try
+        {
+            foreach (var active in new[] { Mux.Theme.Light, Mux.Theme.Dark })
+                foreach (var darkKey in new[] { "Default", "Dark" })
+                {
+                    const string brush = "<SolidColorBrush x:Key='WexInkBrush' Color='{StaticResource WexInkColour}'/>";
+                    Mux.ResourceDictionary brushes;
+                    using (core.ScopeRequestedThemeForSubTree(active)) brushes = Read(brush, brush, darkKey);
+                    merged.Add(brushes);
+                    string At(Mux.Theme t) { using var scope = core.ScopeRequestedThemeForSubTree(t); return core.LookupThemeResource("WexInkBrush") is Mux.Media.SolidColorBrush s ? $"{s.Color}" : "none"; }
+                    said.Add($"{At(Mux.Theme.Light)} {At(Mux.Theme.Dark)}");
+                    merged.Remove(brushes);
+                }
+        }
+        finally { merged.Remove(colours); }
+        Check(said.Count == 4 && said.All(x => x == "#FF000001 #FFFFFFFE"), $"brushes of a theme with a colour from another dictionary: {string.Join(", ", said)}");
     }
 
     static int drawingsMade;

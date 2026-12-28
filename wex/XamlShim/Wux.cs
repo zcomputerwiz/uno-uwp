@@ -643,6 +643,7 @@ public unsafe partial class UI_Xaml_Window
                              a is Microsoft.UI.Xaml.Controls.ContentPresenter cp ? $"hca {cp.HorizontalContentAlignment}" : ""));
             if (UnoWindow.Content != null) Walk(UnoWindow.Content, 0);
             if (Environment.GetEnvironmentVariable("XAMLSHIM_VISUALS") == "1") UI_Xaml_Hosting_ElementCompositionPreview_Factory.DumpChildVisuals();
+            if (Environment.GetEnvironmentVariable("XAMLSHIM_INK") is { Length: > 0 } ink && UnoWindow.Content != null) { Ink(UnoWindow.Content, ink); ThemeKeys("DefaultTextForegroundThemeBrush", "SystemBaseHighColor"); }
             if (!lateDone && Environment.GetEnvironmentVariable("XAMLSHIM_FRAMES") == "1") LogFrames();
             /* XAMLSHIM_LATE_TREE=<seconds>: the tree once more that long after the first (with INPUT, to see what typing changed) */
             if (!lateDone && int.TryParse(Environment.GetEnvironmentVariable("XAMLSHIM_LATE_TREE"), out var late) && late > 0)
@@ -660,6 +661,54 @@ public unsafe partial class UI_Xaml_Window
 
 public unsafe partial class UI_Xaml_Window
 {
+    /* with XAMLSHIM_INK: which dictionary of the application has these keys for which theme, and what a lookup gives for each */
+    static void ThemeKeys(params string[] keys)
+    {
+        static string Say(object? v) => v switch { Mux.Media.SolidColorBrush s => $"brush {s.Color}", Windows.UI.Color c => $"colour {c}", null => "null", _ => v.GetType().Name };
+        void In(Mux.ResourceDictionary d, string path)
+        {
+            /* what the dictionary holds itself: its answers count the merged ones and the system's too */
+            foreach (var key in keys)
+                if (d.Keys.Any(k => k is string s && s == key)) Ccw.Log($"keys {path} {d.Source} {key} = {Say(d[key])}");
+            for (int i = 0; i < d.MergedDictionaries.Count; i++) In(d.MergedDictionaries[i], $"{path}.{i}");
+            foreach (var theme in d.ThemeDictionaries.Keys.ToArray()) if (d.ThemeDictionaries[theme] is Mux.ResourceDictionary t) In(t, $"{path} {d.Source}[{theme}]");
+        }
+        In(Mux.Application.Current.Resources, "app");
+        var core = Uno.UI.Xaml.Core.CoreServices.Instance;
+        var was = core.GetRequestedThemeForSubTree();
+        foreach (var theme in new[] { Mux.Theme.Light, Mux.Theme.Dark })
+        {
+            core.SetRequestedThemeForSubTree(theme);
+            foreach (var key in keys) Ccw.Log($"keys lookup {theme} {key} = {Say(core.LookupThemeResource(key))}");
+            foreach (var key in keys)
+                for (int i = 0; i < Mux.Application.Current.Resources.MergedDictionaries.Count; i++)
+                    if (Mux.Application.Current.Resources.MergedDictionaries[i].TryGetValue(key, out var v, shouldCheckSystem: false)) Ccw.Log($"keys lookup {theme} in app.{i} {key} = {Say(v)}");
+        }
+        core.SetRequestedThemeForSubTree(was);
+    }
+
+    /* XAMLSHIM_INK=NAME: for every text block NAME, up to the root: the theme, and where the colour of the text comes from */
+    static void Ink(Mux.DependencyObject at, string name)
+    {
+        if (at is Microsoft.UI.Xaml.Controls.TextBlock text && text.Name == name)
+        {
+            const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            int depth = 0;
+            for (Mux.DependencyObject? p = text; p != null; p = Mux.Media.VisualTreeHelper.GetParent(p))
+            {
+                var f = p as Mux.FrameworkElement;
+                var property = p switch { Microsoft.UI.Xaml.Controls.TextBlock => Microsoft.UI.Xaml.Controls.TextBlock.ForegroundProperty, Microsoft.UI.Xaml.Controls.Control => Microsoft.UI.Xaml.Controls.Control.ForegroundProperty,
+                                          Microsoft.UI.Xaml.Controls.ContentPresenter => Microsoft.UI.Xaml.Controls.ContentPresenter.ForegroundProperty, _ => null };
+                object? Field(string n) => typeof(Mux.FrameworkElement).GetField(n, own)?.GetValue(p);
+                string Colour(object? b) => b is Mux.Media.SolidColorBrush s ? $"{s.Color}" : b?.GetType().Name ?? "none";
+                Ccw.Log($"ink {depth++} {p.GetType().Name} {f?.Name}: theme {f?.ActualTheme} asked {f?.RequestedTheme}, foreground {(property == null ? "-" : Colour(p.GetValue(property)))} "
+                      + $"local {(property == null ? "-" : Colour(p.ReadLocalValue(property) is var v && v != Mux.DependencyProperty.UnsetValue ? v : null))} style {(f?.Style == null ? "none" : "set")} "
+                      + $"theme's {Colour(Field("_themeForeground"))} frozen {Field("_isForegroundFrozen")} parent {(f?.Parent as Mux.FrameworkElement)?.GetType().Name}");
+            }
+        }
+        for (int i = 0, n = Mux.Media.VisualTreeHelper.GetChildrenCount(at); i < n; i++) Ink(Mux.Media.VisualTreeHelper.GetChild(at, i), name);
+    }
+
     /* XAMLSHIM_FRAMES=1: frames are drawn without a pause, and every two seconds the log has how many, and the longest time between two */
     static void LogFrames()
     {
