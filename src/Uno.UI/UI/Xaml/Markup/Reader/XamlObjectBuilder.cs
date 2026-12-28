@@ -914,14 +914,20 @@ namespace Microsoft.UI.Xaml.Markup.Reader
 						if (propertyInfo.Name is nameof(ResourceDictionary.ThemeDictionaries))
 						{
 							// The entries are made here and now: a {StaticResource} in them is looked up for the dictionary's own theme, not for
-							// the one that is active while the page is read ("Default" is the dark one, as in the framework's own dictionaries).
+							// the one that is active while the page is read. "Default" is what a theme gets that has no dictionary of its own: the
+							// dark one beside a "Light", the light one beside a "Dark". Without both it serves both; its entries are made for the
+							// active theme then and keep that when the theme changes later (WinUI makes entries at their first use).
 							var key = GetResourceKey(child);
-							using var themeScope = (key as string) switch
+							bool Beside(string name) => member.Objects.Any(o => GetResourceKey(o) is string k && k == name);
+							Theme? theme = (key as string) switch
 							{
-								"Light" => global::Uno.UI.Xaml.Core.CoreServices.Instance.ScopeRequestedThemeForSubTree(Theme.Light),
-								"Dark" or "Default" => global::Uno.UI.Xaml.Core.CoreServices.Instance.ScopeRequestedThemeForSubTree(Theme.Dark),
-								_ => default
+								"Light" => Theme.Light,
+								"Dark" => Theme.Dark,
+								"Default" when Beside("Light") => Theme.Dark,
+								"Default" when Beside("Dark") => Theme.Light,
+								_ => null
 							};
+							using var themeScope = theme is { } own ? global::Uno.UI.Xaml.Core.CoreServices.Instance.ScopeRequestedThemeForSubTree(own) : default;
 							((ResourceDictionary)instance).ThemeDictionaries.Add(key, (ResourceDictionary)LoadObject(child, rootInstance)!);
 						}
 						else
