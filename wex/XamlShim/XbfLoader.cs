@@ -1420,18 +1420,26 @@ public static unsafe partial class XbfLoader
      * StaticResource): a ResourceAlias markup extension, whose value is the resource it names */
     internal static readonly XNamespace shimNamespace = "using:" + typeof(ResourceAlias).Namespace;
 
-    /* the resource an alias names, if an element around it has it in its own resources (those of the same theme first):
-     * the application's resources do not have it, so ResourceAlias would not find it */
+    /* the resource an alias names, if an element around it has it in its own resources (those of the same theme first, by ThemeOf():
+     * the alias's own theme dictionary, then the one its theme gets there): the application's resources do not have it, so ResourceAlias
+     * would not find it */
     static XElement? AliasTarget(XElement alias)
     {
         var key = alias.Attribute("ResourceKey")!.Value;
-        var theme = alias.Ancestors().FirstOrDefault(a => a.Parent?.Name.LocalName == "ResourceDictionary.ThemeDictionaries")?.Attribute(X + "Key")?.Value;
+        var own = alias.Ancestors().FirstOrDefault(a => a.Parent?.Name.LocalName == "ResourceDictionary.ThemeDictionaries");
+        string?[] themes = own == null ? [] : ThemeOf(own) switch
+        {
+            "Default" or "Dark" => ["Dark", "Default"],
+            "Light" => ["Light", "Default"],
+            var other => [other ?? own.Attribute(X + "Key")?.Value]
+        };
         bool Names(XElement e) => e != alias && e.Attribute(X + "Key")?.Value == key;
         foreach (var resources in alias.Ancestors().SelectMany(a => a.Elements()).Where(e => e.Name.LocalName.EndsWith(".Resources", StringComparison.Ordinal)))
         {
             var dictionary = resources.Elements().FirstOrDefault(e => e.Name.LocalName == "ResourceDictionary") ?? resources;
-            var themed = dictionary.Elements().Where(e => e.Name.LocalName == "ResourceDictionary.ThemeDictionaries").Elements()
-                                   .FirstOrDefault(t => theme != null && t.Attribute(X + "Key")?.Value == theme);
+            var there = dictionary.Elements().Where(e => e.Name.LocalName == "ResourceDictionary.ThemeDictionaries").Elements().ToList();
+            var themed = own != null && there.Contains(own) ? own
+                : themes.Select(name => there.FirstOrDefault(t => name != null && t.Attribute(X + "Key")?.Value == name)).FirstOrDefault(t => t != null);
             if ((themed?.Elements().FirstOrDefault(Names) ?? dictionary.Elements().FirstOrDefault(Names)) is { } found) return found;
         }
         return null;
@@ -1509,14 +1517,14 @@ public static unsafe partial class XbfLoader
     internal static object? ThemeResource(string key, string theme) =>
         Mux.Application.Current?.Resources is { } resources ? FindInTheme(resources, key, theme) : null;
 
-    /* the resource in the theme dictionary named theme ("Default" is the dark one), in the dictionary, its merged
-     * dictionaries and their theme dictionaries. One dictionary calls the dark theme "Dark" (Media Player), another "Default" (WinUI's):
-     * one without the name that is looked for is asked for the other */
+    /* the resource of a theme ("Light"; "Default" and "Dark" both mean the dark one), in the dictionary, its merged dictionaries and their
+     * theme dictionaries. One dictionary calls the dark theme "Dark" (Media Player), another "Default" (WinUI's). "Dark" is asked first: a
+     * "Default" beside it has the light values. A light value in such a "Default" is not found here; Find() has it by the scope */
     static object? FindInTheme(Mux.ResourceDictionary d, string key, string theme, int depth = 0)
     {
         if (depth > 8) return null;
-        var other = theme switch { "Dark" => "Default", "Default" => "Dark", _ => null };
-        if ((d.ThemeDictionaries.TryGetValue(theme, out var t) || (other != null && d.ThemeDictionaries.TryGetValue(other, out t))) && t is Mux.ResourceDictionary td)
+        var dark = theme is "Dark" or "Default";
+        if ((d.ThemeDictionaries.TryGetValue(dark ? "Dark" : theme, out var t) || (dark && d.ThemeDictionaries.TryGetValue("Default", out t))) && t is Mux.ResourceDictionary td)
         {
             if (td.TryGetValue(key, out var v)) return v;
             if (FindInTheme(td, key, theme, depth + 1) is { } nested) return nested;

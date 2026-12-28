@@ -244,8 +244,8 @@ public static unsafe class CoreWindowHost
     }
 
 
-    /* ApplicationPageBackgroundThemeBrush of a theme, from the application's dictionaries (the Light and Default theme dictionaries; the
-     * Default one is the dark theme) */
+    /* ApplicationPageBackgroundThemeBrush of a theme, from the application's dictionaries: the theme's own dictionary, or "Default", which a
+     * theme gets that has none */
     static MuxMedia.Brush? PageBrush(Mux.ElementTheme theme)
     {
         string[] names = theme == Mux.ElementTheme.Dark ? ["Dark", "Default"] : ["Light", "Default"];

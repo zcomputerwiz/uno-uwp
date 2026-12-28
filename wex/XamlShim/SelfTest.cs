@@ -2973,15 +2973,20 @@ static unsafe class SelfTest
         string Text(string entry, params string[] themes) => $"<ResourceDictionary {ns}><ResourceDictionary.ThemeDictionaries>" +
             string.Concat(themes.Select(k => $"<ResourceDictionary x:Key='{k}'>{entry}</ResourceDictionary>")) + "</ResourceDictionary.ThemeDictionaries></ResourceDictionary>";
         string Named(string colour) => $"<Color x:Key='WexInkColour'>{colour}</Color><SolidColorBrush x:Key='WexInkOwn' Color='{colour}'/>";
-        var colours = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load($"<ResourceDictionary {ns}><ResourceDictionary.ThemeDictionaries><ResourceDictionary x:Key='Light'>{Named("#FF000001")}</ResourceDictionary>" +
-            $"<ResourceDictionary x:Key='Default'>{Named("#FFFFFFFE")}</ResourceDictionary></ResourceDictionary.ThemeDictionaries></ResourceDictionary>");
+        const string black = "#FF000001", white = "#FFFFFFFE";
         var merged = Mux.Application.Current.Resources.MergedDictionaries;
         var core = Uno.UI.Xaml.Core.CoreServices.Instance;
-        merged.Add(colours);
         var wrong = new List<string>();
         int cases = 0;
-        try
+        /* where the values come from: "Default" is the dark one in the first, the light one in the second */
+        foreach (var source in new[] { "Light Default", "Default Dark" })
         {
+            var names = source.Split(' ');
+            var colours = (Mux.ResourceDictionary)Mux.Markup.XamlReader.Load($"<ResourceDictionary {ns}><ResourceDictionary.ThemeDictionaries><ResourceDictionary x:Key='{names[0]}'>{Named(black)}</ResourceDictionary>" +
+                $"<ResourceDictionary x:Key='{names[1]}'>{Named(white)}</ResourceDictionary></ResourceDictionary.ThemeDictionaries></ResourceDictionary>");
+            merged.Add(colours);
+            try
+            {
             foreach (var alias in new[] { false, true })
                 foreach (var active in new[] { Mux.Theme.Light, Mux.Theme.Dark })
                     foreach (var keys in new[] { "Light Default", "Default Light", "Light Dark", "Default Dark", "Light Dark Default", "Default", "Default HighContrast" })
@@ -2996,12 +3001,36 @@ static unsafe class SelfTest
                         var got = $"{At(Mux.Theme.Light)} {At(Mux.Theme.Dark)}";
                         var want = keys is "Default" or "Default HighContrast" ? active == Mux.Theme.Light ? "black black" : "white white" : "black white";
                         cases++;
-                        if (got != want) wrong.Add($"{(alias ? "alias" : "brush")} in {keys}, read while {active}: {got}");
+                        if (got != want) wrong.Add($"{(alias ? "alias" : "brush")} in {keys}, value in {source}, read while {active}: {got}");
                         merged.Remove(brushes);
                     }
+            }
+            finally { merged.Remove(colours); }
         }
-        finally { merged.Remove(colours); }
-        Check(cases == 28 && wrong.Count == 0, $"entries of a theme with a value from another dictionary, {cases} cases: {(wrong.Count == 0 ? "each its own theme's" : string.Join("; ", wrong))}");
+        Check(cases == 56 && wrong.Count == 0, $"entries of a theme with a value from another dictionary, {cases} cases: {(wrong.Count == 0 ? "each its own theme's" : string.Join("; ", wrong))}");
+
+        /* the same with the value in the resources of an element further out, which the alias is replaced with */
+        wrong.Clear();
+        cases = 0;
+        System.Xml.Linq.XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        foreach (var source in new[] { "Light Default", "Default Dark", "Light Dark" })
+            foreach (var keys in new[] { "Light Default", "Default Dark", "Light Dark", "Light Dark Default" })
+            {
+                string Resources(string entries) => $"<Grid.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>{entries}</ResourceDictionary.ThemeDictionaries></ResourceDictionary></Grid.Resources>";
+                var names = source.Split(' ');
+                var page = System.Xml.Linq.XElement.Parse($"<Grid {ns}>" +
+                    Resources($"<ResourceDictionary x:Key='{names[0]}'>{Named(black)}</ResourceDictionary><ResourceDictionary x:Key='{names[1]}'>{Named(white)}</ResourceDictionary>") + "<Grid>" +
+                    Resources(string.Concat(keys.Split(' ').Select(k => $"<ResourceDictionary x:Key='{k}'><StaticResource x:Key='WexInkBrush' ResourceKey='WexInkOwn'/></ResourceDictionary>"))) + "</Grid></Grid>");
+                XbfLoader.AliasResources(page);
+                foreach (var k in keys.Split(' '))
+                {
+                    var made = page.Descendants().FirstOrDefault(e => e.Attribute(x + "Key")?.Value == "WexInkBrush" && e.Parent!.Attribute(x + "Key")?.Value == k);
+                    var want = k == "Light" || (k == "Default" && keys == "Default Dark") ? black : white;
+                    cases++;
+                    if (made?.Attribute("Color")?.Value != want) wrong.Add($"{k} of {keys}, value in {source}: {made?.Attribute("Color")?.Value ?? made?.Name.LocalName ?? "gone"}");
+                }
+            }
+        Check(cases == 27 && wrong.Count == 0, $"aliases of a theme with the value in an element further out, {cases} cases: {(wrong.Count == 0 ? "each its own theme's" : string.Join("; ", wrong))}");
     }
 
     static int drawingsMade;
