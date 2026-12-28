@@ -643,6 +643,7 @@ public unsafe partial class UI_Xaml_Window
                              a is Microsoft.UI.Xaml.Controls.ContentPresenter cp ? $"hca {cp.HorizontalContentAlignment}" : ""));
             if (UnoWindow.Content != null) Walk(UnoWindow.Content, 0);
             if (Environment.GetEnvironmentVariable("XAMLSHIM_VISUALS") == "1") UI_Xaml_Hosting_ElementCompositionPreview_Factory.DumpChildVisuals();
+            if (!lateDone && Environment.GetEnvironmentVariable("XAMLSHIM_FRAMES") == "1") LogFrames();
             /* XAMLSHIM_LATE_TREE=<seconds>: the tree once more that long after the first (with INPUT, to see what typing changed) */
             if (!lateDone && int.TryParse(Environment.GetEnvironmentVariable("XAMLSHIM_LATE_TREE"), out var late) && late > 0)
             {
@@ -654,6 +655,28 @@ public unsafe partial class UI_Xaml_Window
         };
         timer.Start();
         return 0;
+    }
+}
+
+public unsafe partial class UI_Xaml_Window
+{
+    /* XAMLSHIM_FRAMES=1: frames are drawn without a pause, and every two seconds the log has how many, and the longest time between two */
+    static void LogFrames()
+    {
+        long last = System.Diagnostics.Stopwatch.GetTimestamp(), start = last;
+        int frames = 0;
+        double longest = 0;
+        Mux.Media.CompositionTarget.Rendering += (_, _) =>
+        {
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            longest = Math.Max(longest, System.Diagnostics.Stopwatch.GetElapsedTime(last, now).TotalMilliseconds);
+            last = now;
+            frames++;
+            var time = System.Diagnostics.Stopwatch.GetElapsedTime(start, now).TotalMilliseconds;
+            if (time < 2000) return;
+            Ccw.Log($"frames {frames} in {time:0} ms, {time / frames:0.0} ms each, longest {longest:0}");
+            (start, frames, longest) = (now, 0, 0);
+        };
     }
 }
 
